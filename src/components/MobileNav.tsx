@@ -10,7 +10,7 @@ import {
   getPapersNavByDate,
   getPapersNavFlat,
 } from "@/lib/papers";
-import { getFrontierNav, getFrontierNavFlat } from "@/lib/frontier";
+import { getFrontierNav, getFrontierNavFlat } from "@/lib/posts";
 import type { NavTree, NavLeaf } from "@/components/Sidebar";
 
 /**
@@ -28,7 +28,7 @@ export default function MobileNav() {
   const siteLinks = getSiteLinks();
   const isTutorials = pathname.startsWith("/tutorials");
   const isPapers = pathname.startsWith("/papers");
-  const isFrontier = pathname.startsWith("/frontier");
+  const isFrontier = pathname.startsWith("/posts");
   const showTree = isTutorials || isPapers || isFrontier;
   const tree: NavTree<NavLeaf>[] = isPapers
     ? mode === "flat"
@@ -43,7 +43,7 @@ export default function MobileNav() {
       : isTutorials
         ? getTutorialsNav()
         : [];
-  const basePath = isPapers ? "/papers" : isFrontier ? "/frontier" : "/tutorials";
+  const basePath = isPapers ? "/papers" : isFrontier ? "/posts" : "/tutorials";
   const heading = isPapers ? "全部论文" : isFrontier ? "博客" : isTutorials ? "全部教程" : "站点导航";
 
   useEffect(() => {

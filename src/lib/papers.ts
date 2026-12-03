@@ -45,6 +45,9 @@ import deepseekV32 from "@/app/papers/deepseek-v3-2/meta";
 import deepseekV4 from "@/app/papers/deepseek-v4/meta";
 import dspark from "@/app/papers/dspark/meta";
 import timesfm from "@/app/papers/timesfm/meta";
+import patchtst from "@/app/papers/patchtst/meta";
+import timemixer from "@/app/papers/timemixer/meta";
+import timemixerPlusPlus from "@/app/papers/timemixer-plus-plus/meta";
 import timesfm3 from "@/app/papers/timesfm-3/meta";
 import deepTsSurvey from "@/app/papers/deep-ts-survey/meta";
 import timexer from "@/app/papers/timexer/meta";
@@ -77,7 +80,11 @@ export interface Paper {
   paperTitle?: string;
   /** 一句话总结(用于卡片 / metadata) */
   desc: string;
-  /** 阅读动机：前人工作的问题与本文要解决的核心矛盾 */
+  /**
+   * 阅读动机：前人工作的问题与本文要解决的核心矛盾。
+   * 格式约定：第一句写「痛点」，以「。」结尾；第二句起写「突破」，说明论文用什么机制解决。
+   * PaperHeader 在第一个「。」处切分，只有一句时会退回空泛的兜底文案。
+   */
   motivation?: string;
   /**
    * 关键词标签（多选），引用 @/lib/paper-tags 的 KEYWORDS。一篇论文可同时属于多个 tag，
@@ -141,6 +148,9 @@ export const papers: Paper[] = [
   deepseekV4,
   dspark,
   timesfm,
+  patchtst,
+  timemixer,
+  timemixerPlusPlus,
   timesfm3,
   deepTsSurvey,
   timexer,

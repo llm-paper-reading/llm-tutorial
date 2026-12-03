@@ -5,19 +5,19 @@ import {
   getFirstReport,
   reports,
   type Report,
-} from "@/lib/frontier";
-import { getTagHint, getTagIcon } from "@/lib/frontier";
+} from "@/lib/posts";
+import { getTagHint, getTagIcon } from "@/lib/posts";
 
 export const metadata: Metadata = {
   title: "博客",
   description: "机器学习与大模型博客:技术路线、结构对比、模型分析与工程笔记",
-  alternates: { canonical: "/frontier" },
+  alternates: { canonical: "/posts" },
 };
 
 function ReportCard({ r }: { r: Report }) {
   return (
     <Link
-      href={`/frontier/${r.slug}`}
+      href={`/posts/${r.slug}`}
       className="group flex h-full flex-col rounded-xl border border-zinc-200 p-5 transition hover:border-emerald-400 hover:shadow-md dark:border-zinc-800 dark:hover:border-emerald-500"
     >
       <div className="flex items-center gap-2">
@@ -71,7 +71,7 @@ export default function FrontierHome() {
         </div>
         {first && (
           <Link
-            href={`/frontier/${first.slug}`}
+            href={`/posts/${first.slug}`}
             className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 font-medium text-white shadow-sm transition hover:bg-emerald-700 hover:shadow-md dark:bg-emerald-600 dark:hover:bg-emerald-500"
           >
             ✍️ 最新一篇

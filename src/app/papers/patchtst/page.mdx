@@ -1,0 +1,237 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# PatchTST：用 patch 与通道独立重塑时序 Transformer
+
+2020—2022 年，长程时序预测几乎被 Transformer 变体占领：Informer 用稀疏注意力降低复杂度，Autoformer 用分解与自相关，FEDformer 用频域增强，目标都是把预测长度推到 720 步以上<Cite n={[5,6,7]} />。这些模型大多把**单个时间点**当作一个 token，再把所有通道的数值拼成向量送进注意力<Cite n={1} />。
+
+2022 年，Zeng 等人用一组受控实验质疑了这条路线：在相同的长程预测基准上，一个只把回看窗口做线性映射的 DLinear 就能与甚至超过这些 Transformer；作者进一步指出，逐点 token 的自注意力对时间顺序并不敏感，长回看窗口又让注意力计算迅速膨胀<Cite n={2} />。问题于是从“要不要用 Transformer”变成了“之前的 Transformer 用法是不是错了”。
+
+PatchTST 的回答很克制：**不改注意力，改输入的组织方式**。它先把每条单变量序列切成子序列 patch，用 patch 而不是单点作为 token；再让每个通道独立通过同一个 Transformer，只共享权重、不混合通道<Cite n={1} />。前者让 token 重新带有局部时序语义，后者让模型不必在有限数据上学跨通道的联合分布。就这两个设计，PatchTST 在 8 个长程预测数据集上把最强 Transformer 基线的 MSE 降低 21.0%、MAE 降低 16.7%，训练时间最多快 22 倍；叠加 masked patch 自监督后，结果还能继续提升<Cite n={1} />。
+
+> 📌 前置与对照：PatchTST 是后续很多时序基础模型的共同基线。想看 patch 化如何被用于大规模预训练，可读 [TimesFM](/papers/timesfm) 与 [Chronos-2](/papers/chronos-2)；想看“借 LLM 主干”的另一条路线，可对照 [Time-LLM](/papers/time-llm) 与 [GPT4TS](/papers/one-fits-all)；整体地图见 [时序综述与 TSLib](/papers/deep-ts-survey)。
+
+## 一、动机：DLinear 戳破的，不只是注意力
+
+### 1.1 逐点 token 的两个代价
+
+把时间点当作 token，看起来和语言模型里的词最接近，但两者有一个关键差别：**一个时间点本身没有语义**。词在不同句子里有稳定含义，而单个数值只有放进一段局部形状里才能读出趋势、周期或突变<Cite n={1} />。逐点 token 让注意力自己去学这些局部关系，等于把本可以由 tokenization 完成的归纳偏置交给了数据。
+
+代价还不只是语义。若回看窗口长度为 $L$，逐点输入的 token 数 $N=L$，自注意力的时间和显存都是 $O(N^2)$；当 $L$ 从 96 增到 720，注意力矩阵会膨胀几十倍。Informer、Autoformer、FEDformer 都在试图用稀疏化、分解或频域近似绕开这个瓶颈，但输入仍然是逐点的<Cite n={[1,5,6,7]} />。
+
+另一条分歧是**通道怎么处理**。通道混合（channel-mixing）把时间 $t$ 上所有 $M$ 个变量的值拼成一个向量，投影后作为 token，注意力因此可以在不同通道之间交换信息；通道独立（channel-independence）则让每个通道各自成为一个单变量序列，所有通道共享同一个 Transformer 的嵌入与权重。前者表达力更强，但需要更多数据才能学好跨通道关系；后者结构更简单，先把每条序列自身的时间模式学扎实<Cite n={1} />。
+
+### 1.2 DLinear 的挑战
+
+DLinear 的做法几乎是对 Transformer 的反面：把序列分解成趋势项和季节项，各自套一个线性层，直接输出未来 $T$ 步；在多个常用基准上，它的 MSE/MAE 不输甚至优于 Informer、Autoformer、FEDformer<Cite n={2} />。Zeng 等人由此论证，时序预测里的自注意力未必有用：逐点 token 的注意力对输入顺序近似置换不变，模型需要额外的位置编码才能恢复顺序；而在长回看窗口下，注意力的成本又远高于线性层。
+
+PatchTST 没有否认这些观察，而是把批评拆成两个可修复的点：**token 没有局部语义**，以及**通道混合在数据有限时容易过拟合**。它的两个设计正好一一对应：patch 把局部形状打包进 token，通道独立把跨通道建模暂时拿掉、只保留沿时间轴的学习<Cite n={[1,2]} />。
+
+论文在 Traffic 数据集上给了一个很直观的 case study<Cite n={1} />：
+
+| 设置 | 回看窗口 L | token 数 N | MSE（T=96） |
+|---|---:|---:|---:|
+| PatchTST，逐点输入 | 96 | 96 | 0.518 |
+| 每 4 步采样 + 最后一个点 | 380 | 96 | 0.447 |
+| 通道独立，无 patching | 336 | 336 | 0.397 |
+| 通道独立 + patching | 336 | 42 | 0.367 |
+| 再加 masked patch 自监督 | 336 | 42 | **0.349** |
+| FEDformer | — | — | 0.597 |
+| DLinear | — | — | 0.410 |
+
+这张表把三个结论放在了一起。第一，**更长的历史本身有价值**：在 token 数同为 96 时，看 380 步并降采样，比只看最近 96 步更好（0.447 对 0.518）。第二，**patching 能在同样回看窗口下进一步降误差**：$L=336$ 时从 0.397 降到 0.367，同时 token 数从 336 降到 42。第三，**自监督还能再压一截**：0.349 已经是表中最好的结果。在训练时间上，patching 让 Traffic 从 10040 秒降到 464 秒（约 22 倍），Electricity 从 5730 秒降到 300 秒（约 19 倍），Weather 从 680 秒降到 156 秒（约 4 倍）<Cite n={1} />。
+
+## 二、方法：patch 与通道独立
+
+### 2.1 通道独立：共享权重，不共享表示
+
+给定一批多变量序列 $\mathbf{X}\in\mathbb{R}^{M\times L}$，PatchTST 不做通道拼接，而是把它拆成 $M$ 条单变量序列 $\mathbf{x}^{(i)}\in\mathbb{R}^{1\times L}$，每条独立通过同一个 Transformer 主干 $f_\theta$：
+
+$$
+\hat{\mathbf{x}}^{(i)}=f_\theta\left(\mathbf{x}^{(i)}\right),\qquad i=1,\ldots,M.
+$$
+
+所有通道共享同一套嵌入层和 Transformer 权重，但前向过程互不相干；最后把 $M$ 条预测拼回 $\hat{\mathbf{X}}\in\mathbb{R}^{M\times T}$<Cite n={1} />。这带来两个直接后果：参数不随通道数增长；训练和推理时允许“序列条数”不同，自监督预训练的数据可以比下游微调数据拥有更多或更少的变量。
+
+需要注意的是，通道独立不等于“完全忽略通道关系”。关系只能通过共享权重间接学习：如果多个通道共享相似的时间模式，同一个注意力头会对它们给出相似的表征。论文在附录里承认，显式建模跨通道依赖仍是未完成的工作<Cite n={1} />。
+
+### 2.2 Patching：一个 token 是一段子序列
+
+对每条单变量序列，按 patch 长度 $P$、步长 $S$ 切分。若 $L$ 不能被整除，先在末尾重复最后一个值补齐，得到约 $L/S$ 个 patch：
+
+$$
+N=\left\lfloor\frac{L-P}{S}\right\rfloor+2,\qquad
+\mathbf{x}_p^{(i)}\in\mathbb{R}^{P\times N}.
+$$
+
+每个 patch 经线性投影 $W_p\in\mathbb{R}^{D\times P}$ 映射到模型维度，再加可学习的位置编码 $W_{\text{pos}}\in\mathbb{R}^{D\times N}$：
+
+$$
+\mathbf{x}_d^{(i)}=W_p\mathbf{x}_p^{(i)}+W_{\text{pos}}.
+$$
+
+patching 的收益在论文里被概括为三点<Cite n={1} />：
+
+1. **保留局部语义**：一个 patch 内的相邻点共同构成趋势、周期或突变，token 不再是孤立数值；
+2. **注意力成本按 $S^2$ 下降**：token 数从 $L$ 降到约 $L/S$，$O(N^2)$ 的注意力矩阵随之缩小；
+3. **能看更长的历史**：在相同显存和训练时间下，回看窗口可以扩到原来的 $S$ 倍左右。
+
+这和 Vision Transformer 把图像切成 16×16 patch、BERT 用子词而不是字符作为 token 是同一个思路：先让输入单元带有局部结构，再交给注意力建模单元之间的关系<Cite n={[4,9]} />。区别在于，时序 patch 的长度和步长没有天然答案，需要按数据频率和预测长度调。
+
+### 2.3 编码器、归一化与输出
+
+PatchTST 的主体是一个**原版 Transformer 编码器**，没有新的注意力变体<Cite n={3} />。默认配置是 3 层编码器、16 个注意力头、隐维度 $D=128$、前馈层 $F=256$，激活函数用 GELU，dropout 为 0.2；在 ILI、ETTh1、ETTh2 这些小数据集上，作者把规模降到 $H=4$、$D=16$、$F=128$ 以抑制过拟合<Cite n={1} />。编码器内部用 BatchNorm 而不是 LayerNorm，这一选择沿用了时序 Transformer（TST）的经验<Cite n={9} />。
+
+输入进入 patch 之前，每条序列先做 instance normalization：减均值、除标准差；输出预测后再把均值与标准差加回去<Cite n={8} />。这一步用来缓解训练集与测试集之间的分布漂移，对非平稳序列尤其重要：
+
+$$
+\tilde{\mathbf{x}}^{(i)}=\frac{\mathbf{x}^{(i)}-\mu^{(i)}}{\sigma^{(i)}},\qquad
+\hat{\mathbf{y}}^{(i)}=\hat{\mathbf{z}}^{(i)}\sigma^{(i)}+\mu^{(i)}.
+$$
+
+编码器输出 $\mathbf{z}^{(i)}\in\mathbb{R}^{D\times N}$ 后，展平并通过线性头映射到 $T$ 步预测。训练损失是各通道 MSE 的平均：
+
+$$
+\mathcal{L}=\mathbb{E}_{\mathbf{X}}\frac{1}{M}\sum_{i=1}^{M}
+\left\|\hat{\mathbf{x}}^{(i)}_{L+1:L+T}-\mathbf{x}^{(i)}_{L+1:L+T}\right\|_2^2.
+$$
+
+<figure className="my-6">
+  <img src="./fig1-architecture.svg" alt="PatchTST 架构：(a) 多变量序列按通道拆开，各自通过共享的 Transformer 主干后拼接；(b) 监督训练时每条单变量序列先做 instance normalization 与 patch 切分，经线性投影和位置编码进入编码器，最后由展平加线性头输出预测；(c) 自监督训练时随机把部分 patch 置零，模型重建被 mask 的 patch" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">PatchTST 的整体结构：通道独立让每条单变量序列分享同一个 Transformer；(b) 监督训练用 patch token 预测未来，(c) 自监督训练随机 mask patch 并重建</span>
+    <span className="figure-caption-source">图源：Nie et al., <em>A Time Series is Worth 64 Words: Long-term Forecasting with Transformers</em>（ICLR 2023，arXiv:2211.14730）Figure 1</span>
+  </figcaption>
+</figure>
+
+### 2.4 自监督：mask 掉 patch 再重建
+
+除了监督预测，PatchTST 还可以像 BERT / MAE 那样做 masked reconstruction<Cite n={[9,10]} />。做法是把序列切成**不重叠**的 patch（避免被 mask 的 patch 通过重叠区域泄露信息），随机选 40% 的 patch 置零，再用一个 $D\times P$ 的线性头重建被 mask 的内容。预训练时输入长度为 512、patch 长度为 12，对应 42 个 patch<Cite n={1} />。
+
+论文特别比较了 patch 级 mask 与逐点 mask。逐点 mask 的问题在于：被遮住的单个值很容易通过前后相邻点插值猜出来，模型不需要理解整段序列；而且若输出层要把 $L$ 个时间步的表征映射到 $M\times T$ 的预测，线性层参数量可能大到 $(L\cdot D)\times(M\cdot T)$，在小样本下游任务上容易过拟合<Cite n={1} />。patch 级 mask 同时缓解了这两个问题：模型必须从上下文重建一整段局部形状，输出头也只需要 $D\times P$ 个参数。
+
+预训练完成后，作者评估两种迁移方式：只训练预测头（linear probing，20 个 epoch），或先 linear probing 10 个 epoch 再端到端微调 20 个 epoch<Cite n={1} />。
+
+## 三、长程预测实验
+
+论文在 8 个公开多变量数据集上评测<Cite n={[1,5]} />：
+
+| 数据集 | 变量数 | 时间步 | 说明 |
+|---|---:|---:|---|
+| Weather | 21 | 52,696 | 德国气象指标 |
+| Traffic | 862 | 17,544 | 旧金山高速路占有率 |
+| Electricity | 321 | 26,304 | 321 个用户的逐小时用电 |
+| ILI | 7 | 966 | 流感样病例周度数据 |
+| ETTh1 / ETTh2 | 7 | 17,420 | 电力变压器温度，小时级 |
+| ETTm1 / ETTm2 | 7 | 69,680 | 电力变压器温度，15 分钟级 |
+
+对比基线包括 FEDformer、Autoformer、Informer、Pyraformer、LogTrans 以及非 Transformer 的 DLinear<Cite n={[1,2,5,6,7]} />。为了不低估基线，作者按 Zeng 等人的批评重新跑了 FEDformer、Autoformer、Informer，对每个任务在 $L\in\{24,48,96,192,336,720\}$ 中挑最好的结果作为强基线<Cite n={1} />。
+
+PatchTST 有两个监督版本：**PatchTST/64** 用 $L=512$、64 个 patch，**PatchTST/42** 用 $L=336$、42 个 patch；两者都取 $P=16$、$S=8$。其中 /42 用于和 DLinear 及其他基线做同回看窗口的公平比较，/64 用来在大数据集上探索更好的结果<Cite n={1} />。
+
+在全部 8 个数据集、4 个预测长度上，PatchTST/64 相对最强 Transformer 基线整体降低 **21.0% MSE、16.7% MAE**，PatchTST/42 降低 **20.2% MSE、16.4% MAE**<Cite n={1} />。相对 DLinear，PatchTST 在 Weather、Traffic、Electricity 这些大数据集以及 ILI 上优势更明显；在小数据集上两者差距收窄，说明通道独立的收益需要一定数据量才能体现。
+
+更有意思的是回看窗口实验。论文把 $L$ 从 24 扫到 720，观察预测长度 $T=96$ 和 $T=720$ 时的 MSE<Cite n={1} />：
+
+<figure className="my-6">
+  <img src="./fig2-lookback.svg" alt="在 Electricity、Traffic、Weather 上改变回看窗口时的 MSE：Informer、Transformer、Autoformer 等基线在回看窗口增大后误差不再下降甚至上升，PatchTST 的紫色曲线随 L 增大持续下降" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">回看窗口越长，PatchTST（紫色）的 MSE 持续下降；Informer、Autoformer 等基线在回看窗口增大后反而变差，说明它们没有真正利用长历史</span>
+    <span className="figure-caption-source">图源：Nie et al., <em>A Time Series is Worth 64 Words: Long-term Forecasting with Transformers</em>（ICLR 2023，arXiv:2211.14730）Figure 2</span>
+  </figcaption>
+</figure>
+
+在 Traffic 的 $T=720$ 子图上，Informer 的 MSE 从 $L=24$ 时的约 0.8 一路升到 1.4 以上，而 PatchTST 保持在 0.4–0.5；Weather 的 $T=720$ 也有类似趋势。这个现象比单个 benchmark 数字更有信息量：**“长回看窗口没用”并不一定是时序的性质，也可能是模型把长上下文用错了**<Cite n={[1,2]} />。patch 化让 token 数随 $L/S$ 增长，模型才能在不爆显存的前提下真正吃到长历史的收益。
+
+## 四、消融：两个设计各自值多少
+
+论文在三个大数据集上拆开 patching（P）与通道独立（CI）做四组对照：两者都用（P+CI）、只用 CI、只用 P、都不用（原始 TST）<Cite n={1} />。几个代表性结果（$T=96$，MSE）如下：
+
+| 数据集 | P+CI | 只用 CI | 只用 P | 原始 TST | FEDformer |
+|---|---:|---:|---:|---:|---:|
+| Electricity | **0.152** | 0.164 | 0.168 | 0.177 | 0.238 |
+| Traffic | **0.367** | 0.397 | 0.595 | 显存不足 | 0.576 |
+| Weather | **0.130** | 0.136 | 0.196 | 0.205 | 0.186 |
+
+两个设计都不是装饰。去掉通道独立（只用 P）时，Traffic 的 MSE 从 0.367 涨到 0.595；去掉 patching（只用 CI）时，Weather 从 0.130 涨到 0.136、Electricity 从 0.152 涨到 0.164。原始 TST 在 Traffic 上即使 batch size 为 1 也会超出 48GB 显存，说明逐点注意力的成本不是可以忽略的工程细节<Cite n={1} />。
+
+**patch 长度**方面，作者固定 $L=336$、$T=96$，把 $P$ 在 4 到 40 之间扫描，发现 MSE 对 $P$ 并不敏感，$P\in\{8,16\}$ 通常是稳妥的选择；patch 越长，token 越少、计算越省，但局部形状的粒度也越粗<Cite n={1} />。
+
+**instance normalization** 只带来小幅提升；即便去掉它，PatchTST 仍在多数数据集上优于其他 Transformer，说明主要收益来自 patching 与通道独立，而不是归一化技巧<Cite n={1} />。
+
+## 五、通道独立为什么有效
+
+通道独立与直觉相反：通道混合明明能看到更多信息，为什么反而更差？论文在附录里给出三个原因，并在 Weather 数据集上用 PatchTST/42 做对照实验<Cite n={1} />：
+
+1. **自适应注意力**：每条序列独立前向，因此可以学到自己的注意力模式。论文可视化了不同序列的注意力图，发现相似序列会产生相似的注意力模式，不相关序列则各自不同；通道混合强制所有序列共享同一套注意力，对行为差异大的多变量数据反而有害。
+2. **需要更少数据**：通道混合要同时学习“跨通道”和“跨时间”的关系，假设空间更大。实验显示，随训练数据比例增加，通道独立模型的 loss 下降更快，在数据较少时优势尤其明显。
+3. **更不容易过拟合**：记录测试 loss 随 epoch 的变化可以看到，通道混合模型在最初几个 epoch 后就开始回升，而通道独立模型持续下降；验证集选出的最优点也对应更好的测试表现。
+
+<figure className="my-6">
+  <img src="./fig7-channel-independence.svg" alt="通道独立与通道混合的对比：左图纵轴为 loss、横轴为训练数据比例，通道独立（红色）比通道混合（蓝色）收敛更快；右图横轴为 epoch，通道混合的测试 loss 在几个 epoch 后开始上升，通道独立持续下降" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">通道独立（红色）与通道混合（蓝色）的对照：左图是在不同训练数据比例下的 loss，右图是测试 loss 随 epoch 的变化；通道混合在数据有限时更早过拟合</span>
+    <span className="figure-caption-source">图源：Nie et al., <em>A Time Series is Worth 64 Words: Long-term Forecasting with Transformers</em>（ICLR 2023，arXiv:2211.14730）Figure 7</span>
+  </figcaption>
+</figure>
+
+论文还把通道独立套到 Informer、Autoformer、FEDformer 上，三者都获得普遍提升，说明这是一个与具体注意力设计正交的技巧<Cite n={1} />。不过，它也明确留下了缺口：通道独立没有显式建模变量之间的相关性，跨通道依赖仍是 future work<Cite n={1} />。
+
+## 六、自监督与迁移
+
+自监督 PatchTST 的预训练目标是重建被 mask 的 patch，而不是预测未来；这让它能利用没有标签的长序列。论文在 Electricity、Traffic、Weather 上比较了三种设置<Cite n={1} />：
+
+- **linear probing**：冻结主干，只训练预测头；结果已经与从头监督训练相当，并优于 DLinear；
+- **端到端微调**：在 linear probing 之后解冻全网络，结果最好；
+- **从头监督训练**：作为对照。
+
+在 Electricity 上，自监督 + 微调在 $T=96$ 时把 MSE 从监督训练的 0.152 降到 0.144，$T=720$ 时与监督训练的 0.320 基本持平；在 Traffic、Weather 这些大数据集上，各预测长度都有稳定的小幅提升，长 horizon 的差距会收窄<Cite n={1} />。作者的解释是，大样本足以让自监督学到可迁移的时间表征，小数据集上预训练与下游分布差异带来的噪声会抵消收益。
+
+**迁移学习**方面，论文先在 Electricity 上预训练，再迁移到 Traffic、Weather 等数据集。迁移结果略差于“同数据集预训练 + 微调”，这是合理的；但在不少设置上仍优于其他基线，而且只需要重训线性头或少量 epoch，计算成本远低于逐数据集从头训练<Cite n={1} />。
+
+论文还把 PatchTST 的表征与 BTSF、TS2Vec、TNC、TS-TCC 等对比学习式表征方法比较：在 ETTh1 上只做 linear probing 时，PatchTST 比这些基线中最好的结果再低 34.5%–48.8% 的 MSE（随预测长度变化）<Cite n={1} />。这说明 masked patch 学到的不是某个数据集的特有模式，而是可迁移的局部时序结构。
+
+## 七、讨论：PatchTST 没解决什么
+
+PatchTST 的结论很强，但边界同样清楚。
+
+**第一，通道独立是取舍，不是免费的午餐。** 它降低了过拟合和参数量，却放弃了显式的跨通道建模。对变量之间强耦合的任务（例如多传感器融合、多产品需求联动），把所有通道拆开可能丢掉关键信息。论文把“如何在通道独立的基础上引入跨通道关系”列为 future work，后来者可以用图网络、组注意力或协变量编码来补这块<Cite n={1} />。
+
+**第二，评测以 MSE/MAE 点预测为主。** 论文没有覆盖概率预测、区间预测和协变量。实际业务里，促销、天气、节假日这些外生变量往往比历史本身更重要；PatchTST 的原型不处理它们，后续一些时序基础模型才把协变量做进架构。
+
+**第三，基准本身需要谨慎解读。** 作者主动把 Exchange-rate 排除在主基准之外，理由是金融序列接近随机游走，重复最后一个值就很难被击败<Cite n={[1,2]} />。这提醒读者：长程预测的排名对数据集、回看窗口和基线调参都很敏感，不能把某一个 benchmark 的胜负当成普遍结论。DLinear 的批评也仍然部分成立——PatchTST 证明了 Transformer 可以很强，但前提是 tokenization 和通道结构设计对了，而不是把原始点直接喂给注意力。
+
+**第四，patch 的假设是局部平滑。** 对高频、强噪声或极短序列，patch 内可能没有稳定的局部模式，patch 长度和步长需要重新调；论文的默认值（$P=16$、$S=8$）是在这 8 个基准上调出来的，不能无条件套到所有频率<Cite n={1} />。
+
+## 八、工程启示
+
+1. **先改 tokenization，再改模型。** PatchTST 没有发明新注意力，却把最强 Transformer 基线的 MSE 降了两成；当模型效果不如简单基线时，先检查输入单元是否承载了正确的局部结构。
+2. **通道独立是强默认基线。** 在多变量预测任务上，先把每个通道独立训练、共享权重，往往比一上来做通道混合更稳；如果变量间确实强相关，再考虑显式的跨通道模块。
+3. **长回看窗口要配合低成本的 tokenization。** 直接把 $L$ 拉长会让注意力成本爆炸；patch 化把 token 数压到 $L/S$，才让“看更长历史”在工程上可行。
+4. **自监督在 patch 级做。** 逐点 mask 太容易被相邻点插值，patch 级 mask 迫使模型理解局部形状；预训练后再 linear probing 或微调，能复用无标签长序列。
+5. **评测要设强基线。** 复跑基线、扫描多个回看窗口、报告多种预测长度，比只和一个默认配置的 Transformer 比较更能说明问题；这也是 PatchTST 的结论比早期 Transformer 论文更可信的原因之一。
+
+## 小结
+
+PatchTST 的一句话结论是：**Transformer 在时序上没有失效，失效的是逐点 token 和通道混合的默认用法。** 把序列切成 patch，让 token 重新拥有局部语义；让通道独立共享权重，降低跨通道建模的样本复杂度；再用 masked patch 自监督复用无标签数据——这三步把 PatchTST 推到了长程预测的强基线位置<Cite n={1} />。
+
+它对后续工作的影响也在于这三点，而不是某个新注意力：patch 化后来成为 TimesFM、Chronos-2 等时序基础模型的常见输入方式，通道独立则成为多变量预测的默认对照设置。读这篇论文最值得带走的，是一套判断顺序：先问 token 是否有语义，再问通道该怎么共享，最后才问注意力该怎么改。
+
+## 参考资料
+
+<References>
+1. Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, Jayant Kalagnanam (2023). *A Time Series is Worth 64 Words: Long-term Forecasting with Transformers*. ICLR 2023, arXiv: [2211.14730](https://arxiv.org/abs/2211.14730). —— 本文主论文：patching、通道独立、自监督预训练、实验与消融。
+2. Ailing Zeng, Muxi Chen, Lei Zhang, Qiang Xu (2023). *Are Transformers Effective for Time Series Forecasting?* AAAI 2023, arXiv: [2205.13504](https://arxiv.org/abs/2205.13504). —— DLinear 与对时序 Transformer 的批评，是本文最直接的问题来源与基线。
+3. Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, Illia Polosukhin (2017). *Attention Is All You Need*. NeurIPS 2017, arXiv: [1706.03762](https://arxiv.org/abs/1706.03762). —— PatchTST 使用的原版 Transformer 编码器。
+4. Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner, Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, Neil Houlsby (2021). *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale*. ICLR 2021, arXiv: [2010.11929](https://arxiv.org/abs/2010.11929). —— ViT 的 patch tokenization，是本文 patch 设计的直接类比。
+5. Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong, Wancai Zhang (2021). *Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting*. AAAI 2021, arXiv: [2012.07436](https://arxiv.org/abs/2012.07436). —— 长程预测基线之一，也是 ETT 数据集的来源。
+6. Haixu Wu, Jiehui Xu, Jianmin Wang, Mingsheng Long (2021). *Autoformer: Decomposition Transformers with Auto-Correlation for Long-Term Series Forecasting*. NeurIPS 2021, arXiv: [2106.13008](https://arxiv.org/abs/2106.13008). —— 通道混合的强基线，本文对照对象之一。
+7. Tian Zhou, Ziqing Ma, Qingsong Wen, Xue Wang, Liang Sun, Rong Jin (2022). *FEDformer: Frequency Enhanced Decomposed Transformer for Long-term Series Forecasting*. ICML 2022, arXiv: [2201.12740](https://arxiv.org/abs/2201.12740). —— 频域增强的强基线，消融实验的主要对照。
+8. Taesung Kim, Jinhee Kim, Yunwon Tae, Cheonbok Park, Jang-Ho Choi, Jaegul Choo (2022). *Reversible Instance Normalization for Accurate Time-Series Forecasting against Distribution Shift*. ICLR 2022, [OpenReview](https://openreview.net/forum?id=cGDAkQo1C0p). —— instance normalization 与分布漂移处理。
+9. George Zerveas, Srideepika Jayaraman, Dhaval Patel, Anuradha Bhamidipaty, Carsten Eickhoff (2021). *A Transformer-based Framework for Multivariate Time Series Representation Learning*. KDD 2021, arXiv: [2010.02803](https://arxiv.org/abs/2010.02803). —— 原始 TST 模型，PatchTST 的消融对照，也是 BatchNorm 选择的来源。
+10. Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Dollár, Ross Girshick (2022). *Masked Autoencoders Are Scalable Vision Learners*. CVPR 2022, arXiv: [2111.06377](https://arxiv.org/abs/2111.06377). —— masked patch 重建的自监督范式。
+</References>

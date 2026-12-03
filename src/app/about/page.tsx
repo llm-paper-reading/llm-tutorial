@@ -96,7 +96,7 @@ export default function AboutPage() {
           查看论文精读
         </Link>
         <Link
-          href="/frontier"
+          href="/posts"
           className="rounded-xl border border-zinc-200 px-6 py-3 font-medium text-zinc-700 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400"
         >
           博客

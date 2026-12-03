@@ -1,0 +1,218 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# TimeMixer++：从预测模型到通用时间序列模式机
+
+时序分析的任务远不止预测：同一段传感器数据，可能需要预测未来、补全缺失值、判断故障、或者给整段序列分类。过去这些任务通常各训一个模型，架构也各不相同。**时间序列模式机（time series pattern machine, TSPM）** 的目标是用一个统一架构覆盖这些任务，核心是学到可迁移的「时序模式」而不是某个任务的特解<Cite n={1} />。
+
+困难在于，不同任务对表征的要求几乎是相反的。预测希望层与层之间的表征保持稳定，才能外推长期趋势；插补和异常检测反而希望不同层学到不同的尺度与周期，才能发现缺失和不规则。论文用 CKA（centered kernel alignment）度量首末层表征相似度，发现现有模型很难同时满足这两类需求<Cite n={[1,10]} />。
+
+TimeMixer++ 的解法是把序列变成**多分辨率时间图像**：在时间域取多个尺度，在频率域取多个周期分辨率，再用双轴注意力在潜空间里分离季节与趋势，最后通过跨尺度、跨分辨率的混合按任务自适应地整合。它在 8 类任务、30 个基准、27 个基线上取得 SOTA：Electricity 长程预测 MSE 0.165（iTransformer 0.178）、M4 SMAPE 11.448、PeMS MAE 15.91、分类准确率 75.9%、异常检测 F1 87.47%<Cite n={1} />。
+
+> 📌 前置与对照：TimeMixer++ 是 [TimeMixer](/papers/timemixer) 的续作，把「多尺度混合」扩展成「多分辨率时间图像 + 通用模式机」。想先看时序预测的基础路线，可读 [PatchTST](/papers/patchtst)、[TimesFM](/papers/timesfm) 与 [Chronos-2](/papers/chronos-2)；整体地图见 [时序综述与 TSLib](/papers/deep-ts-survey)。
+
+## 一、动机：一个模式机要同时满足相反的需求
+
+### 1.1 为什么已有模型很难通用
+
+时序分析模型大致分四类：RNN 擅长序列依赖但难处理长程；TCN 的局部感受野有限；Transformer 用 token 级注意力建模长程依赖，但时序 token 往往在时间上重叠，一个时间点同时属于日周期、周周期和季节周期，很难像语言 token 那样切分；MLP 类模型简单高效，但固定的混合方式难以适配多尺度、多周期的复杂模式<Cite n={[1,3,5,6]} />。
+
+已有的多尺度/多周期方法也各有边界。TimesNet 用 FFT 找到周期，把一维序列折叠成二维，再在二维上做卷积，能捕捉多周期性，但周期和卷积核是预先设定的<Cite n={5} />。TimeMixer 用平均池化构造多尺度，在预测任务上很强，但它的结构主要面向 forecasting，没有覆盖插补、分类和异常检测<Cite n={2} />。TimeMixer++ 要回答的是：**能不能把「多尺度 + 多周期」做成一个任务无关的表征骨架？**
+
+### 1.2 CKA 揭示的任务差异
+
+论文的切入点是一个表征分析。对每个模型，计算首层和末层表征的 CKA 相似度：相似度高，说明网络各层保留了较一致的模式；相似度低，说明层与层之间发生了明显的层次化变换<Cite n={[1,10]} />。
+
+Figure 1 右侧给出四组任务的结果：在预测和异常检测上，较强的模型往往有更高的 CKA；在插补和分类上，较低或变化更大的 CKA 反而对应更好的表现。论文的结论不是「某一类 CKA 更好」，而是**通用模型必须能按任务调整层间表征的相似度**：需要稳定模式时保持一致，需要多尺度差异时主动分层<Cite n={1} />。这为后面的多分辨率设计提供了动机：时间图像和双轴注意力让模型可以在不同尺度、不同分辨率上构造不同层级的表征，而不是被单一尺度锁死。
+
+<figure className="my-6">
+  <img src="./fig1-benchmark.svg" alt="TimeMixer++ 在 8 类时序任务上的总体表现雷达图，以及四组任务的 CKA 表征分析：预测与异常检测的相似度较高，插补与分类的相似度较低且随模型变化" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">左：8 类任务的综合表现雷达图，TimeMixer++ 在多数轴上位于最外圈；右：四组任务的首末层 CKA 相似度，说明不同任务对层间表征一致性的需求不同</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis</em>（ICLR 2025，arXiv:2410.16032）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 二、方法：多分辨率时间图像与双轴分解
+
+TimeMixer++ 采用 encoder-only 结构，整体分三部分：输入投影、$L$ 个 MixerBlock、输出投影<Cite n={1} />。
+
+### 2.1 多尺度输入与通道混合
+
+给定输入 $\mathbf{x}_0\in\mathbb{R}^{T\times C}$，先用步长为 2 的卷积逐级下采样，得到 $M+1$ 个尺度：
+
+$$
+\mathbf{x}_m=\mathrm{Conv}(\mathbf{x}_{m-1},\ \text{stride}=2),\qquad
+\mathbf{x}_m\in\mathbb{R}^{\lfloor T/2^m\rfloor\times C}.
+$$
+
+与 TimeMixer 的平均池化不同，这里的下采样是**可学习的卷积**，模型可以根据任务调整粗尺度的构造方式<Cite n={[1,2]} />。
+
+输入投影包含两步：先在最粗尺度 $\mathbf{x}_M$ 上做**通道注意力**（variate-wise self-attention），因为最粗尺度保留的全局上下文最多，适合先整合变量间关系；再把所有尺度嵌入到 $d_{\text{model}}$ 维。这一点与 PatchTST 的通道独立相反：PatchTST 让每个通道独立共享权重，TimeMixer++ 则显式做通道混合，以捕捉跨变量交互<Cite n={[1,3]} />。
+
+### 2.2 MixerBlock：从时间图像到季节/趋势
+
+每个 MixerBlock 依次做四件事：多分辨率时间成像（MRTI）、时间图像分解（TID）、多尺度混合（MCM）、多分辨率混合（MRM）<Cite n={1} />。
+
+**MRTI：把一维序列变成二维图像。** 先在最粗尺度上做 FFT，取振幅最大的 $K$ 个频率，对应周期 $p_k=T/f_k$。对每个尺度 $m$ 和每个周期 $p_k$，把序列零填充到 $p_k\cdot\lceil \lfloor T/2^m\rfloor/p_k\rceil$，再 reshape 成 $p_k\times f_{m,k}$ 的二维图像。这样，一维序列被表示成 $(M+1)\times K$ 张时间图像，每张图像同时携带尺度和周期信息：
+
+$$
+\mathcal{Z}_m^{(l,k)}=\mathrm{Reshape}_{m,k}\left(\mathrm{Padding}_{m,k}\left(\mathbf{x}_m^l\right)\right).
+$$
+
+**TID：双轴注意力分离季节与趋势。** 在每张时间图像里，列对应一个周期内的连续时间片，行对应不同周期上的同一相位。于是可以做两个方向的注意力：**列轴注意力**在周期内部建模，提取季节项；**行轴注意力**跨周期建模，提取趋势项。两个方向的 Q/K/V 都由 2D 卷积生成，并在所有图像之间共享<Cite n={1} />：
+
+$$
+\mathbf{s}_m^{(l,k)}=\mathrm{Attention}_{\text{col}}(Q_{\text{col}},K_{\text{col}},V_{\text{col}}),\qquad
+\mathbf{t}_m^{(l,k)}=\mathrm{Attention}_{\text{row}}(Q_{\text{row}},K_{\text{row}},V_{\text{row}}).
+$$
+
+这比「先用移动平均分解、再分别建模」更灵活：分解发生在潜空间，由注意力自己学习哪些结构属于季节、哪些属于趋势，而不是依赖固定的滑动窗口<Cite n={1} />。
+
+**MCM：跨尺度混合。** 对每个周期 $p_k$，季节图像采用自下而上的 2D 卷积（stride 2），把细尺度的周期结构聚合到粗尺度；趋势图像采用自上而下的 2D 转置卷积，把粗尺度的宏观趋势传递到细尺度。两者都以残差方式更新：
+
+$$
+\mathbf{s}_m^{(l,k)}=\mathbf{s}_m^{(l,k)}+\mathrm{2D\text{-}Conv}(\mathbf{s}_{m-1}^{(l,k)}),\qquad
+\mathbf{t}_m^{(l,k)}=\mathbf{t}_m^{(l,k)}+\mathrm{2D\text{-}TransConv}(\mathbf{t}_{m+1}^{(l,k)}).
+$$
+
+这与 TimeMixer 的「季节向上、趋势向下」是同一个先验，只是从一维线性层换成了二维卷积，因而能同时利用时间邻域和周期结构<Cite n={[1,2]} />。
+
+**MRM：跨分辨率混合。** 对每个尺度，模型有 $K$ 张不同周期的图像。FFT 振幅本身反映了各周期的强弱，因此用 softmax 归一化后的振幅作为权重，把 $K$ 个周期图像加权求和：
+
+$$
+\hat{A}_{f_k}=\mathrm{Softmax}(A_{f_k}),\qquad
+\mathbf{x}_m^l=\sum_{k=1}^{K}\hat{A}_{f_k}\circ\mathcal{Z}_m^{(l,k)}.
+$$
+
+这样，模型不必人工指定「用几个周期」，而是让数据决定每个周期的权重<Cite n={1} />。
+
+### 2.3 输出：多尺度预测头集成
+
+经过 $L$ 个 MixerBlock 后，每个尺度得到一个表征。输出投影为每个尺度配一个线性头，再把各头的输出集成（平均或加权求和）：
+
+$$
+\text{output}=\mathrm{Ensemble}\left(\{\mathrm{Head}_m(\mathbf{x}_m^L)\}_{m=0}^{M}\right).
+$$
+
+对预测任务，这等价于 TimeMixer 的多预测器集成；对分类、插补和异常检测，则把输出头换成对应的任务头。**同一个主干、不同任务头**，是它被称为「模式机」的原因<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig2-architecture.svg" alt="TimeMixer++ 框架：多尺度输入经下采样与通道混合投影后进入 L 个 MixerBlock；每个块先把多尺度序列转成多分辨率时间图像，用双轴注意力分解季节与趋势，再做多尺度混合与多分辨率混合，最后由各尺度的预测头集成输出" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">TimeMixer++ 的 MixerBlock：多分辨率时间成像 → 双轴注意力分解季节/趋势 → 跨尺度混合 → 跨分辨率混合；整个主干被多个任务头共享</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis</em>（ICLR 2025，arXiv:2410.16032）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 三、实验：八类任务一起评
+
+论文在 8 类任务、30 个基准上评测，对比 27 个基线，包括 TimesNet、PatchTST、iTransformer、Crossformer、DLinear、TiDE、FEDformer、Autoformer、Informer 等<Cite n={[1,3,4,5,6,7,8,9]} />。任务覆盖：
+
+1. 长程预测（8 个数据集，预测长度 96–720）；
+2. 单变量短程预测（M4，六种频率）；
+3. 多变量短程预测（PeMS03/04/07/08，预测 12 步）；
+4. 插补（ETT、Electricity、Weather，随机遮住 12.5%–50% 的时间点）；
+5. 分类（UEA 10 个多变量数据集）；
+6. 异常检测（SMD、SWaT、PSM、MSL、SMAP）；
+7. few-shot 预测（只用 10% 训练数据）；
+8. zero-shot 预测（在一个 ETT 子集上训练，直接迁移到另一个）。
+
+### 3.1 预测
+
+长程预测的代表性结果（四个预测长度平均）如下<Cite n={1} />：
+
+| 数据集 | TimeMixer++ MSE/MAE | 最强对照 MSE/MAE | 说明 |
+|---|---:|---:|---|
+| Electricity | **0.165 / 0.253** | iTransformer 0.178 / 0.270 | MSE 低 7.3% |
+| Traffic | **0.416 / 0.264** | TimeMixer 0.484 / 0.297 | 大幅领先 |
+| Weather | **0.226 / 0.262** | TimeMixer 0.240 / 0.271 | 稳定提升 |
+| Solar-Energy | **0.203 / 0.238** | TimeMixer 0.216 / 0.280 | 高维、低可预测性 |
+| ETT（平均） | **0.349 / 0.399** | TimeMixer 0.367 / 0.388 | MSE 低 4.9%，MAE 略高 |
+
+这张表有两个值得注意的细节。第一，**MSE 全面领先，但 MAE 不是**：ETT 平均的 MAE 是 0.399，反而略高于 TimeMixer 的 0.388。说明多分辨率建模主要改善了大误差样本，对中位误差的收益没那么稳定。第二，**提升幅度与数据集有关**：Solar-Energy 这种高维、低 forecastability 的数据收益明显，而 Weather 这种相对平滑的数据提升较小<Cite n={1} />。
+
+短程预测方面<Cite n={1} />：
+
+| 任务 | TimeMixer++ | 最强对照 |
+|---|---:|---:|
+| M4（SMAPE / MASE / OWA） | **11.448 / 1.487 / 0.821** | TimeMixer 11.723 / 1.559 / 0.840 |
+| PeMS（MAE / MAPE / RMSE） | **15.91 / 10.08 / 27.06** | TimeMixer 17.41 / 10.59 / 28.01 |
+
+相对 iTransformer，M4 的 SMAPE 低 9.7%、MASE 低 15.7%；相对 PatchTST，PeMS 的 MAE 低 30.8%、MAPE 低 32.5%、RMSE 低 24.9%<Cite n={1} />。PeMS 的变量数高达 170–883，PatchTST 的通道独立在这种强跨变量相关的任务上明显吃亏；TimeMixer++ 的通道注意力则正好补上这块<Cite n={[1,3]} />。
+
+### 3.2 插补、分类、异常检测与少样本
+
+**插补**：在 ETT 平均上，TimeMixer++ 的 MSE/MAE 为 0.055/0.154，明显优于 TimesNet 的 0.079/0.182；Weather 上为 0.049/0.078 对 0.061/0.098。但在 Electricity 上，TimesNet 的 MSE（0.080）反而低于 TimeMixer++（0.109），只有 MAE 略好（0.197 对 0.200）。论文报告六个数据集平均相对次优模型降低 25.7% MSE、17.4% MAE，读者应把它理解为「多数设置领先」，而不是「每个设置都赢」<Cite n={1} />。
+
+**分类与异常检测**：UEA 10 个数据集上分类准确率 75.9%，比 TimesNet 高 2.3%；异常检测 F1 为 87.47%，比 TimesNet 高 2.59%、比 SCINet 高 3.09%、比 Anomaly Transformer 高 6.62%<Cite n={1} />。值得注意的是，iTransformer、PatchTST 这类预测模型在分类上表现较差，说明「预测强」不等于「表征通用」<Cite n={[1,3,4]} />。
+
+**Few-shot**：只用 10% 训练数据时，TimeMixer++ 在 ETT 平均上的 MSE/MAE 为 0.396/0.421，优于 PatchTST 的 0.461/0.446；论文报告相对 PatchTST 的 MSE 低 13.2%，相对 TimeMixer 低 9.4%<Cite n={1} />。**Zero-shot**：在 ETT 子集之间直接迁移，例如 ETTh1→ETTh2 的 MSE/MAE 为 0.367/0.391，PatchTST 为 0.380/0.405；ETTh2→ETTh1 为 0.511/0.498，iTransformer 为 0.552/0.511。论文报告相对 iTransformer 的 MSE 低 13.1%、MAE 低 5.9%，相对 PatchTST 的 MSE 低 9.6%、MAE 低 3.8%<Cite n={1} />。
+
+### 3.3 表征分析
+
+除了任务指标，论文还分析了时间图像到底学到了什么。Figure 4 展示 Traffic 上两个尺度、三个周期（$P=12,8,6$）的时间图像、列轴注意力和行轴注意力的输出：列轴注意力保留周期内部的起伏，行轴注意力提取跨周期的平滑趋势<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig4-representation.svg" alt="TimeMixer++ 在 Traffic 数据集上的时间图像表征：原始序列与频谱选出前三个频率，对应周期 12、8、6；每个尺度和周期生成时间图像，再经列轴注意力得到季节项、行轴注意力得到趋势项" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">时间图像与双轴分解：第一行是原始 Traffic 序列与 FFT 选出的前三个周期；下面两行分别是尺度 0（长度 192）和尺度 1（长度 96）的时间图像、列轴注意力（季节）与行轴注意力（趋势）</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis</em>（ICLR 2025，arXiv:2410.16032）Figure 4</span>
+  </figcaption>
+</figure>
+
+## 四、消融：四个模块都不白给
+
+论文在 8 个长程预测数据集上逐个去掉核心组件，报告平均 MSE 的相对变化<Cite n={1} />：
+
+| 去掉的组件 | 平均 MSE 变化 | 主要影响 |
+|---|---:|---|
+| 通道混合 | +5.36% | ECL、Traffic、Solar 等跨变量数据 |
+| 时间图像分解（TID） | +8.81% | 季节性强的 ECL、Traffic |
+| 多尺度混合（MCM） | +6.25% | ETT 等可预测性较低的数据 |
+| 多分辨率混合（MRM） | +5.10% | 周期权重需要自适应整合的任务 |
+
+四者中，**时间图像分解的贡献最大**（+8.81%），说明「在潜空间分离季节与趋势」是核心；通道混合的贡献最小（+5.36%），但对跨变量任务仍然必要。消融还显示，去掉通道混合后 Traffic 的 MSE 从 0.416 涨到 0.442，去掉 TID 后 ECL 从 0.165 涨到 0.198，说明不同组件在不同数据上各有侧重<Cite n={1} />。
+
+## 五、讨论：通用模式机的代价与边界
+
+**第一，通用性是用结构复杂度换来的。** TimeMixer++ 同时包含 FFT 选周期、零填充与 reshape、二维卷积、双轴注意力、跨尺度卷积和跨分辨率加权。相比 TimeMixer 的纯 MLP，它的超参数更多（尺度数 $M$、周期数 $K$、层数 $L$、$d_{\text{model}}$），调参和实现成本也更高。论文没有给出与 TimeMixer 的直接效率对比，因此「统一 8 类任务」的收益需要和「每类任务单独训一个轻模型」的成本一起衡量<Cite n={1} />。
+
+**第二，它仍是逐任务训练，不是基础模型。** 论文的 zero-shot 只在 ETT 子集之间迁移，没有跨领域（例如从电力到交通）的大规模预训练；分类、异常检测、插补也各自在目标任务上训练。它证明的是「一个架构可以覆盖多类任务」，而不是「一个预训练权重可以零样本解决所有任务」。这与 [TimesFM](/papers/timesfm)、[Chronos-2](/papers/chronos-2) 的基础模型路线不同<Cite n={1} />。
+
+**第三，评测口径仍有边界。** 长程预测是 MSE/MAE 点预测，插补是随机 mask 后的重建，分类和异常检测用各自的标准指标；这些指标之间的可比性有限。论文报告的是「在 8 类任务上分别 SOTA」，不能直接推导出「在所有时序任务上都更好」<Cite n={1} />。
+
+**第四，MAE 与 MSE 的取舍。** 如长程预测表所示，TimeMixer++ 的 MSE 全面领先，但 ETT 的 MAE 略高于 TimeMixer。对重视中位误差或极端误差的业务，应该同时看两个指标，而不是只看 MSE 排名<Cite n={1} />。
+
+## 六、工程启示
+
+1. **把「周期」变成二维结构，而不是一串超参数。** FFT 选 top-K 周期、reshape 成时间图像，让卷积和注意力都能利用周期内的邻接关系；这比手工指定周期长度更灵活。
+2. **季节与趋势用不同轴、不同方向。** 列轴注意力管周期内（季节），行轴注意力管跨周期（趋势）；季节自下而上、趋势自上而下。这个先验在 TimeMixer 和 TimeMixer++ 上都被消融验证。
+3. **多分辨率权重让数据自己说话。** 用 FFT 振幅的 softmax 作为周期权重，比固定周期数更稳；对周期不明显的数据，权重会自动分散。
+4. **统一架构不等于统一权重。** TimeMixer++ 的价值在于共享主干、按任务换头；如果每个任务的数据分布差异很大，仍然需要任务特定的训练和调参。
+5. **看任务选表征。** 预测和异常检测偏好稳定的层间模式，插补和分类偏好更分层、更多样的表征；CKA 可以作为诊断工具，帮助判断模型是否「过度统一」<Cite n={[1,10]} />。
+
+## 小结
+
+TimeMixer++ 的一句话结论是：**多尺度、多周期的时序模式可以被组织成多分辨率时间图像，再用双轴注意力与跨尺度/跨分辨率混合统一服务多类任务。** 它把 TimeMixer 的「尺度分工」从一维预测扩展到二维图像和八类任务，并在预测、插补、分类、异常检测等基准上取得 SOTA<Cite n={1} />。
+
+它最重要的启示不是某个模块，而是**表征的层次要随任务变化**：通用模型不能只有一种固定的层间相似度，而应该能在「稳定模式」和「多尺度差异」之间调节。理解这一点，比记住 8 类任务的排名更有价值。
+
+## 参考资料
+
+<References>
+1. Shiyu Wang, Jiawei Li, Xiaoming Shi, Zhou Ye, Baichuan Mo, Wenze Lin, Shengtong Ju, Zhixuan Chu, Ming Jin (2025). *TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis*. ICLR 2025, arXiv: [2410.16032](https://arxiv.org/abs/2410.16032). —— 本文主论文：多分辨率时间图像、双轴注意力、跨尺度/跨分辨率混合与 8 类任务实验。
+2. Shiyu Wang, Haixu Wu, Xiaoming Shi, Tengge Hu, Huakun Luo, Lintao Ma, James Y. Zhang, Jun Zhou (2024). *TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting*. ICLR 2024, arXiv: [2405.14616](https://arxiv.org/abs/2405.14616). —— 前作，多尺度混合与季节/趋势分方向混合的来源。
+3. Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, Jayant Kalagnanam (2023). *A Time Series is Worth 64 Words: Long-term Forecasting with Transformers*. ICLR 2023, arXiv: [2211.14730](https://arxiv.org/abs/2211.14730). —— PatchTST，通道独立与 patch 化的主要对照。
+4. Yong Liu, Tengge Hu, Haoran Zhang, Haixu Wu, Shiyu Wang, Lintao Ma, Mingsheng Long (2024). *iTransformer: Inverted Transformers Are Effective for Time Series Forecasting*. ICLR 2024, arXiv: [2310.06625](https://arxiv.org/abs/2310.06625). —— 通道维注意力的强基线。
+5. Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, Mingsheng Long (2023). *TimesNet: Temporal 2D-Variation Modeling for General Time Series Analysis*. ICLR 2023, arXiv: [2210.02186](https://arxiv.org/abs/2210.02186). —— 多周期二维建模与多任务基线。
+6. Ailing Zeng, Muxi Chen, Lei Zhang, Qiang Xu (2023). *Are Transformers Effective for Time Series Forecasting?* AAAI 2023, arXiv: [2205.13504](https://arxiv.org/abs/2205.13504). —— DLinear，线性/MLP 基线。
+7. Haixu Wu, Jiehui Xu, Jianmin Wang, Mingsheng Long (2021). *Autoformer: Decomposition Transformers with Auto-Correlation for Long-Term Series Forecasting*. NeurIPS 2021, arXiv: [2106.13008](https://arxiv.org/abs/2106.13008). —— 序列分解与长程预测基线。
+8. Tian Zhou, Ziqing Ma, Qingsong Wen, Xue Wang, Liang Sun, Rong Jin (2022). *FEDformer: Frequency Enhanced Decomposed Transformer for Long-term Series Forecasting*. ICML 2022, arXiv: [2201.12740](https://arxiv.org/abs/2201.12740). —— 频域增强的 Transformer 基线。
+9. Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong, Wancai Zhang (2021). *Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting*. AAAI 2021, arXiv: [2012.07436](https://arxiv.org/abs/2012.07436). —— ETT 数据集与长程预测基准的来源。
+10. Simon Kornblith, Mohammad Norouzi, Honglak Lee, Geoffrey Hinton (2019). *Similarity of Neural Network Representations Revisited*. ICML 2019, arXiv: [1905.00414](https://arxiv.org/abs/1905.00414). —— CKA 表征相似度分析。
+</References>

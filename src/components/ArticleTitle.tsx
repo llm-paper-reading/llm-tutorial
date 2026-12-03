@@ -34,12 +34,12 @@ export default function ArticleTitle({ children, className = "", ...props }: Art
 function getEditUrl(pathname: string) {
   const route = pathname.replace(/\/$/, "");
 
-  if (route.startsWith("/papers/") || route.startsWith("/tutorials/") || route.startsWith("/frontier/")) {
+  if (route.startsWith("/papers/") || route.startsWith("/tutorials/") || route.startsWith("/posts/")) {
     return `${SOURCE_BASE_URL}${route}/page.mdx`;
   }
 
-  if (route === "/frontier") {
-    return `${SOURCE_BASE_URL}/frontier/page.tsx`;
+  if (route === "/posts") {
+    return `${SOURCE_BASE_URL}/posts/page.tsx`;
   }
 
   return null;

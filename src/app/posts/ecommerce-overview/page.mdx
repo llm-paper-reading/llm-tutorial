@@ -1,0 +1,545 @@
+import { frontierMetadata } from "@/lib/posts";
+
+export const metadata = frontierMetadata("ecommerce-overview");
+
+# 电商业务全景：从流量、交易到履约与利润
+
+想象一个普通的晚上：你想买一双跑鞋。打开 App，先搜“轻量跑鞋”，又刷了几下推荐；看到一条广告，点进商品页，比较价格和评价，领券、加购、付款。两天后快递到了，你拆开试穿，满意就留下，不满意就退货。
+
+对你来说，这是一次购物。对平台、商家、仓库和配送员来说，这是一连串需要协同的决策：把哪些商品推到你面前、搜索结果怎么排、广告位给谁、价格定多少、备多少货、从哪个仓发货、走哪条配送路线、售后怎么处理。每一个决策背后，都可能是数据、规则、模型和人的经验在共同作用<Cite n={[1,19,33]} />。
+
+这篇长文把这条链路拆成十个问题域：推荐、搜索、广告、销量预测、库存、定价、供应链、履约、营销、用户行为分析。每个问题域都回答六件事：**它解决什么问题、主要做什么、看哪些核心指标、难在哪里、常见做法是什么、有哪些代表资料**。它既不是纯技术论文，也不是商业评论，而是希望给不同背景的读者一张共同的“地图”。
+
+## 怎么读这篇长文
+
+| 读者 | 建议重点 | 可以带走 |
+|---|---|---|
+| 普通读者 | 开头的购物故事、每节“一句话理解”、小结 | 理解一次下单背后有哪些角色和决策，以及同一件商品的价格、推荐、时效为什么不同 |
+| 产品 / 运营 | 问题定义、核心指标、难点、指标拉扯 | 用统一的指标语言拆解问题，和开发/算法对齐目标与取舍 |
+| 开发 / 算法 | 典型方案、代表资料、工程约束 | 了解每个问题域的常用方法谱系、评估口径和落地边界 |
+| 管理者 | 问题地图、指标分层、小结 | 看到全局依赖，做资源分配和优先级判断 |
+
+文中出现的英文缩写，文末有“术语速查”表；不关心技术细节的读者，可以只看每节的“一句话理解”和最后的小结。
+
+<figure className="my-6">
+  <img src="./ecommerce-overview-journey.png" alt="从一次购物看电商经营链路：用户在手机上搜索推荐、加购支付，商家接单，仓库库存与补货，干线运输与末端配送，最终售后评价与复购；平台算法在上方提供搜索推荐、广告、定价、营销、销量预测，数据反馈贯穿全链路" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">从一次购物看电商经营链路：用户侧的动作、平台算法的支撑、商家/供应链/库存/物流的执行，以及数据反馈如何驱动下一轮优化</span>
+    <span className="figure-caption-source">图源：GPT-image-2 生成，本站整理提示词与结构</span>
+  </figcaption>
+</figure>
+
+## 一张问题地图
+
+| 层 | 问题域 | 核心决策 | 核心指标 |
+|---|---|---|---|
+| 用户侧 | 搜索 | query → 相关商品排序 | 相关性、CVR、搜索成功率、退货率 |
+| 用户侧 | 推荐 | 用户/上下文 → 候选商品 | CTR/CVR、AOV、复购、GMV |
+| 用户侧 | 广告 | 流量 → 广告曝光与出价 | 广告收入、ROAS、增量 GMV |
+| 用户侧 | 用户行为分析 | 事件序列 → 意图、画像、异常 | 转化、留存、流失、异常率 |
+| 需求侧 | 销量预测 | SKU/门店/渠道 → 未来需求 | MASE/OWA、分位数损失、缺货率 |
+| 需求侧 | 营销 | 人群 → 触达、激励、预算 | CAC、ROAS、增量 GMV、LTV/CAC |
+| 供给侧 | 定价 | 价格/促销 → 需求与利润 | 毛利率、贡献毛利、CVR、清仓率 |
+| 供给侧 | 库存 | 补货/安全库存 → 服务水平 | 满足率、周转、持有成本 |
+| 供给侧 | 供应链 | 采购/网络/产能 → 交付与韧性 | COGS、准时交付、韧性 |
+| 供给侧 | 履约 | 订单 → 包裹、时效、成本 | 履约成本/单、时效达成、退货率 |
+
+这张表是**责任划分**，不是数据流。真实系统里，预测会反过来影响定价和库存，履约能力会限制前端承诺的时效，营销会改变需求曲线，用户行为数据又会喂给搜索、推荐和广告<Cite n={[19,27,31,33]} />。读每个问题域时，最好同时问：它的上游输入是什么、下游决策是谁、评估指标和业务成本如何对齐。
+
+<figure className="my-6">
+  <img src="./ecommerce-overview-matrix.png" alt="电商业务全景信息图：四阶段（发现与决策、下单支付、履约交付、售后复购）× 三角色（用户、平台算法与运营、商家与供应链库存物流），下方是库存与物流状态带，以及商品物流、资金、数据反馈三条流和 GMV、费比、利润等核心指标" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">电商业务全景：四个购物阶段 × 三类角色，库存与物流状态贯穿其中；底部是商品/物流、资金、数据/反馈三条流和核心指标</span>
+    <span className="figure-caption-source">图源：GPT-image-2 生成，本站整理提示词与结构</span>
+  </figcaption>
+</figure>
+
+## 电商核心指标：规模、转化、成本、盈利与体验
+
+电商的指标不止 GMV、费比和利润。常见做法是先分五类，再落到各子领域的专属指标：
+
+| 类别 | 常见指标 | 典型解读 |
+|---|---|---|
+| 规模 / 增长 | GMV、订单量、买家数、客单价、复购频次、市场份额 | 增长来自流量、转化、客单价还是复购 |
+| 转化 / 留存 | UV、CVR、搜索成功率、加购率、支付成功率、复购率、留存/流失、NPS | 用户从进店到复购的漏斗效率 |
+| 成本 / 效率 | 营销费比、履约费比、CAC、ROAS、库存周转、缺货率、履约时效 | 获客、交付和库存的效率 |
+| 盈利 / 现金 | 毛利率、贡献毛利、经营利润、现金回收、LTV/CAC、回收期 | 增长是否赚钱、多久回本 |
+| 体验 / 质量 | 退货率、投诉率、时效达成、破损率、好评率 | 短期指标是否牺牲了长期体验 |
+
+各子领域的首选指标见前面的问题地图表：推荐看 CVR/AOV/复购，搜索看搜索成功率/相关性，广告看增量 GMV/ROAS，预测看 MASE/缺货率，库存看满足率/周转，定价看毛利率/清仓率，履约看履约成本/时效，营销看 CAC/LTV。跨域比较前，先确认口径一致。
+
+官方文档也会先把口径写清楚：Shopify 的 GMV 文章给出定义与计算方式，Google Ads 的 Target ROAS 文档把 ROAS 定义为广告收入/广告花费，GA4 的漏斗探索把转化路径拆成步骤<Cite n={[46,50,57]} />。中文资料里，Shopify 中国的 GMV 文章和人人都是产品经理的电商指标体系文章也分别从平台和产品运营角度拆解这些指标<Cite n={[59,60]} />。不同公司的口径差异很大，本文先给一套工作定义，方便后面对齐。GMV、费比和利润最常被单独讨论，它们的关系可以写成：GMV 可以拆成流量、转化和客单价（单次购买口径；有复购时再乘购买频次）：
+
+$$
+\text{GMV} = \text{UV} \times \text{CVR} \times \text{AOV}
+$$
+
+GMV 还要区分「下单 / 支付 / 退款后」三种口径；含税、运费、补贴的处理方式不同，跨口径比较会失真。费比通常指营销、履约等运营费用占 GMV（或净收入）的比例，不含商品成本；不同公司会把补贴、退货、支付手续费算进不同层级。本文采用：
+
+$$
+\text{营销费比} = \frac{\text{营销费用}}{\text{GMV}},\qquad
+\text{履约费比} = \frac{\text{履约成本}}{\text{GMV}}
+$$
+
+利润也要分层。毛利通常扣商品成本与商品折扣/退货（口径因公司而异）；贡献毛利再扣履约、营销、售后和支付费用；经营利润还要再扣固定成本与人力：
+
+$$
+\text{贡献毛利} = \text{GMV} - \text{商品成本} - \text{履约成本} - \text{营销费用} - \text{售后成本} - \text{支付/平台费用}
+$$
+
+**只看毛利会高估盈利，只看 GMV 会高估增长质量。** 一个常见的误判是：GMV 涨了、转化率也涨了，但贡献毛利和现金回收变差——增长可能是用补贴、广告或降价买来的。
+
+### 核心指标之间会互相拉扯
+
+| 决策 | 主要收益 | 主要代价 | 重点看什么 |
+|---|---|---|---|
+| 加大广告 / 补贴 | GMV、拉新 | 营销费比 ↑、短期贡献毛利 ↓ | 增量 ROI、CAC、LTV/CAC、回收期 |
+| 降价 / 促销 | CVR、GMV、清仓 | 毛利、价格心智 | 贡献毛利、清仓率、复购 |
+| 履约提速 | 体验、复购 | 履约成本、履约费比 | 时效达成、履约成本/单、复购 |
+| 提高安全库存 | 满足率、缺货 ↓ | 持有成本、呆滞风险 | 周转天数、持有成本、呆滞率 |
+| 推荐高毛利商品 | 毛利、AOV | 相关性 / CVR 可能 ↓ | 贡献毛利、CVR、退货率 |
+
+因此，核心指标要分层：
+
+1. **北极星**：贡献毛利、增量 GMV、增量利润，而不是原始 GMV；
+2. **护栏（guardrail）**：退货率、履约时效、投诉率、库存周转、现金占用、营销费比；
+3. **诊断指标**：CTR、CVR、AOV、搜索成功率、预测误差、缺货率。
+
+### 怎么证明核心指标真的提升
+
+随机实验是黄金标准<Cite n={40} />；广告和营销要看增量，而不是只看归因报表<Cite n={42} />；uplift 模型用于识别「被营销才会买」的人群<Cite n={41} />。实验要设护栏指标，避免出现「GMV 涨、退货率和履约成本也涨」的假胜利。离线 AUC、NDCG 只能筛模型，不能证明生意增量；上线后还需要 holdout、长期实验或因果方法验证复购与 LTV。
+
+判断一个策略是否真的提升生意，至少同时看：**增量 GMV、贡献毛利、营销费比、履约费比、退货率、复购/LTV、库存周转**。只报 GMV 或只报 CTR 的结论，通常不足以支撑投入。
+
+## 一、推荐：在候选集里排序用户的下一步
+
+**一句话理解。** 把用户可能想买的商品，从海量商品里挑出来，排成他更可能感兴趣的顺序。
+
+**问题定义。** 给定用户、上下文和商品集合，估计用户对商品的偏好，从海量候选中选出并排序一组商品。推荐的核心不是「预测用户点击什么」这么简单，而是在曝光、库存、多样性和长期体验等约束下做序列决策<Cite n={[1,2]} />。
+
+**主要做哪些事情。** 工业推荐通常是多阶段漏斗：
+
+1. **召回（candidate generation）**：从百万级商品中快速取出千级候选，常用协同过滤、双塔向量召回、热度/规则召回；
+2. **粗排/精排（ranking）**：用 CTR/CVR/时长等模型给候选打分，特征包括用户画像、行为序列、商品属性、上下文；
+3. **重排（re-ranking）**：在排序结果上做多样性、打散、库存/价格约束、业务规则和长期价值调整；
+4. **序列推荐**：根据会话内或长期行为序列预测下一个商品；
+5. **冷启动与探索**：新用户、新商品缺少交互时，用内容特征、跨域迁移或 bandit 探索。
+
+**核心指标。** CTR、CVR、AOV、复购率、GMV；同时看多样性、退货率和贡献毛利，避免只优化点击<Cite n={[1,2]} />。
+
+**主要难点。**
+
+- **隐式反馈与曝光偏差**：点击是「曝光 + 兴趣 + 位置」共同作用的结果，直接用点击当正例会学到位置偏差<Cite n={[1,2]} />；
+- **长尾与冷启动**：大部分商品交互稀疏，纯 ID 类模型学不好；
+- **多目标冲突**：点击率高的内容未必带来成交或复购，平台还要平衡多样性、生态和长期价值；
+- **离线与在线不一致**：离线 AUC 提升不一定带来线上 CTR/GMV 提升，特征穿越、样本选择和时间切分都会影响结论。
+
+**典型方案。** 矩阵分解把用户-商品交互分解成低维向量，是协同过滤的经典基线<Cite n={1} />；BPR 用成对偏好优化隐式反馈<Cite n={2} />；NCF 用神经网络替代内积<Cite n={3} />；DIN 用注意力建模用户历史行为与候选商品的相关性<Cite n={4} />；SASRec 和 GRU4Rec 分别用自注意力和循环网络做序列推荐<Cite n={[5,6]} />。工业界常把「双塔召回 + 深度排序 + 规则重排」组合起来，YouTube 的深度推荐系统是早期代表<Cite n={7} />。从运营视角，Shopify 的电商推荐指南也强调先明确推荐场景（首页、商品页、购物车、邮件等）和业务目标，再决定用哪类推荐<Cite n={47} />。美团技术团队的 MTFM 文章则给出了中文的推荐基座落地案例<Cite n={62} />。
+
+**代表资料。** 矩阵分解<Cite n={1} />、BPR<Cite n={2} />、NCF<Cite n={3} />、DIN<Cite n={4} />、SASRec<Cite n={5} />、GRU4Rec<Cite n={6} />、YouTube DNN<Cite n={7} />。
+
+## 二、搜索：把明确意图翻译成商品排序
+
+**一句话理解。** 用户说出想要什么，系统要听懂这句话，并在商品库里找到最合适的答案。
+
+**问题定义。** 用户用 query 表达相对明确的需求，系统需要理解 query、召回相关商品，并按相关性、转化率和业务约束排序。与推荐相比，搜索的意图更显式，但对**相关性**和**约束满足**的要求更高：颜色、尺码、型号、库存、配送时效都可能是一票否决条件<Cite n={[8,9]} />。
+
+**主要做哪些事情。**
+
+1. **Query 理解**：分词、纠错、改写、意图分类、类目/属性抽取、品牌识别；
+2. **召回**：倒排索引 + BM25、向量召回、混合召回，处理同义词、长尾词和错别字；
+3. **排序**：学习排序（LTR）、CTR/CVR 模型、BERT 类交叉编码器重排；
+4. **结果呈现**：类目导航、属性筛选、相关搜索、广告位与自然结果的混排；
+5. **评估**：相关性标注、离线 NDCG/MAP、线上 CTR/转化/退货率、ESCI 等电商搜索基准。
+
+**核心指标。** 搜索成功率、相关性（NDCG/ESCI）、CVR、零结果率、退货率；广告收入是约束，不是唯一目标<Cite n={[8,13]} />。
+
+**主要难点。**
+
+- **词汇不匹配**：用户说「显瘦」「通勤」，商品标题写的是「修身」「职业」；纯字面检索会漏；
+- **属性约束多**：搜索比通用网页检索更依赖结构化属性，属性缺失或冲突会直接伤害体验；
+- **长尾与新商品**：没有点击数据时，只能靠文本、图像和类目特征；
+- **商业与体验的平衡**：广告位、促销品和自然结果的混排会影响相关性和长期信任；
+- **低延迟**：搜索必须在几十毫秒内完成召回和排序，复杂模型要蒸馏或在候选集上分层使用。
+
+**典型方案。** 倒排索引与 BM25 仍是强基线，信息检索教材系统总结了布尔检索、向量空间模型和概率检索<Cite n={[8,9]} />。深度检索用双塔把 query 和商品映射到同一向量空间，再做近似最近邻<Cite n={10} />；重排阶段可以用 BERT 类交叉编码器对 query-商品对做精细打分<Cite n={[11,12]} />。工业系统通常是「BM25/向量召回 → 轻量排序 → 重排」的级联，而不是单模型端到端<Cite n={[10,13]} />。Amazon Search 的公开文章则从商品排序角度讨论了相关性、转化和业务约束的平衡<Cite n={49} />。美团搜索3.0 的文章讨论了 LLM 语义表征在排序模型中的探索<Cite n={61} />。
+
+**代表资料。** 信息检索教材<Cite n={8} />、BM25<Cite n={9} />、DPR<Cite n={10} />、BERT 重排<Cite n={11} />、BERT<Cite n={12} />、Shopping Queries/ESCI 基准<Cite n={13} />。
+
+## 三、广告：拍卖、排序与预算的联合决策
+
+**一句话理解。** 平台把有限的曝光位分配给商家，在收入、效果和用户体验之间找平衡。
+
+**问题定义。** 在广告位和流量上，把曝光分配给广告主，平台在用户体验、广告主 ROI 和平台收入之间做平衡。广告不是单纯的 CTR 预测：它同时包含**拍卖机制**（谁以什么价格拿到曝光）、**排序**（CTR/CVR × 出价）、**预算控制**（预算平滑、 pacing）和**效果衡量**（增量而非相关）<Cite n={[14,15]} />。
+
+**主要做哪些事情。**
+
+1. **定向**：人群、上下文、商品/店铺、lookalike；
+2. **CTR/CVR 预估**：多任务、多场景、延迟反馈建模；
+3. **排序与计费**：eCPM 排序、GSP/VCG 类拍卖、点击/转化计费；
+4. **预算与出价**：预算 pacing、出价建议、自动出价；
+5. **归因与增量**：实验、增量模型、跨渠道归因；
+6. **反作弊与创意**：无效流量识别、素材优选。
+
+**核心指标。** 广告收入、ROAS/ROI、增量 GMV、营销费比、广告加载率；增量要用 holdout 或实验衡量<Cite n={42} />。
+
+**主要难点。**
+
+- **相关不等于因果**：广告常常投向本来就会购买的人，CTR 高不代表增量高，需要实验或因果方法衡量<Cite n={42} />；
+- **延迟与选择偏差**：转化可能在点击后几天发生，且只有被曝光的样本能被观察到；
+- **拍卖动态**：出价策略会影响竞争对手和后续流量，静态 CTR 模型无法刻画博弈；
+- **预算与冷启动**：新广告主、新创意缺少历史数据，探索与利用要平衡；
+- **体验与监管**：广告加载率、隐私、公平性和行业合规都是硬约束。
+
+**典型方案。** 位置拍卖和广义第二价格（GSP）是搜索广告的基础机制<Cite n={[14,15]} />。CTR 预估从逻辑回归、特征交叉走到 Wide & Deep 和 DeepFM 等深度模型<Cite n={[16,17,18]} />；工业上还会做校准、多任务学习、序列建模和预算 pacing。Google Ads 的 Target ROAS 文档把 ROAS 定义为广告收入/广告花费，并允许广告主把它作为出价目标<Cite n={50} />；它适合衡量投放效率，是否赚钱还要结合毛利和履约成本。美团到店广告的深度预估实践从工程侧展示了 CTR 模型在真实广告系统中的落地<Cite n={63} />。效果衡量则依赖对照实验、增量模型和因果推断，而不是只看归因报表<Cite n={42} />。
+
+**代表资料。** 位置拍卖<Cite n={14} />、GSP<Cite n={15} />、Ad Click Prediction<Cite n={16} />、Wide & Deep<Cite n={17} />、DeepFM<Cite n={18} />、广告效果测量<Cite n={42} />。
+
+## 四、销量预测：给库存、定价和供应链提供输入
+
+**一句话理解。** 猜未来会卖多少，用来决定备货、排产、排班和预算。
+
+**问题定义。** 预测未来某个粒度（SKU、门店、渠道、区域、周/日）的需求或销量。预测本身不是目的，它的价值取决于下游决策：库存要的是分位数和提前期需求，定价要的是价格弹性，供应链要的是多级、长周期的需求计划<Cite n={[19,25]} />。
+
+**主要做哪些事情。**
+
+1. **点预测与概率预测**：均值、分位数、区间、完整分布；
+2. **层次预测**：SKU-门店-区域-全国的一致性协调；
+3. **促销与新商品**：价格、折扣、陈列、节假日、天气、竞品等协变量；
+4. **间歇性需求**：大量零销量的长尾 SKU；
+5. **评估**：MASE、SMAPE、OWA、pinball loss，以及下游的库存成本/满足率。
+
+**核心指标。** MASE/SMAPE/OWA、分位数损失、缺货率、库存周转、履约成本；预测误差要映射到下游成本<Cite n={[19,25]} />。
+
+**主要难点。**
+
+- **稀疏与间歇**：长尾商品大部分时间零销量，均值和方差都难估<Cite n={30} />；
+- **促销与外生冲击**：促销、疫情、天气会改变需求分布，历史模式不一定可复用；
+- **层次一致性**：各层级分别预测容易互相矛盾，需要 reconciliation；
+- **分布漂移与冷启动**：新品没有历史，老品的需求也可能突变；
+- **指标错位**：预测误差最小的模型不一定让库存成本最低，需把下游损失纳入评估。
+
+**典型方案。** 统计基线包括 ETS、ARIMA 和间歇性需求的 Croston 类方法<Cite n={[25,30]} />；深度模型包括 DeepAR 的自回归概率预测<Cite n={19} />、TFT 的可解释多步预测<Cite n={20} />、N-BEATS 的纯 MLP 基函数分解<Cite n={21} />、PatchTST 的 patch 化 Transformer<Cite n={22} />；时序基础模型 TimesFM 与 Chronos 则尝试「预训练一次、零样本预测」<Cite n={[23,24]} />。M4/M5 竞赛提供了覆盖多频率、多模式的公开基准与评估口径<Cite n={[25,26]} />。Amazon Science 回顾了亚马逊需求预测算法从统计方法到机器学习的演进<Cite n={51} />。阿里技术/InfoQ 的盒马销量预测文章则介绍了零售场景的算法演进<Cite n={66} />。站内可继续读 [PatchTST](/papers/patchtst)、[TimesFM](/papers/timesfm)、[Chronos-2](/papers/chronos-2) 与 [时序综述](/papers/deep-ts-survey)。
+
+**代表资料。** DeepAR<Cite n={19} />、TFT<Cite n={20} />、N-BEATS<Cite n={21} />、PatchTST<Cite n={22} />、TimesFM<Cite n={23} />、Chronos<Cite n={24} />、M4/M5<Cite n={[25,26]} />。
+
+## 五、库存：在不确定需求下订多少、何时订
+
+**一句话理解。** 在“缺货丢单”和“压货占钱”之间找一个合适的平衡点。
+
+**问题定义。** 在需求不确定、补货有提前期、仓储有容量限制的条件下，决定订多少、何时订、放在哪个节点，使服务水平（如满足率）和库存成本（持有、缺货、调拨）达到平衡<Cite n={[27,28]} />。
+
+**主要做哪些事情。**
+
+1. **单级库存**：报童模型、$(s,S)$、$(R,Q)$ 策略、安全库存；
+2. **多级库存**：中心仓-区域仓-门店的库存分配与补货；
+3. **长尾与间歇需求**：低频 SKU 的补货策略；
+4. **清仓与调拨**：季末清仓、跨仓调拨、退货再上架；
+5. **评估**：满足率、周转天数、缺货率、持有成本、呆滞库存。
+
+**核心指标。** 满足率/缺货率、库存周转天数、持有成本、呆滞/清仓损失、现金占用<Cite n={[27,28]} />。
+
+**主要难点。**
+
+- **需求与提前期双重不确定**：安全库存要同时覆盖两者，提前期波动常被低估；
+- **缺货数据被截断**：丢失销售（lost sales）不会出现在销量里，直接用销量预测会低估真实需求；
+- **多级耦合**：上游的补货决策会放大下游波动，形成牛鞭效应<Cite n={33} />；
+- **长尾与容量**：SKU 多、单 SKU 数据少，仓库容量和补货批量又带来组合约束；
+- **目标冲突**：销售要满足率、财务要周转、仓储要效率，单一指标优化会伤害另一方。
+
+**典型方案。** 经典库存理论从报童模型出发，给出临界分位数、安全库存和多级库存策略<Cite n={[27,28]} />。实践中常把「需求预测 + 安全库存 + 补货优化」拆开：预测给分布，库存策略把分布映射成订货量，再用仿真或数学规划处理容量、批量和多级约束。强化学习也被用于库存控制，例如 Beer Game 上的深度 Q 网络实验<Cite n={29} />；间歇性需求则需要专门的预测与分类方法<Cite n={30} />。Shopify 的电商库存管理指南从补货、周转、缺货等运营角度给出实践建议<Cite n={48} />；Amazon Science 也介绍了库存计划系统的演进<Cite n={58} />。京东云的供应链文章从库存选品和调拨角度给出了中文实践<Cite n={65} />。
+
+**代表资料。** 报童模型<Cite n={27} />、库存管理教材<Cite n={28} />、Beer Game DQN<Cite n={29} />、间歇性需求<Cite n={30} />。
+
+## 六、定价：价格、促销与库存的联合优化
+
+**一句话理解。** 定多少钱、什么时候打折，既让用户愿意买，又让生意有钱赚。
+
+**问题定义。** 设定基础价格、促销价格、清仓价格或个性化价格，使需求、库存、竞争和利润目标平衡。定价的核心是**需求对价格的反应**（弹性），而不是单纯的价格预测<Cite n={[31,32]} />。
+
+**主要做哪些事情。**
+
+1. **价格弹性估计**：价格、折扣、竞品价格与销量的关系；
+2. **动态定价**：随时间、库存、需求变化调整价格；
+3. **清仓/季末定价**：在库存和时间的约束下最大化残值；
+4. **促销优化**：折扣深度、门槛、组合、时段；
+5. **竞争与合规**：竞品响应、价格一致性、反垄断与个性化定价限制。
+
+**核心指标。** 毛利率、贡献毛利、CVR、客单价、清仓率、价格指数；同时看长期复购与价格心智<Cite n={[31,32]} />。
+
+**主要难点。**
+
+- **因果识别**：价格和销量互相影响，观测数据里的相关性不等于弹性；需要实验、工具变量或结构模型；
+- **价格实验成本高**：频繁改价会影响用户体验和竞争关系，不能像推荐那样大规模 A/B；
+- **长期与短期冲突**：降价能短期冲量，但可能伤害品牌和复购；
+- **库存耦合**：定价不能脱离库存和补货，清仓价与补货策略要联合考虑；
+- **合规与公平**：个性化定价在多个市场受到监管限制。
+
+**典型方案。** 收益管理用动态规划/最优控制把价格、库存和时间联合建模<Cite n={31} />；在线学习与 bandit 方法在未知需求曲线下边学边定价<Cite n={32} />。工业实践通常先用因果推断或价格实验估计弹性，再把弹性输入优化器；纯黑箱的端到端定价在可解释性和合规上更难落地。McKinsey 的零售定价文章则从策略、客户价值和执行角度讨论定价，提醒价格不是孤立的数字<Cite n={52} />。Shopify 中国博客则从运营角度解释动态定价的运作方式与风险<Cite n={69} />。
+
+**代表资料。** 动态定价与库存<Cite n={31} />、动态定价与学习综述<Cite n={32} />。
+
+## 七、供应链：从需求计划到网络韧性
+
+**一句话理解。** 从供应商、工厂到仓库和门店，怎么把货稳定、便宜、抗风险地送到。
+
+**问题定义。** 协调供应商、生产、仓储、运输和多级库存，使整个网络在成本、交付、质量与风险之间平衡。供应链不是单点优化，而是**跨组织、跨时间、跨层级**的协调问题<Cite n={[33,34]} />。
+
+**主要做哪些事情。**
+
+1. **需求计划与 S&OP**：销售、运营、财务共同制定需求与供应计划；
+2. **网络设计**：工厂/仓库选址、产能分配、运输模式；
+3. **采购与供应商管理**：供应商选择、合同、交期与质量管理；
+4. **多级库存与补货**：安全库存放置、跨节点调拨；
+5. **风险管理**：中断、缺货、价格波动、地缘与合规风险；
+6. **可持续与合规**：碳排放、循环包装、来源可追溯。
+
+**核心指标。** COGS、准时交付率、提前期、库存周转、中断损失、碳排；成本最优不等于韧性最优<Cite n={[33,34]} />。
+
+**主要难点。**
+
+- **牛鞭效应**：需求信息在链条上逐级放大，导致库存和产能波动<Cite n={33} />；
+- **长提前期与不确定性**：越上游越难预测，越需要缓冲和柔性；
+- **信息不对称**：供应商、物流商、渠道的数据标准和激励不一致；
+- **中断风险**：单点故障可能让整个网络失效，成本最优不等于韧性最优；
+- **多目标**：成本、交付、质量、碳排、合规往往互相冲突。
+
+**典型方案。** 运营研究提供网络设计、库存放置、运输与产能规划的模型和算法<Cite n={34} />；实践中用 S&OP/CPFR 做跨部门协同，用仿真和数字孪生评估中断场景，用预测和库存策略处理日常波动。机器学习更多用于需求预测、交期预测、质量检测和风险信号，而不是替代网络级优化。McKinsey 的 2024 供应链领导者调查也强调，企业需要同时提升可视性、韧性和风险响应<Cite n={53} />。京东云的供应链实践也强调选品、库存与调拨的联动<Cite n={65} />。
+
+**代表资料。** 牛鞭效应<Cite n={33} />、物流与供应链管理教材<Cite n={34} />。
+
+## 八、履约：从订单到包裹的时效与成本
+
+**一句话理解。** 用户下单后，怎么用合适的成本，把正确的商品按时送到正确的地方。
+
+**问题定义。** 把订单变成送达的包裹：选择履约仓、拣货打包、分配承运商、规划路径与末端配送，并在承诺时效内以可控成本完成。履约是电商体验里最「物理」的一环，算法必须和仓网、运力、天气、交通共同工作<Cite n={[35,36,37]} />。
+
+**主要做哪些事情。**
+
+1. **履约分配**：订单分配到哪个仓、是否拆单、用什么运力；
+2. **仓内作业**：库位规划（slotting）、波次、拣货路径、打包、人力排班；
+3. **运输与末端**：承运商选择、干线/支线、最后一公里路径、时效预测；
+4. **承诺与体验**：前端时效承诺、延迟预警、改约、退货；
+5. **评估**：时效达成率、履约成本、破损/丢失、退货率、碳排。
+
+**核心指标。** 履约成本/单、时效达成率、破损/丢失率、退货率、复购率；成本与体验要一起看<Cite n={[35,37]} />。
+
+**主要难点。**
+
+- **订单随机到达**：峰值（大促）与日常差异巨大，容量和人力要提前准备；
+- **路径问题是 NP-hard**：车辆路径、拣货路径、末端配送都存在组合爆炸，需要启发式/近似算法<Cite n={[35,36]} />；
+- **多目标冲突**：更快、更便宜、更环保通常不能同时最优；
+- **拆单与库存**：为了时效拆单会增加包裹数和成本，合单又可能延迟；
+- **末端不确定性**：交通、天气、收件人不在家都会影响承诺。
+
+**典型方案。** 车辆路径问题从 Dantzig 与 Ramser 的卡车调度问题开始，形成整套精确算法与启发式<Cite n={[35,36]} />；仓内作业参考电商仓储综述，涵盖布局、拣货、波次和自动化<Cite n={37} />。工业系统通常由 OMS/WMS/TMS 与运筹优化引擎协同，机器学习用于时效预测、需求/运力预测和异常识别；Amazon Last Mile 挑战赛也推动了「从司机行为中学习路径偏好」的研究<Cite n={38} />。Uber 的 DeepETA 工程博客把到达时间预测作为深度学习问题，强调实时特征和地图数据<Cite n={54} />；Amazon 的机器人文章介绍了仓内自动化如何参与拣选和搬运<Cite n={55} />。美团配送的机器学习实践则从骑手调度、ETA 和履约体验角度介绍了外卖场景<Cite n={64} />。
+
+**代表资料。** 车辆路径<Cite n={35} />、VRP 教材<Cite n={36} />、电商仓储综述<Cite n={37} />、Amazon 最后一公里<Cite n={38} />。
+
+## 九、营销：从触达到增量收益
+
+**一句话理解。** 找到对的人、用对的方式触达，并算清楚这次营销到底带来了多少增量。
+
+**问题定义。** 通过广告、优惠券、邮件/推送、会员和渠道组合获取新客、留住老客，并衡量营销活动带来的**增量**收益。营销的核心不是「谁点了」，而是「如果没有这次营销，他会不会买」<Cite n={[39,40]} />。
+
+**主要做哪些事情。**
+
+1. **人群与分层**：RFM、生命周期、价值分层、lookalike；
+2. **CLV 与流失预测**：预测客户终身价值、流失概率和下次购买时间<Cite n={39} />；
+3. **Uplift/增量建模**：识别「被营销才会买」的人群<Cite n={41} />；
+4. **归因与营销组合**：跨渠道归因、营销组合模型（MMM）、预算分配<Cite n={[43,44]} />；
+5. **实验**：A/B 测试、地理实验、增量实验<Cite n={40} />；
+6. **触达优化**：频次控制、渠道选择、优惠深度、时点。
+
+**核心指标。** CAC、ROAS、增量 GMV、LTV/CAC、回收期、营销费比；区分归因与增量<Cite n={[40,42]} />。
+
+**主要难点。**
+
+- **因果与选择偏差**：营销投放不是随机分配，高价值用户更容易被触达；
+- **长期效应**：一次促销可能带来短期增量，却损害长期价格心智；
+- **跨渠道与跨设备**：用户路径碎片化，归因模型容易高估或低估；
+- **隐私与数据限制**：Cookie/设备 ID 受限，跨站追踪越来越难；
+- **预算约束与饱和**：渠道存在边际递减，预算分配是带约束的优化问题。
+
+**典型方案。** 客户价值用 BG/NBD 等概率模型刻画购买与流失<Cite n={39} />；增量营销用 uplift 模型或因果机器学习估计个体处理效应<Cite n={41} />；因果结论的黄金标准仍是随机实验，Kohavi 等系统总结了在线 A/B 测试的设计与陷阱<Cite n={40} />；营销组合模型（如 Robyn、Meridian）用贝叶斯/回归方法估计渠道贡献<Cite n={[43,44]} />；广告效果的实地实验则提醒我们，平台归因和真实增量可能差距很大<Cite n={42} />。腾讯云开发者社区转载的阿里文娱 Uplift 实践，则给出了中文的增益模型落地案例<Cite n={67} />。站内关于合成消费者的 [SSR 购买意愿](/papers/ssr-purchase-intent) 与 [CTVAE 产品线](/papers/ctvae-product-line) 可作为用户研究与人货匹配的补充。
+
+**代表资料。** BG/NBD<Cite n={39} />、可信 A/B 测试<Cite n={40} />、Uplift 综述<Cite n={41} />、广告效果测量<Cite n={42} />、Robyn<Cite n={43} />、Meridian<Cite n={44} />。
+
+## 十、用户行为分析：从事件到意图
+
+**一句话理解。** 从点击、浏览、加购、购买这些行为里，读懂用户想要什么、下一步会做什么。
+
+**问题定义。** 把点击、浏览、加购、收藏、下单、退货等事件建模成序列或画像，用来理解用户意图、分群、预测行为、检测异常，并为搜索、推荐、广告和营销提供特征与标签<Cite n={[5,6]} />。
+
+**主要做哪些事情。**
+
+1. **事件采集与会话化**：埋点、身份拼接、会话切分、漏斗；
+2. **描述性分析**：留存、 cohort、路径、转化率、复购；
+3. **分群与画像**：RFM、聚类、生命周期、兴趣标签；
+4. **行为预测**：下一跳、购买意向、流失、异常/欺诈；
+5. **序列建模**：把行为序列输入推荐/广告模型<Cite n={[5,6,45]} />；
+6. **实验与因果**：用 A/B 或因果方法判断行为变化的原因<Cite n={40} />。
+
+**核心指标。** 漏斗转化率、留存/复购、流失率、搜索/推荐点击率、异常率；注意隐私与选择偏差<Cite n={[5,40]} />。
+
+**主要难点。**
+
+- **噪声与稀疏**：大量事件是机器人、误触或无意义浏览，真实意图信号稀疏；
+- **曝光偏差**：用户只能点击被展示的内容，行为数据带有强烈的选择偏差；
+- **身份与隐私**：跨设备/跨渠道身份拼接困难，隐私法规限制数据使用；
+- **实时性**：推荐和广告需要秒级特征更新，离线数仓与在线特征库要一致；
+- **标签泄漏**：用未来行为构造特征会高估离线效果；
+- **解释与因果**：行为相关性不等于动机，需要实验或因果模型辅助解释。
+
+**典型方案。** 描述性分析以 SQL/数仓和产品分析工具为主；预测与序列建模用 GRU4Rec、SASRec 和 BERT4Rec 等序列模型<Cite n={[5,6,45]} />；实验平台用于验证行为变化是否由产品/策略引起<Cite n={40} />；隐私侧则采用聚合、差分隐私、同意管理和最小化采集。行为数据是搜索、推荐、广告和营销的共同上游，但不同下游对「实时性、粒度、标签」的要求不同，不能指望一套特征服务包打天下。NN/g 的电商用户体验研究跟踪了用户预期的变化<Cite n={56} />；GA4 的漏斗探索则把行为路径拆成可分析的步骤<Cite n={57} />。vivo 互联网技术的漏斗分析实践从埋点、漏斗构建到分析流程做了中文总结<Cite n={68} />。
+
+**代表资料。** GRU4Rec<Cite n={6} />、SASRec<Cite n={5} />、BERT4Rec<Cite n={45} />、可信 A/B 测试<Cite n={40} />。
+
+## 横向看：十个问题域的共性
+
+把十个域放在一起，会发现它们共享少数几种方法论：
+
+| 方法族 | 典型问题域 | 核心问题 |
+|---|---|---|
+| 召回与排序 | 推荐、搜索、广告 | 从海量候选里高效选出少量相关项 |
+| 概率预测 | 销量预测、库存、供应链 | 在不确定性下给出分布与分位数 |
+| 因果推断与实验 | 广告、定价、营销 | 区分相关与增量，估计干预效果 |
+| 运筹优化 | 库存、供应链、履约 | 在约束下做多阶段、多目标决策 |
+| 序列建模 | 推荐、用户行为、广告 | 从行为序列中提取意图与动态偏好 |
+| 多目标决策 | 推荐、广告、定价、履约 | 平衡收入、体验、成本与长期价值 |
+
+**落地时的五个建议。**
+
+1. **先定义决策，再选模型。** 同一个「预测销量」任务，给库存用需要分位数，给定价用需要弹性，给营销用需要增量；指标不同，模型和验证方式也不同。
+2. **先做简单基线。** 推荐先上热度/协同过滤，搜索先上 BM25/规则，预测先上 ETS/移动平均，库存先上报童模型，定价先做弹性回归；复杂模型要证明相对基线的增量。
+3. **把数据泄漏和选择偏差当作一等公民。** 时间切分、曝光日志、缺货截断、营销定向、价格实验都会让离线指标失真。
+4. **离线指标只是入场券。** 推荐看 CTR 还要看转化/复购，搜索看 NDCG 还要看退货/满意度，广告看 CTR 还要看增量 ROI，预测看 MASE 还要看库存成本。
+5. **把约束写进系统。** 库存、时效、预算、合规、公平性不是「后处理」，应该在召回、排序、定价和履约优化里显式建模。
+
+## 从公开资料看：行业里的共同做法
+
+把官方文档和工程博客放在一起看，会发现几个跨领域的共同点：
+
+1. **指标口径先于模型。** Shopify 的 GMV 文档、Google Ads 的 ROAS 文档、GA4 的漏斗文档都先定义“算什么、怎么算”，再谈优化<Cite n={[46,50,57]} />。如果口径不一致，算法越强，报表越难对齐。
+2. **用户侧算法普遍是多阶段系统。** Amazon Search 的商品排序和 Shopify 的推荐指南都从不同角度说明：结果由召回、排序、场景和业务规则共同决定，而不是单个模型端到端<Cite n={[47,49]} />。
+3. **预测与库存正在从统计走向 ML，但业务约束仍是核心。** Amazon 的预测算法演进和库存计划系统说明，模型要嵌入补货、履约和财务约束<Cite n={[51,58]} />。
+4. **定价与供应链更强调经营取舍。** McKinsey 的零售定价和供应链调查都把策略、组织、执行和风险放在算法之前<Cite n={[52,53]} />。
+5. **履约是物理世界与实时数据的结合。** Uber 的 DeepETA 和 Amazon 的仓内机器人说明，履约优化既需要模型，也需要地图、仓网、运力和现场流程<Cite n={[54,55]} />。
+6. **体验与行为分析要回到漏斗和长期价值。** NN/g 的电商体验研究和 GA4 的漏斗分析都提醒：点击只是中间指标，最终要看任务完成、复购和长期体验<Cite n={[56,57]} />。
+
+这些资料的共同结论是：**电商的竞争力很少来自单点算法，而来自“指标口径 + 数据闭环 + 流程/组织 + 算法”的组合。** 这也是本文把问题域、核心指标和角色放在同一张地图里的原因。
+
+## 中文资料与工程博客
+
+如果希望从中文资料继续深入，可以先看这些一线团队和社区：
+
+- **美团技术团队**：搜索排序<Cite n={61} />、推荐基座<Cite n={62} />、广告深度预估<Cite n={63} />、配送调度<Cite n={64} />。
+- **京东云开发者社区**：库存选品、调拨与供应链履约<Cite n={65} />。
+- **阿里技术 / InfoQ**：盒马销量预测的算法演进<Cite n={66} />。
+- **腾讯云开发者社区**：阿里文娱 Uplift / 智能营销实践<Cite n={67} />。
+- **vivo 互联网技术**：漏斗分析与用户行为建模<Cite n={68} />。
+- **人人都是产品经理**：电商行业数据指标体系<Cite n={60} />。
+- **Shopify 中国**：GMV 口径<Cite n={59} />与动态定价<Cite n={69} />。
+
+这些资料偏工程实践或业务分析，和前面的论文、官方文档互补：论文给方法和边界，工程博客给落地细节，业务文章给指标和组织视角。读的时候仍然要回到自己的口径和约束，不要直接照搬数字或结论。
+
+## 小结
+
+电商经营可以看成三层问题：**用户侧**解决「把什么商品呈现给谁」，**需求侧**解决「未来需要多少、如何影响需求」，**供给侧**解决「用什么价格、库存、网络和履约把商品交付出去」。十个问题域不是十座孤岛，而是共享数据、共享约束、共享评估难题的一条链<Cite n={[1,19,33]} />。
+
+对不同角色的读者来说，最值得记住的不是某个模型或指标，而是三个判断：**这个问题的决策是什么、成本/损失是什么、约束在哪里**。模型和指标都可以换，但这三件事决定了你是在解决业务问题，还是只在优化一个局部数字。
+
+## 术语速查
+
+| 术语 | 含义 |
+|---|---|
+| GMV | 成交额；不同公司按“下单 / 支付 / 退款后”统计，跨口径不可直接比较 |
+| AOV | 客单价，GMV / 订单数 |
+| CVR | 转化率，完成目标行为（如下单或支付）的人/次数 ÷ 曝光或访问 |
+| CTR | 点击率，点击 ÷ 曝光 |
+| SKU | 最小库存单位，通常指一个具体商品规格 |
+| ROAS | 广告花费回报，广告带来的收入 ÷ 广告花费 |
+| CAC | 获客成本，营销费用 ÷ 新增客户数 |
+| LTV | 用户终身价值，一个用户全生命周期贡献的收入或毛利 |
+| 费比 | 某项费用 ÷ GMV（或净收入），如营销费比、履约费比 |
+| 贡献毛利 | 扣商品、履约、营销、售后、支付等变动成本后的利润 |
+| MASE / OWA | 预测误差指标，常用于 M4/M5 等时序竞赛，越低越好 |
+| 缺货率 / 满足率 | 有需求但买不到的比例 / 需求被满足的比例 |
+| COGS | 商品销售成本，通常包括采购或生产成本 |
+| NPS | 净推荐值，衡量用户愿意推荐的程度 |
+| 履约 | 从订单生成到送达（含退换）的全过程 |
+| 供应链 | 从采购、生产、仓储到交付的网络 |
+
+## 参考资料
+
+<References>
+1. Yehuda Koren, Robert Bell, Chris Volinsky (2009). *Matrix Factorization Techniques for Recommender Systems*. Computer, 42(8). —— 矩阵分解与协同过滤的经典综述。
+2. Steffen Rendle et al. (2010). *BPR: Bayesian Personalized Ranking from Implicit Feedback*. UAI 2010, arXiv: [1205.2618](https://arxiv.org/abs/1205.2618). —— 隐式反馈的成对排序学习。
+3. Xiangnan He et al. (2017). *Neural Collaborative Filtering*. WWW 2017, arXiv: [1708.05031](https://arxiv.org/abs/1708.05031). —— 用神经网络替代矩阵分解内积。
+4. Guorui Zhou et al. (2018). *Deep Interest Network for Click-Through Rate Prediction*. KDD 2018, arXiv: [1706.06978](https://arxiv.org/abs/1706.06978). —— 用户行为序列的注意力建模。
+5. Wang-Cheng Kang, Julian McAuley (2018). *Self-Attentive Sequential Recommendation*. ICDM 2018, arXiv: [1808.09781](https://arxiv.org/abs/1808.09781). —— SASRec，自注意力序列推荐。
+6. Balázs Hidasi et al. (2016). *Session-based Recommendations with Recurrent Neural Networks*. ICLR 2016, arXiv: [1511.06939](https://arxiv.org/abs/1511.06939). —— GRU4Rec，会话序列推荐。
+7. Paul Covington, Jay Adams, Emre Sargin (2016). *Deep Neural Networks for YouTube Recommendations*. RecSys 2016. —— 工业级深度召回与排序的代表作。
+8. Christopher D. Manning, Prabhakar Raghavan, Hinrich Schütze (2008). *Introduction to Information Retrieval*. Cambridge University Press. —— 信息检索基础教材。
+9. Stephen Robertson, Hugo Zaragoza (2009). *The Probabilistic Relevance Framework: BM25 and Beyond*. Foundations and Trends in Information Retrieval, 3(4). —— BM25 与概率检索框架。
+10. Vladimir Karpukhin et al. (2020). *Dense Passage Retrieval for Open-Domain Question Answering*. EMNLP 2020, arXiv: [2004.04906](https://arxiv.org/abs/2004.04906). —— 双塔稠密检索。
+11. Rodrigo Nogueira, Kyunghyun Cho (2019). *Passage Re-ranking with BERT*. arXiv: [1901.04085](https://arxiv.org/abs/1901.04085). —— BERT 交叉编码器重排。
+12. Jacob Devlin, Ming-Wei Chang, Kenton Lee, Kristina Toutanova (2019). *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding*. NAACL 2019, arXiv: [1810.04805](https://arxiv.org/abs/1810.04805). —— 预训练语言模型基础。
+13. Chandan K. Reddy et al. (2022). *Shopping Queries Dataset: A Large-Scale ESCI Benchmark for Improving Product Search*. arXiv: [2206.06588](https://arxiv.org/abs/2206.06588). —— 电商搜索相关性基准 ESCI。
+14. Hal R. Varian (2007). *Position Auctions*. International Journal of Industrial Organization, 25(6). —— 位置拍卖机制。
+15. Benjamin Edelman, Michael Ostrovsky, Michael Schwarz (2007). *Internet Advertising and the Generalized Second-Price Auction: Selling Billions of Dollars Worth of Keywords*. American Economic Review, 97(1). —— 广义第二价格拍卖。
+16. H. Brendan McMahan et al. (2013). *Ad Click Prediction: a View from the Trenches*. KDD 2013. —— 大规模广告点击率预估的工程经验。
+17. Heng-Tze Cheng et al. (2016). *Wide & Deep Learning for Recommender Systems*. DLRS 2016, arXiv: [1606.07792](https://arxiv.org/abs/1606.07792). —— 宽深模型与特征交叉。
+18. Huifeng Guo et al. (2017). *DeepFM: A Factorization-Machine based Neural Network for CTR Prediction*. IJCAI 2017, arXiv: [1703.04247](https://arxiv.org/abs/1703.04247). —— FM 与深度网络联合的 CTR 模型。
+19. David Salinas, Valentin Flunkert, Jan Gasthaus, Tim Januschowski (2020). *DeepAR: Probabilistic Forecasting with Autoregressive Recurrent Networks*. International Journal of Forecasting, 36(3), arXiv: [1704.04110](https://arxiv.org/abs/1704.04110). —— 自回归概率预测。
+20. Bryan Lim, Sercan Ö. Arık, Nicolas Loeff, Tomas Pfister (2021). *Temporal Fusion Transformers for Interpretable Multi-horizon Time Series Forecasting*. International Journal of Forecasting, 37(4), arXiv: [1912.09363](https://arxiv.org/abs/1912.09363). —— 可解释多步预测。
+21. Boris N. Oreshkin et al. (2020). *N-BEATS: Neural Basis Expansion Analysis for Interpretable Time Series Forecasting*. ICLR 2020, arXiv: [1905.10437](https://arxiv.org/abs/1905.10437). —— 纯 MLP 的基函数分解。
+22. Yuqi Nie et al. (2023). *A Time Series is Worth 64 Words: Long-term Forecasting with Transformers*. ICLR 2023, arXiv: [2211.14730](https://arxiv.org/abs/2211.14730). —— PatchTST，patch 化时序建模。
+23. Abhimanyu Das, Weihao Kong, Rajat Sen, Yichen Zhou (2024). *A Decoder-only Foundation Model for Time-series Forecasting*. ICML 2024, arXiv: [2310.10688](https://arxiv.org/abs/2310.10688). —— TimesFM，时序基础模型。
+24. Abdul Fatir Ansari et al. (2024). *Chronos: Learning the Language of Time Series*. arXiv: [2403.07815](https://arxiv.org/abs/2403.07815). —— 把时序离散化后做语言模型式预训练。
+25. Spyros Makridakis, Evangelos Spiliotis, Vassilios Assimakopoulos (2020). *The M4 Competition: 100,000 Time Series and 61 Forecasting Methods*. International Journal of Forecasting, 36(1). —— M4 预测竞赛与基准。
+26. Spyros Makridakis, Evangelos Spiliotis, Vassilios Assimakopoulos (2022). *M5 Accuracy Competition: Results, Findings, and Conclusions*. International Journal of Forecasting, 38(4). —— M5 零售预测竞赛与评估。
+27. Kenneth J. Arrow, Theodore Harris, Jacob Marschak (1951). *Optimal Inventory Policy*. Econometrica, 19(3). —— 报童模型与库存决策的经典起点。
+28. Paul H. Zipkin (2000). *Foundations of Inventory Management*. McGraw-Hill. —— 库存管理教材。
+29. Afshin Oroojlooyjadid, MohammadReza Nazari, Lawrence Snyder, Martin Takáč (2017). *A Deep Q-Network for the Beer Game: A Deep Reinforcement Learning Algorithm to Solve Inventory Optimization Problems*. arXiv: [1708.05924](https://arxiv.org/abs/1708.05924). —— 用深度强化学习求解 Beer Game 库存问题。
+30. Aris A. Syntetos, John E. Boylan (2005). *The Accuracy of Intermittent Demand Estimates*. International Journal of Forecasting, 21(2). —— 间歇性需求的预测与评估。
+31. Guillermo Gallego, Garrett van Ryzin (1994). *Optimal Dynamic Pricing of Inventories with Stochastic Demand over Finite Horizons*. Management Science, 40(8). —— 动态定价与库存的收益管理基础。
+32. Arnoud V. den Boer (2015). *Dynamic Pricing and Learning: Historical Origins, Current Research, and New Directions*. Surveys in Operations Research and Management Science, 20(1). —— 动态定价与在线学习综述。
+33. Hau L. Lee, V. Padmanabhan, Seungjin Whang (1997). *Information Distortion in a Supply Chain: The Bullwhip Effect*. Management Science, 43(4). —— 牛鞭效应。
+34. David Simchi-Levi, Xin Chen, Julien Bramel (2014). *The Logic of Logistics: Theory, Algorithms, and Applications for Logistics Management*. Springer. —— 物流与供应链管理教材。
+35. George B. Dantzig, John H. Ramser (1959). *The Truck Dispatching Problem*. Management Science, 6(1). —— 车辆路径问题的起点。
+36. Paolo Toth, Daniele Vigo (2014). *Vehicle Routing: Problems, Methods, and Applications*. SIAM. —— VRP 的系统教材。
+37. Nils Boysen, René de Koster, David Weidinger (2019). *Warehousing in the E-Commerce Era: A Survey*. European Journal of Operational Research, 277(2). —— 电商仓储与订单拣选综述。
+38. Chen Wu, Yin Song, Verdi March, Eden Duthie (2022). *Learning from Drivers to Tackle the Amazon Last Mile Routing Research Challenge*. arXiv: [2205.04001](https://arxiv.org/abs/2205.04001). —— 最后一公里路径学习。
+39. Peter S. Fader, Bruce G. S. Hardie, Ka Lok Lee (2005). *Counting Your Customers the Easy Way: An Alternative to the Pareto/NBD Model*. Marketing Science, 24(2). —— BG/NBD 客户价值模型。
+40. Ron Kohavi, Diane Tang, Ya Xu (2020). *Trustworthy Online Controlled Experiments: A Practical Guide to A/B Testing*. Cambridge University Press. —— 在线实验设计与陷阱。
+41. Pablo Gutierrez, Jean-Yves Gérardy (2017). *Causal Inference and Uplift Modelling: A Review of the Literature*. PMLR 67. —— Uplift 建模综述。
+42. Brett R. Gordon, Florian Zettelmeyer, Neha Bhargava, Dan Chapsky (2019). *A Comparison of Approaches to Advertising Measurement: Evidence from Big Field Experiments at Facebook*. Marketing Science, 38(2). —— 广告归因与真实增量的差异。
+43. Meta. *Robyn: Open Source Marketing Mix Modeling*. GitHub: [facebookexperimental/Robyn](https://github.com/facebookexperimental/Robyn). —— 开源营销组合模型工具。
+44. Google. *Meridian: Marketing Mix Modeling*. GitHub: [google/meridian](https://github.com/google/meridian). —— 开源营销组合模型工具。
+45. Fei Sun et al. (2019). *BERT4Rec: Sequential Recommendation with Bidirectional Encoder Representations from Transformer*. CIKM 2019, arXiv: [1904.06690](https://arxiv.org/abs/1904.06690). —— 双向 Transformer 序列推荐。
+46. Shopify (2026). *Gross Merchandise Value (GMV): Meaning and Formula*. [shopify.com/blog/gross-merchandise-value](https://www.shopify.com/blog/gross-merchandise-value). —— 电商 GMV 的官方定义与计算口径。
+47. Shopify (2026). *Ecommerce Product Recommendation: How It Works and Tips*. [shopify.com/blog/ecommerce-product-recommendation](https://www.shopify.com/blog/ecommerce-product-recommendation). —— 从电商运营视角总结推荐场景与落地要点。
+48. Shopify (2026). *Ecommerce Inventory Management: Best Practices & Challenges*. [shopify.com/blog/ecommerce-inventory-management](https://www.shopify.com/blog/ecommerce-inventory-management). —— 补货、周转、缺货等库存运营实践。
+49. Amazon Science. *Amazon Search: The joy of ranking products*. [amazon.science/publications/amazon-search-the-joy-of-ranking-products](https://www.amazon.science/publications/amazon-search-the-joy-of-ranking-products). —— Amazon 商品搜索排序的公开介绍。
+50. Google Ads Help. *About Target ROAS bidding*. [support.google.com/google-ads/answer/6268637](https://support.google.com/google-ads/answer/6268637?hl=en). —— ROAS 的定义与目标 ROAS 出价。
+51. Amazon Science. *The history of Amazon's forecasting algorithm*. [amazon.science/latest-news/the-history-of-amazons-forecasting-algorithm](https://www.amazon.science/latest-news/the-history-of-amazons-forecasting-algorithm). —— Amazon 需求预测算法的演进。
+52. McKinsey & Company. *Pricing in retail: Setting strategy*. [mckinsey.com/industries/retail/our-insights/pricing-in-retail-setting-strategy](https://www.mckinsey.com/industries/retail/our-insights/pricing-in-retail-setting-strategy). —— 零售定价的策略、客户价值与执行。
+53. McKinsey & Company (2024). *McKinsey Global Supply Chain Leader Survey 2024*. [mckinsey.com/capabilities/operations/our-insights/supply-chain-risk-survey-2024](https://www.mckinsey.com/capabilities/operations/our-insights/supply-chain-risk-survey-2024). —— 供应链风险、可视性与韧性调查。
+54. Uber Engineering. *DeepETA: How Uber Predicts Arrival Times Using Deep Learning*. [uber.com/us/en/blog/deepeta-how-uber-predicts-arrival-times](https://www.uber.com/us/en/blog/deepeta-how-uber-predicts-arrival-times/). —— 到达时间预测的工程实践。
+55. About Amazon. *Amazon robotics: Meet the robots inside fulfillment centers*. [aboutamazon.com/news/operations/amazon-robotics-robots-fulfillment-center](https://www.aboutamazon.com/news/operations/amazon-robotics-robots-fulfillment-center). —— 仓内自动化与拣选搬运。
+56. Nielsen Norman Group. *The New Ecommerce User Experience: Changes in Users' Expectations*. [nngroup.com/articles/ecommerce-expectations](https://www.nngroup.com/articles/ecommerce-expectations/). —— 电商用户体验与预期的变化。
+57. Google Analytics Help. *[GA4] Funnel exploration*. [support.google.com/analytics/answer/9327974](https://support.google.com/analytics/answer/9327974?hl=en). —— 用漏斗拆解用户行为路径。
+58. Amazon Science. *The evolution of Amazon's inventory planning system*. [amazon.science/latest-news/the-evolution-of-amazons-inventory-planning-system](https://www.amazon.science/latest-news/the-evolution-of-amazons-inventory-planning-system). —— Amazon 库存计划系统的演进。
+59. Shopify 中国 (2026). *GMV 是什么？*. [shopify.com/zh/blog/gross-merchandise-value](https://www.shopify.com/zh/blog/gross-merchandise-value). —— 中文 GMV 定义与计算口径。
+60. 人人都是产品经理. *电商行业总结：一套完整的电商行业数据指标体系*. [woshipm.com/data-analysis/4153888.html](https://www.woshipm.com/data-analysis/4153888.html). —— 中文电商指标体系与业务拆解。
+61. 美团技术团队 (2026). *美团搜索3.0：LLM 语义表征在排序模型的探索与应用*. [tech.meituan.com/2026/08/20/01-meituan-Query-3.0.html](https://tech.meituan.com/2026/08/20/01-meituan-Query-3.0.html). —— 中文电商搜索排序工程实践。
+62. 美团技术团队 (2026). *MTFM：美团统一推荐基座大模型在外卖多业务场景的落地实践*. [tech.meituan.com/2026/09/22/Meituan-Foundation-Model-for-Recommendation.html](https://tech.meituan.com/2026/09/22/Meituan-Foundation-Model-for-Recommendation.html). —— 中文推荐系统落地实践。
+63. 美团技术团队 (2021). *广告深度预估技术在美团到店场景下的突破与畅想*. [tech.meituan.com/2021/10/14/Breakthrough-and-Prospect-of-Deep-CTR-Prediction-in-Meituan-Ads-1.html](https://tech.meituan.com/2021/10/14/Breakthrough-and-Prospect-of-Deep-CTR-Prediction-in-Meituan-Ads-1.html). —— 中文广告 CTR 预估实践。
+64. 美团技术团队 (2018). *机器学习在美团配送系统的实践：用技术还原真实世界*. [tech.meituan.com/2018/12/13/machine-learning-in-distribution-practice.html](https://tech.meituan.com/2018/12/13/machine-learning-in-distribution-practice.html). —— 中文配送调度与履约实践。
+65. 京东云开发者社区. *京东供应链创新与实践：应用数据驱动的库存选品和调拨算法提升履约效率*. [developer.jdcloud.com/article/4165](https://developer.jdcloud.com/article/4165). —— 中文库存选品、调拨与履约实践。
+66. 阿里技术 / InfoQ. *盒马销量预测核心算法的技术演进*. [xie.infoq.cn/article/e49c204e6a1810ce1edfa0129](https://xie.infoq.cn/article/e49c204e6a1810ce1edfa0129). —— 中文零售销量预测实践。
+67. 腾讯云开发者社区. *【实践案例分享】阿里文娱智能营销增益模型（Uplift Model）技术实践*. [cloud.tencent.com/developer/article/1620903](https://cloud.tencent.com/developer/article/1620903). —— 中文 Uplift / 增量营销案例。
+68. vivo 互联网技术. *用户行为分析模型实践（二）—— 漏斗分析模型*. [cnblogs.com/vivotech/p/16202074.html](https://www.cnblogs.com/vivotech/p/16202074.html). —— 中文漏斗分析与行为建模。
+69. Shopify 中国 (2026). *动态定价：运作方式和示例（2026）*. [shopify.com/zh/blog/dynamic-pricing-the-art-and-black-magic-of-situational-pricing](https://www.shopify.com/zh/blog/dynamic-pricing-the-art-and-black-magic-of-situational-pricing). —— 中文动态定价实践与风险。
+</References>

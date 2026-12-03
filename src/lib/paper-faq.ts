@@ -15,6 +15,9 @@ import deepseekV3FAQ from "@/app/papers/deepseek-v3/faq";
 import deepseekV32FAQ from "@/app/papers/deepseek-v3-2/faq";
 import deepseekV4FAQ from "@/app/papers/deepseek-v4/faq";
 import dsparkFAQ from "@/app/papers/dspark/faq";
+import patchtstFAQ from "@/app/papers/patchtst/faq";
+import timemixerFAQ from "@/app/papers/timemixer/faq";
+import timemixerPlusPlusFAQ from "@/app/papers/timemixer-plus-plus/faq";
 import timesfmFAQ from "@/app/papers/timesfm/faq";
 import timesfm3FAQ from "@/app/papers/timesfm-3/faq";
 import deepTsSurveyFAQ from "@/app/papers/deep-ts-survey/faq";
@@ -88,6 +91,9 @@ const paperFAQBySlug: Partial<Record<string, PaperFAQ>> = {
   "deepseek-v3-2": deepseekV32FAQ,
   "deepseek-v4": deepseekV4FAQ,
   "dspark": dsparkFAQ,
+  "patchtst": patchtstFAQ,
+  "timemixer": timemixerFAQ,
+  "timemixer-plus-plus": timemixerPlusPlusFAQ,
   "timesfm": timesfmFAQ,
   "timesfm-3": timesfm3FAQ,
   "deep-ts-survey": deepTsSurveyFAQ,

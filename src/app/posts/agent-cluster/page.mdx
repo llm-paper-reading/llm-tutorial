@@ -1,4 +1,4 @@
-import { frontierMetadata } from "@/lib/frontier";
+import { frontierMetadata } from "@/lib/posts";
 
 export const metadata = frontierMetadata("agent-cluster");
 
@@ -6,7 +6,7 @@ export const metadata = frontierMetadata("agent-cluster");
 
 > 📡 **调研信息**（2026-09-15，同日增补第六～八节，09-16 增补第九节）：browser-skill（真实 Chromium）逐项目直查 25+ 主流框架与协议项目的 GitHub 一手页面——README 全文、release/tag 版本、star/fork 数均为当日实时数据；增补部分另查 Anthropic / OpenAI 官方产品页与客户案例库、Claude Code / Codex 官方文档、openai/codex 源码常量。
 
-> 📌 **前置与读法**：本报告是《[大模型推理与任务规划能力提升调研报告](/frontier/model-reasoning-planning)》的姊妹篇——那篇回答「模型如何获得多轮推理与规划能力」，本篇回答「多个 agent 如何组织成可控的集群」。多智能体的基础概念可先读站内[多智能体强化学习](/tutorials/multi-agent-rl)教程。只想做选型的读者直接看第四节（选型速查）、第七节（优缺点对照）与第八节（通用性分析）；关心「能稳定跑多大规模」直接看第九节。
+> 📌 **前置与读法**：本报告是《[大模型推理与任务规划能力提升调研报告](/posts/model-reasoning-planning)》的姊妹篇——那篇回答「模型如何获得多轮推理与规划能力」，本篇回答「多个 agent 如何组织成可控的集群」。多智能体的基础概念可先读站内[多智能体强化学习](/tutorials/multi-agent-rl)教程。只想做选型的读者直接看第四节（选型速查）、第七节（优缺点对照）与第八节（通用性分析）；关心「能稳定跑多大规模」直接看第九节。
 
 **执行摘要**：多智能体框架在 2024–2025 经历「百框大战」后已进入**收敛期**。核心发现：
 
@@ -324,7 +324,7 @@ OpenAI 官方口径（introducing-upgrades-to-codex 公告）：<Cite n={11} />
 2. **预算先于规模**：集群的第一约束是 5 小时窗口 + 周额度（或 API 的 TPM / RPM），「能跑多少 agent」是伪问题，「这次扇出愿意花多少 token」才是真问题——用 `maxBudgetUsd` 或 workflow 规模指引把预算显式化；
 3. **通用性买不来，只能协议化**：跨框架、跨组织的集群互联走 A2A + MCP，不要赌任何一个「万能框架」。
 
-与《[推理与任务规划调研](/frontier/model-reasoning-planning)》对照着读：那篇的结论是「模型侧把多轮能力做进权重、harness 侧堵失败模式」——本篇的 orchestrator-worker、状态持久化、验证闭环正是 harness 侧答案在「多 agent」维度的延伸。
+与《[推理与任务规划调研](/posts/model-reasoning-planning)》对照着读：那篇的结论是「模型侧把多轮能力做进权重、harness 侧堵失败模式」——本篇的 orchestrator-worker、状态持久化、验证闭环正是 harness 侧答案在「多 agent」维度的延伸。
 
 ## 参考资料
 

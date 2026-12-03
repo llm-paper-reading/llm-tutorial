@@ -1,0 +1,203 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# TimeMixer：多尺度混合，让 MLP 重新赢回时序预测
+
+时序预测的常见套路是先把复杂变化拆开：Autoformer 用移动平均把序列分解成季节项和趋势项<Cite n={2} />，TimesNet 按周期把一维序列折叠成二维变化<Cite n={5} />，DLinear 干脆用一层线性映射直接回归未来<Cite n={3} />。这些方法各自有效，但大多只在**一个时间尺度**上做分解或建模：细粒度看得到局部波动，却抓不住长期趋势；粗粒度看得到宏观走势，却丢掉细节。
+
+TimeMixer 的出发点是把「尺度」本身变成建模维度。它先用平均池化把同一条序列变成由细到粗的多个尺度，再在尺度之间做**可分解混合**：季节项自下而上补充细节，趋势项自上而下提供宏观先验；预测阶段则让每个尺度各自给出预测，再加权集成<Cite n={1} />。整个模型只由 MLP 组成，没有注意力，却在 8 个长程预测基准和 PeMS、M4 两个短程基准上取得一致的最好结果；相对 PatchTST，Weather 的 MSE 降低 9.4%、Solar-Energy 降低 24.7%<Cite n={1} />。
+
+> 📌 前置与对照：TimeMixer 是「多尺度 + MLP」路线，可与 [PatchTST](/papers/patchtst) 的「patch + 通道独立」路线、[TimesFM](/papers/timesfm) 的「patch + 解码器」路线对照。想看同一团队如何把多尺度思想扩展成通用时间序列模式机，可继续读 [TimeMixer++](/papers/timemixer-plus-plus)；整体地图见 [时序综述与 TSLib](/papers/deep-ts-survey)。
+
+## 一、动机：一个尺度装不下复杂变化
+
+真实序列往往同时包含多种采样尺度上的结构。以交通流量为例，分钟级数据记录拥堵的瞬时波动，小时级数据反映早晚高峰，日级数据才显现周内规律；预测未来 720 步时，模型既需要分钟级的局部形状，也需要日级、周级的宏观趋势<Cite n={1} />。如果只在一个尺度上建模，就等于强迫模型在「看得细」和「看得远」之间二选一。
+
+已有的多尺度尝试各有缺口。SCINet 用二叉下采样树构造多尺度输入，Pyraformer 用金字塔注意力连接不同尺度，但它们的未来预测并没有同时利用所有尺度提取的信息<Cite n={[1,6]} />。TimesNet 通过 FFT 找到周期并把序列 reshape 成二维，能捕捉多周期性，但周期数、卷积核和尺度仍是预先设定的<Cite n={5} />。TimeMixer 想补的正是「过去所有尺度 → 未来所有尺度」这条通路。
+
+论文有两个关键观察<Cite n={1} />：
+
+1. **不同尺度擅长不同的成分。** 细尺度序列保留局部细节和短周期，粗尺度序列突出长期趋势；把二者放在同一个尺度里混合，会互相干扰。
+2. **季节和趋势应该用相反的混合方向。** 大周期可以看作小周期的聚合，因此季节信息适合从细到粗（bottom-up）补充；趋势则需要粗尺度的宏观上下文来抑制细尺度噪声，因此适合从粗到细（top-down）传递。
+
+这两个观察直接决定了 Past-Decomposable-Mixing（PDM）的结构；而「每个尺度都能独立预测、且预测能力互补」则决定了 Future-Multipredictor-Mixing（FMM）的结构。
+
+## 二、方法：多尺度混合
+
+### 2.1 构造多尺度序列
+
+给定回看窗口长度为 $P$、变量数为 $C$ 的输入 $\mathbf{x}\in\mathbb{R}^{P\times C}$，TimeMixer 用平均池化逐级下采样，得到 $M+1$ 个尺度：
+
+$$
+\mathbf{x}_m\in\mathbb{R}^{\lfloor P/2^m\rfloor\times C},\qquad m=0,\ldots,M,
+$$
+
+其中 $\mathbf{x}_0=\mathbf{x}$ 是最细尺度，$\mathbf{x}_M$ 是最粗尺度。每个尺度先经嵌入层映射到模型维度，得到多尺度表征 $\mathcal{X}^0=\{\mathbf{x}_0^0,\ldots,\mathbf{x}_M^0\}$，再送入堆叠的 PDM 块<Cite n={1} />。平均池化既降低序列长度，也起到低通滤波的作用：粗尺度保留慢变趋势，细尺度保留快变细节。
+
+### 2.2 Past-Decomposable-Mixing：季节向上、趋势向下
+
+对第 $l$ 个 PDM 块，先对每个尺度的表征做序列分解，得到季节项 $\mathbf{s}_m^l$ 和趋势项 $\mathbf{t}_m^l$。分解沿用 Autoformer 的移动平均思路：趋势项是移动平均，季节项是残差<Cite n={2} />：
+
+$$
+\mathbf{s}_m^l,\ \mathbf{t}_m^l=\mathrm{SeriesDecomp}(\mathbf{x}_m^{l-1}),\qquad m=0,\ldots,M.
+$$
+
+**季节混合（Seasonal Mixing）** 采用自下而上的方式。对 $m=1,\ldots,M$，把细一层的季节项经两层线性层（中间 GELU）映射到当前尺度，再以残差方式加回：
+
+$$
+\mathbf{s}_m^l=\mathbf{s}_m^l+\mathrm{BottomUp}(\mathbf{s}_{m-1}^l).
+$$
+
+这样，细尺度的短周期细节会逐级补充到粗尺度的季节建模中。**趋势混合（Trend Mixing）** 方向相反，从最粗尺度开始，把宏观趋势经两层线性层映射到细一层的尺度：
+
+$$
+\mathbf{t}_m^l=\mathbf{t}_m^l+\mathrm{TopDown}(\mathbf{t}_{m+1}^l),\qquad m=M-1,\ldots,0.
+$$
+
+这种「沿某一维度做线性混合」的思路与 MLP-Mixer 一脉相承<Cite n={8} />。最后把混合后的季节项与趋势项相加，经前馈网络（两层线性 + GELU，负责通道间信息交互）并以残差方式更新：
+
+$$
+\mathcal{X}^l=\mathcal{X}^{l-1}+\mathrm{FeedForward}\left(\mathrm{S\text{-}Mix}(\{\mathbf{s}_m^l\})+\mathrm{T\text{-}Mix}(\{\mathbf{t}_m^l\})\right).
+$$
+
+这套「分解 + 分方向混合」的动机很明确：季节项是高频、局部、可叠加的，适合由细到粗聚合；趋势项是低频、全局、需要平滑的，适合由粗到细引导<Cite n={1} />。论文的可视化也支持这一点：季节混合的权重呈现明显的周期性重复，趋势混合的权重则集中在局部对角线附近，说明模型确实学到了两种不同的信息传递方式。
+
+### 2.3 Future-Multipredictor-Mixing：每个尺度各投一票
+
+经过 $L$ 个 PDM 块后，TimeMixer 得到多尺度表征 $\mathcal{X}^L$。不同尺度擅长预测不同的未来成分，因此 FMM 让每个尺度各自经过一个线性预测器，直接回归未来 $F$ 步，再把所有尺度的预测相加：
+
+$$
+\hat{\mathbf{x}}=\sum_{m=0}^{M}\mathrm{Predictor}_m(\mathbf{x}_m^L).
+$$
+
+这相当于一个多尺度集成：细尺度预测器更关注局部波动，粗尺度预测器更关注宏观趋势，求和后互补<Cite n={1} />。与「把所有尺度拼起来再回归」相比，这种设计保留了每个尺度的独立性，也让不同预测器的分工更清晰。
+
+<figure className="my-6">
+  <img src="./fig1-architecture.svg" alt="TimeMixer 架构：(a) 输入序列经平均池化得到多尺度序列；(b) 每个 PDM 块先把各尺度分解为季节和趋势，季节自下而上混合、趋势自上而下混合，再加前馈与残差；(c) 每个尺度各有一个预测器，输出相加得到最终预测" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">TimeMixer 的三个部分：多尺度下采样、过去可分解混合（季节自下而上、趋势自上而下）、未来多预测器混合（各尺度预测相加）</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting</em>（ICLR 2024，arXiv:2405.14616）Figure 1</span>
+  </figcaption>
+</figure>
+
+### 2.4 实现配置
+
+TimeMixer 默认堆叠 2 个 PDM 块；长程预测取 $M=3$（共 4 个尺度），短程预测因序列较短取 $M=1$。模型维度 $d_{\text{model}}$ 随数据集在 16、32、128 之间调整，损失用 L2，优化器为 Adam，学习率 $10^{-2}$ 或 $10^{-3}$，batch size 在 8 到 128 之间，全部实验在单张 A100 80GB 上完成<Cite n={1} />。作为对比，PatchTST 的默认配置是 3 层 Transformer、$D=128$、16 个头<Cite n={4} />；从后面的效率实验看，TimeMixer 的计算开销要小得多。
+
+## 三、实验：长程、短程与效率
+
+论文覆盖 18 个真实基准<Cite n={1} />：
+
+- **长程预测**：ETT 四个子集、Weather、Solar-Energy、Electricity、Traffic，预测长度 $\{96,192,336,720\}$，输入长度统一为 96<Cite n={9} />；
+- **短程预测**：PeMS03/04/07/08 四个交通网络数据集（预测 12 步）与 M4（6 种频率、约 10 万条单变量序列）；
+- **基线**：15 个模型，包括 PatchTST、TimesNet、SCINet、Crossformer、MICN、FiLM、DLinear、LightTS、FEDformer、Stationary、Pyraformer、Autoformer、Informer、N-HiTS 和 N-BEATS<Cite n={[1,3,4,5,6,7]} />。
+
+为了公平比较，作者把所有基线的输入长度对齐，并复跑三次取平均；此外还在附录里做了逐模型超参搜索，报告「搜索后的上界」结果<Cite n={1} />。
+
+### 3.1 长程预测
+
+在 8 个长程基准上，TimeMixer 的平均 MSE/MAE 均优于所有基线<Cite n={1} />。几个代表性结果（四个预测长度平均）：
+
+| 数据集 | TimeMixer MSE/MAE | PatchTST MSE/MAE | MSE 相对 PatchTST |
+|---|---:|---:|---:|
+| Weather | **0.240 / 0.271** | 0.265 / 0.285 | −9.4% |
+| Solar-Energy | **0.216 / 0.280** | 0.287 / 0.333 | −24.7% |
+| Electricity | **0.182 / 0.272** | 0.216 / 0.318 | −15.7% |
+| Traffic | **0.484 / 0.297** | 0.529 / 0.341 | −8.5% |
+| ETTh1 | **0.447 / 0.440** | 0.516 / 0.484 | −13.4% |
+
+Solar-Energy 和 ETT 的 forecastability 较低（论文用「1 − 傅里叶域熵」衡量），是更难预测的基准；TimeMixer 在这些数据上仍然领先，说明多尺度混合不是只对平滑序列有效<Cite n={1} />。相对 DLinear，TimeMixer 在多数数据集上也有优势，但差距小于相对 Transformer 的差距——这符合直觉：DLinear 本身已经是一个很强的单尺度线性基线<Cite n={[1,3]} />。
+
+### 3.2 短程预测
+
+PeMS 是多变量交通网络，变量数从 170 到 883，且存在复杂的时空相关。TimeMixer 在四个子集上的 MAE 分别为 14.63、19.21、20.57、15.22，均优于 SCINet（15.97、20.35、22.79、17.38）和 PatchTST（18.95、24.86、27.87、20.35）<Cite n={[1,4,6]} />。这个结果值得注意：PatchTST 的通道独立在长程基准上很强，但在 PeMS 这种强跨变量相关的任务上明显退化；TimeMixer 的 PDM 前馈层保留了通道间交互，因此更适合这类数据<Cite n={1} />。
+
+M4 覆盖小时、日、周、月、季、年六种频率。TimeMixer 的加权平均 SMAPE 为 11.723、MASE 为 1.559、OWA 为 0.840，均为最优；相对 TimesNet 的 11.829/1.585/0.851 和 N-HiTS 的 11.927/1.613/0.861，优势稳定但幅度不大<Cite n={[1,5,7]} />。这说明多尺度混合对频率差异较大的单变量序列同样有效，但收益主要来自「尺度覆盖」而不是某个神奇模块。
+
+### 3.3 效率
+
+TimeMixer 是完全的 MLP 架构，没有 $O(N^2)$ 的注意力。论文在 ETTh1 上以 batch size 16 测量了不同序列长度下的显存和单次迭代时间<Cite n={1} />：
+
+| 序列长度 | TimeMixer 显存 / 时间 | PatchTST 显存 / 时间 |
+|---:|---:|---:|
+| 192 | 1003 MiB / 0.007 s | 1919 MiB / 0.018 s |
+| 768 | 1075 MiB / 0.008 s | 2749 MiB / 0.021 s |
+| 1536 | 1151 MiB / 0.009 s | 5465 MiB / 0.032 s |
+| 3072 | **1411 MiB / 0.016 s** | 16119 MiB / 0.094 s |
+
+序列越长，差距越大：到 3072 时，TimeMixer 的显存约为 PatchTST 的 1/11，单步时间约为 1/6。这是因为 patch 化虽然把注意力的 token 数降到了 $L/S$，但注意力仍是二次复杂度；而 TimeMixer 的线性层和池化随长度近似线性增长<Cite n={[1,4]} />。
+
+<figure className="my-6">
+  <img src="./fig5-efficiency.svg" alt="TimeMixer 与 PatchTST、TimesNet、Crossformer、MICN、DLinear、FEDformer、Autoformer 在不同序列长度下的 GPU 显存和运行时间对比；TimeMixer 的两条曲线始终最低且随长度增长最慢" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">效率对比：在 192 到 3072 的序列长度上，TimeMixer（蓝线）的显存和单步运行时间都最低，且随长度增长最平缓</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting</em>（ICLR 2024，arXiv:2405.14616）Figure 5</span>
+  </figcaption>
+</figure>
+
+## 四、消融：每个设计值多少
+
+论文在 M4、PEMS04 和 ETTm1 上拆开 PDM 与 FMM 的各个组件<Cite n={1} />。几个代表性结果：
+
+| 配置 | M4 SMAPE | PEMS04 MAE | ETTm1（T=336）MSE |
+|---|---:|---:|---:|
+| TimeMixer（完整） | **11.723** | **19.21** | **0.390** |
+| 去掉 FMM | 12.503 | 21.67 | 0.402 |
+| 去掉季节混合 | 13.051 | 24.49 | 0.411 |
+| 去掉趋势混合 | 12.911 | 22.91 | 0.405 |
+| 去掉分解，直接混合多尺度 | 12.468 | 24.87 | 0.405 |
+| 季节、趋势都用同一方向 | 11.978–13.012 | 20.78–22.27 | 0.392–0.412 |
+
+可以读出三个结论。第一，**FMM 不是装饰**：去掉多预测器集成后，M4 的 SMAPE 从 11.723 涨到 12.503，PEMS04 的 MAE 从 19.21 涨到 21.67。第二，**季节和趋势必须分开混合**：去掉任一方向都会明显变差，说明「自下而上补季节、自上而下传趋势」的分工确实对应了两种不同的信息流。第三，**分解本身是必要的**：不做分解、直接在多尺度上混合，M4 的 SMAPE 仍然从 11.723 涨到 12.468；而把两个方向对调或用同一方向，也都无法达到完整模型的效果<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig3-mixing-weights.svg" alt="TimeMixer 的可视化：(a) 季节混合权重呈现周期性重复，(b) 趋势混合权重集中在局部对角线，(c) 不同尺度下季节项与趋势项的预测对比，说明细尺度季节与粗尺度趋势对最终预测最重要" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">混合权重的可视化：季节混合呈现周期结构，趋势混合以局部聚合为主；细尺度的季节项与粗尺度的趋势项对预测贡献最大</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting</em>（ICLR 2024，arXiv:2405.14616）Figure 3</span>
+  </figcaption>
+</figure>
+
+**尺度数和层数**方面，论文发现预测长度越长，增加尺度 $M$ 的收益越明显；短程预测用 $M=1$ 即可，长程用 $M=3$ 是在效果和效率之间的折中。PDM 层数从 1 增到 2 通常有提升，继续增加收益递减，因此默认取 2<Cite n={1} />。
+
+## 五、讨论：TimeMixer 的边界
+
+**第一，平均池化假设了尺度间的平滑关系。** TimeMixer 用平均池化构造粗尺度，这对具有明显多尺度结构的序列很自然；但如果序列在细尺度上高度不规则、粗尺度并不能代表其宏观趋势，池化反而会抹掉信息。论文没有系统测试这类强非平稳、突变型序列<Cite n={1} />。
+
+**第二，它仍是一个逐数据集训练的预测模型。** TimeMixer 不是基础模型，没有跨数据集预训练或零样本能力；每个数据集仍需单独训练和调参。它的价值在于提供了一个强而轻的架构先验，而不是「一个模型解决所有预测任务」。这一点与 [TimesFM](/papers/timesfm)、[Chronos-2](/papers/chronos-2) 的路线不同<Cite n={1} />。
+
+**第三，评测以 MSE/MAE 点预测为主。** 论文的主任务是点预测，没有覆盖概率预测、区间预测和协变量；短程任务用了 PeMS 的 MAE/MAPE/RMSE 与 M4 的 SMAPE/MASE/OWA，但仍是点预测指标<Cite n={1} />。真实业务中的促销、天气、节假日等外生变量，需要额外的协变量编码。
+
+**第四，基准之间的可比性要谨慎。** 论文强调对齐输入长度、复跑基线并做超参搜索，这比直接引用原论文数字更可信；但长程预测的排名仍会受到数据集、预测长度和基线调参的影响。读者应把 TimeMixer 看作「多尺度混合」这一设计的有力证据，而不是永恒的 SOTA 结论<Cite n={1} />。
+
+## 六、工程启示
+
+1. **先问「信息在哪几个尺度上」。** 如果序列同时有分钟级波动和日级趋势，单尺度分解会把两种频率混在一起；多尺度池化 + 分方向混合是一个成本很低的切入点。
+2. **季节和趋势不要用同一种混合方向。** 季节适合由细到粗聚合，趋势适合由粗到细引导；这个先验比调注意力头数更能解释性能差异。
+3. **预测阶段让每个尺度各投一票。** 多预测器集成比「把所有尺度拼起来回归」更符合尺度分工，也更容易解释每个尺度的贡献。
+4. **MLP 仍然是有竞争力的基线。** 在长序列上，线性层 + 池化的效率优势会随长度放大；在显存和延迟敏感的场景，先试 MLP 架构往往比堆 Transformer 更划算。
+5. **效率要按长度测。** 小长度下 PatchTST 和 TimeMixer 的差距不大，到 3072 才拉开一个数量级；评估架构时应该画出「长度—显存/时间」曲线，而不是只看一个固定长度<Cite n={[1,4]} />。
+
+## 小结
+
+TimeMixer 的一句话结论是：**时序预测不必在「细粒度」和「长程」之间二选一，多尺度混合可以让两者同时参与建模。** 它用平均池化构造尺度，用 PDM 在尺度间分别传递季节细节和趋势先验，用 FMM 集成各尺度的预测；全 MLP 的结构让它在长序列上比注意力模型轻一个数量级<Cite n={1} />。
+
+它也为后续工作留下了清晰的接口：尺度如何构造、季节/趋势如何分解、多尺度预测如何集成，都是可以替换的模块。TimeMixer++ 正是在这套接口上继续扩展，把「多尺度混合」推进到「多分辨率时间图像 + 通用模式机」（见 [TimeMixer++](/papers/timemixer-plus-plus)）。理解 TimeMixer 的关键，不是记住某个 benchmark 数字，而是记住它对「尺度分工」的建模方式。
+
+## 参考资料
+
+<References>
+1. Shiyu Wang, Haixu Wu, Xiaoming Shi, Tengge Hu, Huakun Luo, Lintao Ma, James Y. Zhang, Jun Zhou (2024). *TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting*. ICLR 2024, arXiv: [2405.14616](https://arxiv.org/abs/2405.14616). —— 本文主论文：多尺度混合架构、PDM/FMM、实验、消融与效率分析。
+2. Haixu Wu, Jiehui Xu, Jianmin Wang, Mingsheng Long (2021). *Autoformer: Decomposition Transformers with Auto-Correlation for Long-Term Series Forecasting*. NeurIPS 2021, arXiv: [2106.13008](https://arxiv.org/abs/2106.13008). —— 序列分解模块与长程预测基线，PDM 的分解直接沿用其移动平均做法。
+3. Ailing Zeng, Muxi Chen, Lei Zhang, Qiang Xu (2023). *Are Transformers Effective for Time Series Forecasting?* AAAI 2023, arXiv: [2205.13504](https://arxiv.org/abs/2205.13504). —— DLinear 与强线性基线，本文的重要对照。
+4. Yuqi Nie, Nam H. Nguyen, Phanwadee Sinthong, Jayant Kalagnanam (2023). *A Time Series is Worth 64 Words: Long-term Forecasting with Transformers*. ICLR 2023, arXiv: [2211.14730](https://arxiv.org/abs/2211.14730). —— PatchTST，主要基线，也是效率对比对象。
+5. Haixu Wu, Tengge Hu, Yong Liu, Hang Zhou, Jianmin Wang, Mingsheng Long (2023). *TimesNet: Temporal 2D-Variation Modeling for General Time Series Analysis*. ICLR 2023, arXiv: [2210.02186](https://arxiv.org/abs/2210.02186). —— 多周期二维建模路线与短程/长程基线。
+6. Minhao Liu, Ailing Zeng, Muxi Chen, Zhijian Xu, Qiuxia Lai, Lingna Ma, Qiang Xu (2022). *SCINet: Time Series Modeling and Forecasting with Sample Convolution and Interaction*. NeurIPS 2022, arXiv: [2106.09305](https://arxiv.org/abs/2106.09305). —— 多尺度下采样树与 PeMS 基线。
+7. Boris N. Oreshkin, Dmitri Carpov, Nicolas Chapados, Yoshua Bengio (2020). *N-BEATS: Neural Basis Expansion Analysis for Interpretable Time Series Forecasting*. ICLR 2020, arXiv: [1905.10437](https://arxiv.org/abs/1905.10437). —— MLP 基函数预测与 M4 基线。
+8. Ilya Tolstikhin, Neil Houlsby, Alexander Kolesnikov, Lucas Beyer, Xiaohua Zhai, Thomas Unterthiner, Jessica Yung, Andreas Steiner, Daniel Keysers, Jakob Uszkoreit, Mario Lucic, Alexey Dosovitskiy (2021). *MLP-Mixer: An all-MLP Architecture for Vision*. NeurIPS 2021, arXiv: [2105.01601](https://arxiv.org/abs/2105.01601). —— 混合网络（mixing network）的思想来源。
+9. Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong, Wancai Zhang (2021). *Informer: Beyond Efficient Transformer for Long Sequence Time-Series Forecasting*. AAAI 2021, arXiv: [2012.07436](https://arxiv.org/abs/2012.07436). —— ETT 数据集与长程预测基准的来源。
+</References>

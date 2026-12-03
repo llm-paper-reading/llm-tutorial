@@ -3,7 +3,7 @@ import Sidebar from "@/components/Sidebar";
 import PrevNext from "@/components/PrevNext";
 import TableOfContents from "@/components/TableOfContents";
 import Comments from "@/components/Comments";
-import { getFrontierNav, getFrontierNavFlat } from "@/lib/frontier";
+import { getFrontierNav, getFrontierNavFlat } from "@/lib/posts";
 
 // 博客区三栏布局,镜像 papers/layout.tsx:
 //   左 = 文章「之间」的导航(全部文章列表,默认按时间倒序;关键词分组可切换)
@@ -16,7 +16,7 @@ export default function FrontierLayout({ children }: { children: ReactNode }) {
         <div className="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-2">
           <Sidebar
             tree={getFrontierNavFlat()}
-            basePath="/frontier"
+            basePath="/posts"
             heading="博客"
             treeLabel="时间"
             altTree={getFrontierNav()}
@@ -46,7 +46,7 @@ export default function FrontierLayout({ children }: { children: ReactNode }) {
           {children}
         </article>
         <Comments />
-        <PrevNext basePath="/frontier" />
+        <PrevNext basePath="/posts" />
       </main>
 
       <aside className="hidden w-52 shrink-0 xl:block">

@@ -1,4 +1,4 @@
-import { frontierMetadata } from "@/lib/frontier";
+import { frontierMetadata } from "@/lib/posts";
 
 export const metadata = frontierMetadata("research-workflow");
 
@@ -52,8 +52,8 @@ export const metadata = frontierMetadata("research-workflow");
 
 两步，与新增一篇论文精读同构：
 
-1. 在 `src/lib/frontier.ts` 的 `reports` 数组顶部插入新条目（`slug`、标题、描述、关键词、图标、日期），顺序即展示顺序，新文章放最上面；
-2. 新建 `src/app/frontier/<slug>/page.mdx`，开头 `export const metadata = frontierMetadata("<slug>")`，正文按第四节的骨架写。
+1. 在 `src/lib/posts.ts` 的 `reports` 数组顶部插入新条目（`slug`、标题、描述、关键词、图标、日期），顺序即展示顺序，新文章放最上面；
+2. 新建 `src/app/posts/<slug>/page.mdx`，开头 `export const metadata = frontierMetadata("<slug>")`，正文按第四节的骨架写。
 
 侧边栏、导航、上一篇 / 下一篇、sitemap 都由注册表自动生成，无需改其他文件。
 
