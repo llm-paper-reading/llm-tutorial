@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("distance-metrics");
 
+<SearchMeta section="tutorials" slug="distance-metrics" />
+
+
 # 📐 距离度量：从欧氏距离到 Wasserstein
 
 距离是机器学习里最隐蔽的超参数。KNN 用距离投票，K-means 用距离分配簇，向量检索用距离排序，异常检测用距离定义「远」，知识蒸馏与 RLHF 又用 KL 这类「距离」约束模型。换一把尺子，最近邻、聚类边界和损失曲面都会变——但很多流程默认 Euclidean 或 cosine，从不检查它是否适合当前数据<Cite n={[1,2]} />。这篇教程按「向量 → 集合与序列 → 概率分布」三组，整理常用度量的公式、几何直觉、适用场景与踩坑清单。

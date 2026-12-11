@@ -6,6 +6,11 @@
 // 博客更关心「最近写了什么」。
 
 import { SITE_URL } from "@/lib/site";
+import ecommerceOverview from "@/app/posts/ecommerce-overview/meta";
+import attentionEvolution from "@/app/posts/attention-evolution/meta";
+import researchWorkflow from "@/app/posts/research-workflow/meta";
+import modelReasoningPlanning from "@/app/posts/model-reasoning-planning/meta";
+import agentCluster from "@/app/posts/agent-cluster/meta";
 
 export interface Report {
   slug: string;
@@ -61,56 +66,11 @@ export const TAGS: { name: string; icon: string; hint?: string }[] = [
 ];
 
 export const reports: Report[] = [
-  {
-    slug: "ecommerce-overview",
-    title: "电商业务全景：从流量、交易到履约与利润",
-    navTitle: "电商业务全景",
-    desc: "按用户侧、需求侧、供给侧拆解电商的 10 个核心问题域：推荐、搜索、广告、销量预测、库存、定价、供应链、履约、营销和用户行为分析；每个域给出定义、任务、核心指标、难点、典型方案与代表论文，并梳理电商常见核心指标与各子领域指标；适合产品、运营、开发、算法和普通读者建立共同语言。",
-    tags: ["电商", "技术趋势"],
-    icon: "🛒",
-    date: "2026-12",
-    scope: "10 个问题域 + 核心指标 + 69 条论文/行业/中文资料",
-  },
-  {
-    slug: "attention-evolution",
-    title: "从 MHA、MQA、GQA 到 MLA：注意力结构怎么省 KV cache",
-    navTitle: "注意力结构演进",
-    desc: "同一条主线上看四种注意力：MHA 的完整 KV、MQA 的单 KV、GQA 的分组共享，以及 MLA 的低秩 latent cache；公式、显存账与代表模型。",
-    tags: ["基础结构", "技术趋势"],
-    icon: "🧩",
-    date: "2026-11",
-    scope: "MHA → MQA → GQA → MLA 的机制与 KV cache 对比",
-  },
-  {
-    slug: "research-workflow",
-    title: "技术调研方法:信源、核查与写作",
-    navTitle: "调研方法",
-    desc: "博客里的调研笔记怎么写:一手信源与二手解读的分层、追踪节奏、数字可溯源的核查原则,以及一篇调研文章的标准结构。",
-    tags: ["调研方法"],
-    icon: "🔭",
-    date: "2026-10",
-    scope: "本站博客板块的写作与核查指南",
-  },
-  {
-    slug: "model-reasoning-planning",
-    title: "大模型推理与任务规划能力提升调研报告",
-    navTitle: "推理与规划调研",
-    desc: "2025–2026 年推理能力的范式从「RLVR + 长思维链」演进为「以 Agent 轨迹为训练单位的长程 RL」:奖励密集化、Agent 自驱动数据合成、规划外化;并拆解 verl/AReaL/rllm 开源生态与 Claude Code / Codex 的 harness 实现。",
-    tags: ["技术趋势"],
-    icon: "🧠",
-    date: "2026-09",
-    scope: "arXiv 150+ 篇论文线索 + 开源仓库 + 官方文档",
-  },
-  {
-    slug: "agent-cluster",
-    title: "大规模 Agent 集群控制技术调研报告",
-    navTitle: "Agent 集群调研",
-    desc: "多智能体框架「百框大战」后进入收敛期:CrewAI/LangGraph 头部确立、AutoGen→MAF 换代、A2A/MCP 协议层兴起;orchestrator-worker 成为共识架构(token 约 15 倍);并实测核实 Claude Code / Codex 的集群规模上限与跨界用例。",
-    tags: ["技术趋势"],
-    icon: "🐜",
-    date: "2026-09",
-    scope: "25+ 框架仓库 + 官方文档与源码直查",
-  },
+  ecommerceOverview,
+  attentionEvolution,
+  researchWorkflow,
+  modelReasoningPlanning,
+  agentCluster,
 ];
 
 /** 所有出现过的关键词(保持注册表中的出现顺序)。 */

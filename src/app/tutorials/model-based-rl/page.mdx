@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("model-based-rl");
 
+<SearchMeta section="tutorials" slug="model-based-rl" />
+
+
 # 🗺️ 基于模型的强化学习：学会规划
 
 前面所有方法——[DQN](/tutorials/dqn)、[策略梯度](/tutorials/policy-gradient)、[连续控制](/tutorials/continuous-control)——都是**免模型（model-free）**的：智能体把环境当一个黑箱，只从真实交互里学价值或策略，不试图理解「状态之间怎么转移」。这条路省心，代价是**样本效率低**：Atari 上一个 DQN 要几千万步真实交互才能玩好一个游戏，真机机器人根本耗不起。

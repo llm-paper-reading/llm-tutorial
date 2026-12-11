@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "next dev --port 3742",
     "build": "next build",
+    "postbuild": "pagefind --site out",
+    "search:index": "pagefind --site out",
     "start": "next start --port 3742"
   },
   "dependencies": {
@@ -32,6 +34,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "pagefind": "^1.6.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

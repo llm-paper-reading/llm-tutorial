@@ -3,6 +3,7 @@ import KimiPaperButton from "@/components/KimiPaperButton";
 import PaperFAQSection from "@/components/PaperFAQSection";
 import { getPaper } from "@/lib/papers";
 import PaperTagIcon from "@/components/PaperTagIcon";
+import SearchMeta from "@/components/SearchMeta";
 import { getTagTitle } from "@/lib/paper-tags";
 
 export default function PaperHeader({ slug }: { slug: string }) {
@@ -38,6 +39,7 @@ export default function PaperHeader({ slug }: { slug: string }) {
 
   return (
     <>
+      <SearchMeta section="papers" slug={p.slug} />
       <div className="mb-8 rounded-xl border border-zinc-200 bg-zinc-50 p-5 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900/50">
       {/* 论文原标题(英文) */}
       {p.paperTitle && (

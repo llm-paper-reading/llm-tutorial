@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("rlhf");
 
+<SearchMeta section="tutorials" slug="rlhf" />
+
+
 # 🎀 从 RL 到 RLHF：对齐大模型
 
 前面几篇讲的强化学习——[价值法](/tutorials/reinforcement-learning)、[策略梯度](/tutorials/policy-gradient)、[连续控制](/tutorials/continuous-control)——奖励都是环境**自动**给的（到达目标 +1）。但「什么是一个**好的**回答」没有环境能自动打分——它取决于**人类偏好**：有用、诚实、无害。**RLHF（Reinforcement Learning from Human Feedback，基于人类反馈的强化学习）** 就是解决这个问题的框架，也是 ChatGPT、Claude 从「会补全文本」变成「听话好用」的关键一步。

@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("hierarchical-rl");
 
+<SearchMeta section="tutorials" slug="hierarchical-rl" />
+
+
 # 🏗️ 分层强化学习：选项与时间抽象
 
 前面所有方法——[DQN](/tutorials/dqn) 的 1-step 贝尔曼、[策略梯度](/tutorials/policy-gradient) 的逐时刻更新、[model-based RL](/tutorials/model-based-rl) 的 n 步规划——都默认一个时间尺度：**智能体每个时刻做一个决策**。这在网格世界里没问题，可现实任务的时间跨度极大：机器人「去厨房把杯子拿来」要跨几百个低层电机指令，星际争霸要跨上万帧。如果每个时刻都从头做一次贝尔曼备份或策略梯度，奖励信号从终点逐时刻反传到起点，在路上就被折扣因子 $\gamma$ 衰减殆尽——这是 **长程信用分配（credit assignment）** 的根本痛点。

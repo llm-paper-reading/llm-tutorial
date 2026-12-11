@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("actor-critic");
 
+<SearchMeta section="tutorials" slug="actor-critic" />
+
+
 # 🎯 Actor-Critic 与 GAE
 
 策略梯度的高方差可以用基线压住；Actor-Critic 用一个 Critic 估 $V(s)$ 当基线，GAE 再把偏差-方差连续插值。本文从 Critic 怎么训练讲到 A2C/A3C 与 IMPALA/V-trace。

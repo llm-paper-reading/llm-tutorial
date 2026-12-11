@@ -2,6 +2,9 @@ import { frontierMetadata } from "@/lib/posts";
 
 export const metadata = frontierMetadata("research-workflow");
 
+<SearchMeta section="posts" slug="research-workflow" />
+
+
 # 技术调研方法：信源、核查与写作
 
 「博客」是这个站的第三个内容板块：[教程](/tutorials/gradient-descent)建立知识框架，[论文精读](/papers)纵向深挖一篇经典，博客则横向看一片——基础结构怎么演进、模型与论文在解决什么问题、工程上怎么取舍，先把线索攒起来，再核对一手来源，最后沉淀成一篇带引用的文章。<Cite n={1} />本篇说明这个板块怎么用：信源怎么分层、追踪保持什么节奏、数字怎么核查，以及一篇调研文章长什么样。
@@ -50,10 +53,11 @@ export const metadata = frontierMetadata("research-workflow");
 
 ## 五、如何新增一篇文章
 
-两步，与新增一篇论文精读同构：
+三步，与新增一篇论文精读同构：
 
-1. 在 `src/lib/posts.ts` 的 `reports` 数组顶部插入新条目（`slug`、标题、描述、关键词、图标、日期），顺序即展示顺序，新文章放最上面；
-2. 新建 `src/app/posts/<slug>/page.mdx`，开头 `export const metadata = frontierMetadata("<slug>")`，正文按第四节的骨架写。
+1. 新建 `src/app/posts/<slug>/meta.ts`，用 `satisfies Report` 填写 `slug`、标题、描述、关键词、图标、日期；
+2. 在 `src/lib/posts.ts` 的 `reports` 数组顶部导入该 meta，顺序即展示顺序，新文章放最上面；
+3. 新建 `src/app/posts/<slug>/page.mdx`，开头 `export const metadata = frontierMetadata("<slug>")`，并加一行 `<SearchMeta section="posts" slug="<slug>" />`（Pagefind 站内搜索只索引它提供的标题、摘要与标签），正文按第四节的骨架写。
 
 侧边栏、导航、上一篇 / 下一篇、sitemap 都由注册表自动生成，无需改其他文件。
 

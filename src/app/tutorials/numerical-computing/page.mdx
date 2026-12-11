@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("numerical-computing");
 
+<SearchMeta section="tutorials" slug="numerical-computing" />
+
+
 # 🔢 数值计算与稳定性
 
 你照着公式写了 softmax，测试时一切正常，上线后却突然算出一片 `NaN`；交叉熵损失训练到一半变成 `inf`——这些不是逻辑 bug，而是**数值计算**的坑。计算机的浮点数精度有限，天真地照搬数学公式，常常会**上溢、下溢、或丢失精度**。这一篇把机器学习里最常见的数值陷阱和对应的修复技巧一次讲清。

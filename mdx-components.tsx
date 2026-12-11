@@ -1,89 +1,14 @@
 import { Children, cloneElement, ComponentPropsWithoutRef, isValidElement, ReactNode } from "react";
 import type { MDXComponents } from "mdx/types";
-import CodeRunner from "@/components/CodeRunner";
+import CodeRunner from "@/components/CodeRunnerLazy";
 import CodeTabs from "@/components/CodeTabs";
 import PaperHeader from "@/components/PaperHeader";
 import References from "@/components/References";
 import Cite from "@/components/Cite";
 import ArticleTitle from "@/components/ArticleTitle";
-import LinePlayground from "@/components/viz/LinePlayground";
-import GradientDescentViz from "@/components/viz/GradientDescentViz";
-import ScatterClassifier from "@/components/viz/ScatterClassifier";
-import KMeansViz from "@/components/viz/KMeansViz";
-import EntropyExplorer from "@/components/viz/EntropyExplorer";
-import CrossEntropyExplorer from "@/components/viz/CrossEntropyExplorer";
-import SigmoidExplorer from "@/components/viz/SigmoidExplorer";
-import SplitGainExplorer from "@/components/viz/SplitGainExplorer";
-import NeuralNetViz from "@/components/viz/NeuralNetViz";
-import PCAExplorer from "@/components/viz/PCAExplorer";
-import ConfusionMatrixExplorer from "@/components/viz/ConfusionMatrixExplorer";
-import OverfittingExplorer from "@/components/viz/OverfittingExplorer";
-import KFoldExplorer from "@/components/viz/KFoldExplorer";
-import SVMMarginExplorer from "@/components/viz/SVMMarginExplorer";
-import ProbabilityExplorer from "@/components/viz/ProbabilityExplorer";
-import NaiveBayesExplorer from "@/components/viz/NaiveBayesExplorer";
-import EnsembleExplorer from "@/components/viz/EnsembleExplorer";
-import KLDirectionExplorer from "@/components/viz/KLDirectionExplorer";
-import JointEntropyExplorer from "@/components/viz/JointEntropyExplorer";
-import EntropyRelationDiagram from "@/components/viz/EntropyRelationDiagram";
-import NLLCurveExplorer from "@/components/viz/NLLCurveExplorer";
-import RLGridWorld from "@/components/viz/RLGridWorld";
-import DistillTemperature from "@/components/viz/DistillTemperature";
-import DecodingSampler from "@/components/viz/DecodingSampler";
-import GrammarGraph from "@/components/viz/GrammarGraph";
-import BanditExplorer from "@/components/viz/BanditExplorer";
-import CliffCompare from "@/components/viz/CliffCompare";
-import PolicyGradientViz from "@/components/viz/PolicyGradientViz";
-import PPOClipExplorer from "@/components/viz/PPOClipExplorer";
-import DiscountFactorViz from "@/components/viz/DiscountFactorViz";
-import ValueIterationHeatmap from "@/components/viz/ValueIterationHeatmap";
-import AsyncDPSweepViz from "@/components/viz/AsyncDPSweepViz";
-import RandomWalkTDMC from "@/components/viz/RandomWalkTDMC";
-import ActionDiscretizationViz from "@/components/viz/ActionDiscretizationViz";
-import ReparamGradientViz from "@/components/viz/ReparamGradientViz";
-import SquashedGaussianViz from "@/components/viz/SquashedGaussianViz";
-import GAELambdaViz from "@/components/viz/GAELambdaViz";
-import BanditStrategyCompare from "@/components/viz/BanditStrategyCompare";
-import BanditRegretViz from "@/components/viz/BanditRegretViz";
-import OfflineExtrapolationViz from "@/components/viz/OfflineExtrapolationViz";
-import ExpectileViz from "@/components/viz/ExpectileViz";
-import DoublyRobustViz from "@/components/viz/DoublyRobustViz";
-import DQNBiasViz from "@/components/viz/DQNBiasViz";
-import AdvantageEstimatorViz from "@/components/viz/AdvantageEstimatorViz";
-import MCTSExplorer from "@/components/viz/MCTSExplorer";
-import DynaQPlanningViz from "@/components/viz/DynaQPlanningViz";
-import DistributionalReturnViz from "@/components/viz/DistributionalReturnViz";
-import EligibilityTraceViz from "@/components/viz/EligibilityTraceViz";
-import LambdaReturnMixtureViz from "@/components/viz/LambdaReturnMixtureViz";
-import ExpertIterationViz from "@/components/viz/ExpertIterationViz";
-import OrmPrmCompareViz from "@/components/viz/OrmPrmCompareViz";
-import CovariateShiftViz from "@/components/viz/CovariateShiftViz";
-import OptionsHorizonViz from "@/components/viz/OptionsHorizonViz";
-import FeudalGoalViz from "@/components/viz/FeudalGoalViz";
-import QMixMonotonicViz from "@/components/viz/QMixMonotonicViz";
-import SuccessorFeatureViz from "@/components/viz/SuccessorFeatureViz";
-import LolaTitForTatViz from "@/components/viz/LolaTitForTatViz";
-import BootstrappedDqnViz from "@/components/viz/BootstrappedDqnViz";
-import ExplorationSpectrumViz from "@/components/viz/ExplorationSpectrumViz";
-import CreditPropagationViz from "@/components/viz/CreditPropagationViz";
-import NoveltyExplorationViz from "@/components/viz/NoveltyExplorationViz";
-import LLNConvergenceViz from "@/components/viz/LLNConvergenceViz";
-import ImportanceSamplingViz from "@/components/viz/ImportanceSamplingViz";
-import BlackjackPolicyViz from "@/components/viz/BlackjackPolicyViz";
-import FloatOverflowViz from "@/components/viz/FloatOverflowViz";
-import CEKLDecompositionViz from "@/components/viz/CEKLDecompositionViz";
-import PerplexityViz from "@/components/viz/PerplexityViz";
-import OnPolicyDistillLoop from "@/components/viz/OnPolicyDistillLoop";
-import ExposureBiasWalk from "@/components/viz/ExposureBiasWalk";
-import ReverseKLBar from "@/components/viz/ReverseKLBar";
-import EfficiencyCompare from "@/components/viz/EfficiencyCompare";
-import DistanceMetricExplorer from "@/components/viz/DistanceMetricExplorer";
-import MixedDistillDial from "@/components/viz/MixedDistillDial";
-import GRPOAdvantageViz from "@/components/viz/GRPOAdvantageViz";
-import BornAgainCurve from "@/components/viz/BornAgainCurve";
-import WeakToStrongBar from "@/components/viz/WeakToStrongBar";
-import ConfidenceReweightViz from "@/components/viz/ConfidenceReweightViz";
-import LoRAExplorer from "@/components/viz/LoRAExplorer";
+import MdxLink from "@/components/MdxLink";
+import SearchMeta from "@/components/SearchMeta";
+import * as Viz from "@/components/VizComponents";
 
 type FigureProps = ComponentPropsWithoutRef<"figure">;
 type FigcaptionProps = ComponentPropsWithoutRef<"figcaption">;
@@ -139,92 +64,94 @@ function FigureCaption({ children, className = "", ...props }: FigcaptionWithAlt
 // 这样教程作者无需 import,直接写 <CodeRunner /> / <LinePlayground /> 等即可。
 export function useMDXComponents(components: MDXComponents): MDXComponents {
   return {
+    LinePlayground: Viz.LinePlayground,
+    GradientDescentViz: Viz.GradientDescentViz,
+    ScatterClassifier: Viz.ScatterClassifier,
+    KMeansViz: Viz.KMeansViz,
+    EntropyExplorer: Viz.EntropyExplorer,
+    CrossEntropyExplorer: Viz.CrossEntropyExplorer,
+    SigmoidExplorer: Viz.SigmoidExplorer,
+    SplitGainExplorer: Viz.SplitGainExplorer,
+    NeuralNetViz: Viz.NeuralNetViz,
+    PCAExplorer: Viz.PCAExplorer,
+    ConfusionMatrixExplorer: Viz.ConfusionMatrixExplorer,
+    OverfittingExplorer: Viz.OverfittingExplorer,
+    KFoldExplorer: Viz.KFoldExplorer,
+    SVMMarginExplorer: Viz.SVMMarginExplorer,
+    ProbabilityExplorer: Viz.ProbabilityExplorer,
+    NaiveBayesExplorer: Viz.NaiveBayesExplorer,
+    EnsembleExplorer: Viz.EnsembleExplorer,
+    KLDirectionExplorer: Viz.KLDirectionExplorer,
+    JointEntropyExplorer: Viz.JointEntropyExplorer,
+    EntropyRelationDiagram: Viz.EntropyRelationDiagram,
+    NLLCurveExplorer: Viz.NLLCurveExplorer,
+    RLGridWorld: Viz.RLGridWorld,
+    DistillTemperature: Viz.DistillTemperature,
+    DecodingSampler: Viz.DecodingSampler,
+    GrammarGraph: Viz.GrammarGraph,
+    BanditExplorer: Viz.BanditExplorer,
+    CliffCompare: Viz.CliffCompare,
+    PolicyGradientViz: Viz.PolicyGradientViz,
+    PPOClipExplorer: Viz.PPOClipExplorer,
+    DiscountFactorViz: Viz.DiscountFactorViz,
+    ValueIterationHeatmap: Viz.ValueIterationHeatmap,
+    AsyncDPSweepViz: Viz.AsyncDPSweepViz,
+    RandomWalkTDMC: Viz.RandomWalkTDMC,
+    ActionDiscretizationViz: Viz.ActionDiscretizationViz,
+    ReparamGradientViz: Viz.ReparamGradientViz,
+    SquashedGaussianViz: Viz.SquashedGaussianViz,
+    GAELambdaViz: Viz.GAELambdaViz,
+    BanditStrategyCompare: Viz.BanditStrategyCompare,
+    BanditRegretViz: Viz.BanditRegretViz,
+    OfflineExtrapolationViz: Viz.OfflineExtrapolationViz,
+    ExpectileViz: Viz.ExpectileViz,
+    DoublyRobustViz: Viz.DoublyRobustViz,
+    DQNBiasViz: Viz.DQNBiasViz,
+    AdvantageEstimatorViz: Viz.AdvantageEstimatorViz,
+    MCTSExplorer: Viz.MCTSExplorer,
+    DynaQPlanningViz: Viz.DynaQPlanningViz,
+    DistributionalReturnViz: Viz.DistributionalReturnViz,
+    EligibilityTraceViz: Viz.EligibilityTraceViz,
+    LambdaReturnMixtureViz: Viz.LambdaReturnMixtureViz,
+    ExpertIterationViz: Viz.ExpertIterationViz,
+    OrmPrmCompareViz: Viz.OrmPrmCompareViz,
+    CovariateShiftViz: Viz.CovariateShiftViz,
+    OptionsHorizonViz: Viz.OptionsHorizonViz,
+    FeudalGoalViz: Viz.FeudalGoalViz,
+    QMixMonotonicViz: Viz.QMixMonotonicViz,
+    SuccessorFeatureViz: Viz.SuccessorFeatureViz,
+    LolaTitForTatViz: Viz.LolaTitForTatViz,
+    BootstrappedDqnViz: Viz.BootstrappedDqnViz,
+    ExplorationSpectrumViz: Viz.ExplorationSpectrumViz,
+    CreditPropagationViz: Viz.CreditPropagationViz,
+    NoveltyExplorationViz: Viz.NoveltyExplorationViz,
+    LLNConvergenceViz: Viz.LLNConvergenceViz,
+    ImportanceSamplingViz: Viz.ImportanceSamplingViz,
+    BlackjackPolicyViz: Viz.BlackjackPolicyViz,
+    FloatOverflowViz: Viz.FloatOverflowViz,
+    CEKLDecompositionViz: Viz.CEKLDecompositionViz,
+    PerplexityViz: Viz.PerplexityViz,
+    OnPolicyDistillLoop: Viz.OnPolicyDistillLoop,
+    ExposureBiasWalk: Viz.ExposureBiasWalk,
+    ReverseKLBar: Viz.ReverseKLBar,
+    EfficiencyCompare: Viz.EfficiencyCompare,
+    DistanceMetricExplorer: Viz.DistanceMetricExplorer,
+    MixedDistillDial: Viz.MixedDistillDial,
+    GRPOAdvantageViz: Viz.GRPOAdvantageViz,
+    BornAgainCurve: Viz.BornAgainCurve,
+    WeakToStrongBar: Viz.WeakToStrongBar,
+    ConfidenceReweightViz: Viz.ConfidenceReweightViz,
+    LoRAExplorer: Viz.LoRAExplorer,
     figure: Figure,
     figcaption: FigureCaption,
+    a: MdxLink,
     h1: ArticleTitle,
+    SearchMeta,
     CodeRunner,
     CodeTabs,
     PaperHeader,
     References,
     Cite,
-    LinePlayground,
-    GradientDescentViz,
-    ScatterClassifier,
-    KMeansViz,
-    EntropyExplorer,
-    CrossEntropyExplorer,
-    SigmoidExplorer,
-    SplitGainExplorer,
-    NeuralNetViz,
-    PCAExplorer,
-    ConfusionMatrixExplorer,
-    OverfittingExplorer,
-    KFoldExplorer,
-    SVMMarginExplorer,
-    ProbabilityExplorer,
-    NaiveBayesExplorer,
-    EnsembleExplorer,
-    KLDirectionExplorer,
-    JointEntropyExplorer,
-    EntropyRelationDiagram,
-    NLLCurveExplorer,
-    RLGridWorld,
-    DistillTemperature,
-    DecodingSampler,
-    GrammarGraph,
-    BanditExplorer,
-    CliffCompare,
-    PolicyGradientViz,
-    PPOClipExplorer,
-    DiscountFactorViz,
-    ValueIterationHeatmap,
-    AsyncDPSweepViz,
-    RandomWalkTDMC,
-    ActionDiscretizationViz,
-    ReparamGradientViz,
-    SquashedGaussianViz,
-    GAELambdaViz,
-    BanditStrategyCompare,
-    BanditRegretViz,
-    OfflineExtrapolationViz,
-    ExpectileViz,
-    DoublyRobustViz,
-    DQNBiasViz,
-    AdvantageEstimatorViz,
-    MCTSExplorer,
-    DynaQPlanningViz,
-    DistributionalReturnViz,
-    EligibilityTraceViz,
-    LambdaReturnMixtureViz,
-    ExpertIterationViz,
-    OrmPrmCompareViz,
-    CovariateShiftViz,
-    OptionsHorizonViz,
-    FeudalGoalViz,
-    QMixMonotonicViz,
-    SuccessorFeatureViz,
-    LolaTitForTatViz,
-    BootstrappedDqnViz,
-    ExplorationSpectrumViz,
-    CreditPropagationViz,
-    NoveltyExplorationViz,
-    LLNConvergenceViz,
-    ImportanceSamplingViz,
-    BlackjackPolicyViz,
-    FloatOverflowViz,
-    CEKLDecompositionViz,
-    PerplexityViz,
-    OnPolicyDistillLoop,
-    ExposureBiasWalk,
-    ReverseKLBar,
-    EfficiencyCompare,
-    DistanceMetricExplorer,
-    MixedDistillDial,
-    GRPOAdvantageViz,
-    BornAgainCurve,
-    WeakToStrongBar,
-    ConfidenceReweightViz,
-    LoRAExplorer,
     ...components,
   };
 }

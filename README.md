@@ -24,6 +24,12 @@
 - **论文互链**:教程正文与论文阅读相互引用,便于从概念跳到原始论文。
 - **评论讨论**:每篇教程和论文页支持 GitHub 登录评论,由 GitHub Discussions 承载。
 
+## 新增内容
+
+- **教程**：新建 `src/app/tutorials/<slug>/meta.ts`（用 `satisfies Tutorial` 填写元数据）和 `page.mdx`，再在 `src/lib/tutorials.ts` 按学习路径顺序导入并加入 `tutorials` 数组；`page.mdx` 开头写 `export const metadata = tutorialMetadata("<slug>")`，并加 `<SearchMeta section="tutorials" slug="<slug>" />`。
+- **论文**：新建 `src/app/papers/<slug>/meta.ts`（`satisfies Paper`）和 `page.mdx`，在 `src/lib/papers.ts` 注册；论文页用 `<PaperHeader slug={paper.slug} />` 会自动带出搜索元数据。
+- **博客**：新建 `src/app/posts/<slug>/meta.ts`（`satisfies Report`）和 `page.mdx`，再在 `src/lib/posts.ts` 的 `reports` 数组顶部导入；`page.mdx` 开头写 `frontierMetadata("<slug>")` 并加 `<SearchMeta section="posts" slug="<slug>" />`。
+
 ## 本地运行
 
 ```bash
@@ -40,3 +46,5 @@ npm run build
 ```
 
 项目使用 Next.js 静态导出,部署到 GitHub Pages 时会由 GitHub Actions 自动构建。
+
+构建完成后会自动执行 `pagefind --site out` 生成站内搜索索引。索引只包含每篇文章的标题、摘要与标签（由 `<SearchMeta>` 组件提供），不索引正文；`npm run dev` 下没有构建产物，因此搜索需在 `npm run build` 后预览。

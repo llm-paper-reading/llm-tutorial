@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("grpo-rlvr");
 
+<SearchMeta section="tutorials" slug="grpo-rlvr" />
+
+
 # 🧠 GRPO 与可验证奖励：训练会推理的大模型
 
 上一篇 [RLHF](/tutorials/rlhf) 里，让大模型「听话」靠的是**奖励模型**：先从人类偏好学一个打分器 $r_\phi$，再用 [PPO](/tutorials/ppo) 去最大化它的分数。但当任务是**数学题、写代码**这类有标准答案的场景，还需要学一个奖励模型吗？——答案对不对，程序跑不跑得过，**规则就能判**。

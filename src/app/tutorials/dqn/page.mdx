@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("dqn");
 
+<SearchMeta section="tutorials" slug="dqn" />
+
+
 # 👾 DQN：用神经网络逼近 Q 表
 
 [强化学习入门](/tutorials/reinforcement-learning)里的 Q-learning 维护一张 $Q(s,a)$ 表，每个「状态×动作」一格。这在 4×4 网格里绰绰有余，但真实问题的状态空间大得离谱：一帧 Atari 画面有 $256^{84\times84}$ 种可能，围棋有 $10^{170}$ 种局面——**表根本存不下，也永远填不满**。

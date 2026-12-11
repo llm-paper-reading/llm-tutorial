@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("imitation-learning");
 
+<SearchMeta section="tutorials" slug="imitation-learning" />
+
+
 # 🎓 模仿学习：从示范中学习
 
 前面所有强化学习方法——[价值法](/tutorials/reinforcement-learning)、[策略梯度](/tutorials/policy-gradient)、[RLHF](/tutorials/rlhf)——都有一个共同前提：**环境能给出奖励**。但现实里很多任务**根本没有奖励函数**，或者奖励稀疏到无法学习：教会机器人「倒水」——什么算「倒得好」？自动驾驶「变道」——怎么给每一步打分？这些场景里，奖励函数要么写不出来，要么得靠人肉逐帧标注，昂贵且主观。

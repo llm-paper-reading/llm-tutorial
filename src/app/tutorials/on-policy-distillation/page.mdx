@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("on-policy-distillation");
 
+<SearchMeta section="tutorials" slug="on-policy-distillation" />
+
+
 # 🎬 在线蒸馏（on-policy distillation）
 
 上一篇[知识蒸馏](/tutorials/knowledge-distillation)里，老师是**冻结的**，数据由老师或数据集提供，学生被动模仿——这叫**离线（off-policy）蒸馏**<Cite n={[1,2]} />。它有个致命隐患：**学生只在「老师会遇到的状态」下学过，一旦自己生成时跑偏到没见过的地方，就会一步错、步步错。** 在线 / **on-policy 蒸馏**换了个思路：**让学生自己生成内容，老师在学生走过的每一步上打分纠正。** 这是 2024 年以来大模型蒸馏的当红方案<Cite n={[4,9]} />。

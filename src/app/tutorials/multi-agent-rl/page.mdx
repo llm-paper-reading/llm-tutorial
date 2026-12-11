@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("multi-agent-rl");
 
+<SearchMeta section="tutorials" slug="multi-agent-rl" />
+
+
 # 🤝 多智能体强化学习：从博弈到合作
 
 前面所有教程都假设环境里只有**一个**学习者：你在网格世界里学 Q 表，环境（转移函数、奖励）是固定不变的。可一旦世界里有**多个智能体同时在学**，事情就变了——你把别人当环境，可别人也在学，你眼里的「环境」就一直在变。这就是多智能体强化学习（Multi-Agent RL, MARL）的核心难点：**非平稳性**（non-stationarity）<Cite n={10} />。

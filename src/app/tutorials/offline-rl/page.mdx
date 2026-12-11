@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("offline-rl");
 
+<SearchMeta section="tutorials" slug="offline-rl" />
+
+
 # 📦 离线强化学习：从别人的日志里学策略
 
 前面所有方法——[DQN](/tutorials/dqn)、[策略梯度](/tutorials/policy-gradient)、[连续控制](/tutorials/continuous-control)——训练时都得**自己跟环境交互**：智能体走一步、环境给个奖励、再走一步。但现实里很多场景**不允许试错**：你不会让一个未训练的医疗 AI 在真人身上试药，也不会让自动驾驶原型在路上撞几千次再学会避让。这些领域却囤着**海量历史日志**——病历、驾驶记录、推荐点击流——全是别人（别的策略）跑出来的轨迹。

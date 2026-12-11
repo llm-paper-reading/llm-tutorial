@@ -2,6 +2,9 @@ import { frontierMetadata } from "@/lib/posts";
 
 export const metadata = frontierMetadata("attention-evolution");
 
+<SearchMeta section="posts" slug="attention-evolution" />
+
+
 # 从 MHA、MQA、GQA 到 MLA：注意力结构怎么省 KV cache
 
 自回归推理时，每生成一个 token 都要把历史 token 的 Key / Value 缓存下来，避免重复计算。这个 **KV cache** 决定了显存占用、并发数和解码吞吐——注意力结构的很多演进，本质上都是在回答同一个问题：**能不能少存一点 K/V，同时不把效果和训练稳定性搭进去？**

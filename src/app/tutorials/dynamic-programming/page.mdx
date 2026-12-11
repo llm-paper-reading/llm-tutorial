@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("dynamic-programming");
 
+<SearchMeta section="tutorials" slug="dynamic-programming" />
+
+
 # 📐 动态规划：已知模型时精确求解
 
 [强化学习入门](/tutorials/reinforcement-learning)里的 Q-learning 是**靠试错**一点点摸出好策略的。但如果我们**已经完全知道环境的规则**——在状态 $s$ 做动作 $a$ 会以多大概率转移到哪、拿多少奖励——还需要试错吗？不需要：可以直接用**动态规划（Dynamic Programming, DP）** 把最优策略**精确算出来**<Cite n={[1,5]} />。

@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("continuous-control");
 
+<SearchMeta section="tutorials" slug="continuous-control" />
+
+
 # 🤖 连续控制：当动作不再可数
 
 前面所有价值方法都卡在同一个动作上：$a^* = \arg\max_a Q(s,a)$。动作**离散且不多**时，挨个比一遍就行。但机器人的关节力矩、方向盘转角、油门开度都是**连续实数**——有无穷多个动作，没法枚举、也没法逐一取 $\max$。这一篇讲专为连续动作设计的一族算法：**DDPG → TD3 → SAC**，它们是机器人控制、自动驾驶等真实连续系统的主力。

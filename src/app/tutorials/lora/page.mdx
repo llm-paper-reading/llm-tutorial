@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("lora");
 
+<SearchMeta section="tutorials" slug="lora" />
+
+
 # 🧩 LoRA：用低秩适配微调大模型
 
 [大模型后训练](/tutorials/llm-post-training)里的 SFT、DPO、RLHF，默认都会更新模型的**全部参数**。这对一个几十亿甚至上百亿参数的模型来说，代价很高：每个任务都要存一份完整的权重副本，训练时要同时放下参数、梯度和优化器状态，部署时也很难为每个场景各挂一个模型。LoRA（Low-Rank Adaptation）给出的是一个很轻的替代方案：**把原权重 $W_0$ 冻住，只在旁边加一条小小的低秩旁路，训练时只更新这条旁路。**<Cite n={1} />

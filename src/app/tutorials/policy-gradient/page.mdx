@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("policy-gradient");
 
+<SearchMeta section="tutorials" slug="policy-gradient" />
+
+
 # 🎢 策略梯度：从定理到 REINFORCE
 
 [强化学习入门](/tutorials/reinforcement-learning)的 Q-learning 和上一篇 [DQN](/tutorials/dqn) 都是**价值法**：先学准 $Q(s,a)$，再「每步选 Q 最大的动作」间接得到策略。但这条路有软肋：动作一多（甚至连续，如方向盘转角）就没法对所有动作取 $\max$；而且它学出的是**确定性**策略，天生不擅长「需要随机」的场合。

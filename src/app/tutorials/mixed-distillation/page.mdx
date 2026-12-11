@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("mixed-distillation");
 
+<SearchMeta section="tutorials" slug="mixed-distillation" />
+
+
 # 🌀 混合蒸馏：off-policy 的成本 + on-policy 的覆盖
 
 [在线蒸馏](/tutorials/on-policy-distillation)解决了离线蒸馏的[暴露偏差](/tutorials/on-policy-distillation#离线蒸馏的病暴露偏差)，但代价是老师要全程在线给学生自采样的每一步打分——大模型上这是一笔显著的推理开销。**纯离线便宜但有偏差，纯在线无偏差但太贵。** 能不能各取所长？
