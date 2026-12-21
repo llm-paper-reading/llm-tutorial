@@ -7,9 +7,9 @@ export const metadata = paperMetadata(paper);
 
 # vLLM：PagedAttention 与 KV cache 分页管理
 
-2023 年 9 月，UC Berkeley 的 Sky Computing 实验室发布 vLLM，论文发表在系统顶会 SOSP 上<Cite n={1} />。它处理的问题与 [FlashAttention](/papers/flash-attention) 互补：FlashAttention 优化 kernel **内部**的 IO 层级，vLLM 优化 kernel **外部**的显存布局。核心洞察是一个被量化的浪费：LLM 服务里 KV cache 按最大长度连续预分配，实测**只有 20.4%–38.2% 的 KV cache 显存存着真实的 token 状态**——其余全是预留、碎片和零头<Cite n={1} />。方案是把操作系统的**虚拟内存与分页**原样搬过来：块=页、token=字节、请求=进程。PagedAttention 把浪费压到 4% 以下，同等延迟下吞吐 **2–4×**<Cite n={1} />。
+2023 年 9 月，UC Berkeley 的 Sky Computing 实验室发布 vLLM，论文发表在系统顶会 SOSP 上<Cite n={1} />。它处理的问题与 [FlashAttention](/papers/flash-attention) 互补<Cite n={2} />：FlashAttention 优化 kernel **内部**的 IO 层级，vLLM 优化 kernel **外部**的显存布局。核心洞察是一个被量化的浪费：LLM 服务里 KV cache 按最大长度连续预分配，实测**只有 20.4%–38.2% 的 KV cache 显存存着真实的 token 状态**——其余全是预留、碎片和零头<Cite n={1} />。方案是把操作系统的**虚拟内存与分页**原样搬过来：块=页、token=字节、请求=进程。PagedAttention 把浪费压到 4% 以下，同等延迟下吞吐 **2–4×**<Cite n={1} />。
 
-> 📌 前置：KV cache 的概念见 [Qwen2](/papers/qwen2) 的 GQA 部分（KV cache 大小由 KV 头数决定）；kernel 侧的对应优化见 [FlashAttention](/papers/flash-attention)；[Llama 3](/papers/llama3) 后训练里的 PagedAttention 拒绝采样加速就是这套系统的实际使用。
+> 📌 前置：KV cache 的概念见 [Qwen2](/papers/qwen2) 的 GQA 部分（KV cache 大小由 KV 头数决定）；kernel 侧的对应优化见 [FlashAttention](/papers/flash-attention)；[Llama 3](/papers/llama3) 后训练里的 PagedAttention 拒绝采样加速就是这套系统的实际使用<Cite n={[4,5]} />。
 
 ## 一、动机：显存利用率卡死吞吐
 
@@ -67,9 +67,9 @@ export const metadata = paperMetadata(paper);
 
 vLLM 的调度器与内存管理协同设计：块级 KV 管理 + **抢占式调度**（显存耗尽时把请求 swap 出去或丢弃 KV 重算）+ 迭代级 batch 组装；分布式场景支持 tensor parallel，各 worker 的 cache engine 各管各的块<Cite n={1} />。
 
-结果：<Cite n={1} />
+结果<Cite n={1} />：
 
-- 同等延迟下吞吐 **2–4×**（对比 FasterTransformer 与 Orca，含知道真实长度的 Orca-Oracle 上界）；
+- 同等延迟下吞吐 **2–4×**（对比 FasterTransformer 与 Orca，含知道真实长度的 Orca-Oracle 上界）<Cite n={3} />；
 - 提升随序列变长、模型变大、解码变复杂而扩大——beam search 场景收益最大（显存共享 + 零浪费叠加）；
 - OPT-13B 上，相同请求速率下 vLLM 的 batch 内请求数（132.44）是 Orca-Max（30.42）的 4 倍以上——省下的显存直接变成并发度。
 

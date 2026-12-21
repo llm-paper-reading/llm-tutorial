@@ -1,0 +1,184 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("fuzzy-c-means");
+
+<SearchMeta section="tutorials" slug="fuzzy-c-means" />
+
+# 🌫️ Fuzzy C-means
+
+K-means 和 K-medoids 都给每个点一个**硬标签**：它属于簇 1，就不属于簇 2。可现实里的边界往往没那么干净——一个点可能「六成像 A 群、四成像 B 群」。
+
+**Fuzzy C-means（FCM，模糊 C 均值）** 让每个点用一个**隶属度向量** $(u_{i1},\dots,u_{iK})$ 表示归属，满足 $u_{ik}\in[0,1]$ 且 $\sum_k u_{ik}=1$。它是 GMM 之前的经典软聚类方法：没有概率模型，只靠「距离越近、隶属度越大」反复迭代<Cite n={[1,2]} />。
+
+## 目标函数：给隶属度加一个模糊指数
+
+FCM 最小化：
+
+$$
+J_m=\sum_{i=1}^{n}\sum_{k=1}^{K}u_{ik}^{m}\,\lVert \mathbf{x}_i-\mathbf{c}_k\rVert^2,
+\qquad
+\sum_{k=1}^{K}u_{ik}=1,\quad u_{ik}\ge0,
+$$
+
+其中 $m>1$ 是**模糊指数（fuzzifier）**。它控制隶属度的「软硬」：
+
+- $m\to1$：隶属度趋近 0/1，退化成硬聚类；
+- $m$ 越大：隶属度越平均，点越「模糊」地属于多个簇。
+
+常见的取值是 $m=1.5\sim2.5$，$m=2$ 是最常用的默认值<Cite n={[2,3]} />。
+
+## 两个交替更新
+
+对 $J_m$ 求导并加入约束 $\sum_k u_{ik}=1$，可以得到一组交替更新的闭式解<Cite n={[2,3]} />。
+
+**更新隶属度**：
+
+$$
+u_{ik}=
+\frac{1}
+{\sum_{j=1}^{K}\left(\frac{\lVert \mathbf{x}_i-\mathbf{c}_k\rVert}{\lVert \mathbf{x}_i-\mathbf{c}_j\rVert}\right)^{\frac{2}{m-1}}}.
+$$
+
+直观上，点 $i$ 离中心 $k$ 越近，$u_{ik}$ 越大；离其他中心也近时，几个隶属度会一起分担。
+
+**更新中心**：
+
+$$
+\mathbf{c}_k=
+\frac{\sum_{i=1}^{n}u_{ik}^{m}\,\mathbf{x}_i}
+{\sum_{i=1}^{n}u_{ik}^{m}}.
+$$
+
+这和 K-means 的均值更新很像，只是每个点按 $u_{ik}^{m}$ 加权。隶属度高的点对中心影响大，隶属度低的点几乎不影响。
+
+## 算法流程
+
+```
+初始化 K 个中心 c_k
+repeat:
+    用当前中心更新隶属度矩阵 U
+    用 U 加权更新每个中心 c_k
+until U 的变化足够小
+```
+
+和 K-means 一样，FCM 也可能收敛到局部最优，对初始化敏感；实践里常用 farthest-first、K-means 结果或多次随机初始化<Cite n={[2,3]} />。
+
+## 亲手调模糊指数 m
+
+下面的演示有三个有重叠的簇。拖动 `m`，观察点的颜色（隶属度混合）和「软点」数量怎么变：
+
+<FuzzyCMeansViz />
+
+重点看：
+
+- **m 接近 1.2**：颜色几乎变成纯色，隶属度接近 0/1，行为像 K-means；
+- **m = 2**：边界点开始混色，但仍能看出三个主簇；
+- **m = 3**：很多点同时以可观的比例属于多个簇，颜色明显变灰、变混合。
+
+## 用 NumPy 实现
+
+`scikit-learn` 没有官方的 Fuzzy C-means 实现，但核心迭代只有几行：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+from sklearn.datasets import make_blobs
+
+X, _ = make_blobs(n_samples=90, centers=3, cluster_std=0.9, random_state=0)
+
+K = 3
+m = 2.0
+
+# farthest-first 初始化中心
+D = np.linalg.norm(X[:, None, :] - X[None, :, :], axis=2)
+centers = [0]
+while len(centers) < K:
+    centers.append(int(np.argmax(D[np.array(centers, dtype=int)].min(axis=0))))
+centers = X[centers].copy()
+
+for it in range(60):
+    d = np.linalg.norm(X[:, None, :] - centers[None, :, :], axis=2) + 1e-9
+    U = 1 / ((d ** (2 / (m - 1))) * ((1 / d ** (2 / (m - 1))).sum(axis=1, keepdims=True)))
+    Um = U ** m
+    new_centers = (Um.T @ X) / Um.sum(axis=0)[:, None]
+    if np.allclose(new_centers, centers, atol=1e-5):
+        centers = new_centers
+        break
+    centers = new_centers
+
+soft = (U.max(axis=1) < 0.8).sum()
+print("中心:\\n", np.round(centers, 2))
+print("软点数量:", int(soft))
+print("第一个点的隶属度:", np.round(U[0], 3))
+print("目标 J:", round(float((Um * d ** 2).sum()), 2))
+`} />
+
+这段代码里，`U` 是 $n\times K$ 的隶属度矩阵；`soft` 统计最大隶属度小于 0.8 的点。你可以把 `m` 改成 1.2 或 3，观察 `soft` 和目标值怎么变。
+
+## 和 K-means、GMM 对比
+
+| | K-means | Fuzzy C-means | GMM |
+|---|---|---|---|
+| 归属 | 硬标签 | 隶属度（软） | 责任度 / 概率（软） |
+| 目标 | 簇内平方和 | 加权距离平方和 | 数据对数似然 |
+| 簇形状 | 球形、等大小 | 球形（距离定义） | 椭圆，协方差可不同 |
+| 概率解释 | 无 | 无（隶属度不是概率） | 有 |
+| 参数 | K | K、m | K、协方差类型 |
+| 典型场景 | 快速硬聚类 | 模糊划分、图像分割 | 概率建模、软聚类 |
+
+一句话：**FCM 是「带隶属度的 K-means」，GMM 是「有概率模型的软聚类」**。如果只需要模糊划分、不想引入概率假设，FCM 更轻；如果需要协方差、似然和模型选择，用 GMM。
+
+## 常见问题 FAQ
+
+**Q：m 怎么选？**
+没有统一最优值。常用 1.5–2.5；m 太小接近硬聚类，m 太大所有点都变得很模糊。可以用聚类有效性指标（如模糊划分系数、Xie–Beni 指数）或下游任务效果来选<Cite n={[2,3]} />。
+
+**Q：隶属度是概率吗？**
+不是。$u_{ik}$ 只表示「相对归属强度」，没有概率模型的归一化解释；GMM 的责任度才是后验概率。把 FCM 的隶属度当概率用，容易过度解读。
+
+**Q：FCM 和 K-means 的关系？**
+FCM 可以看成 K-means 的软版本：当 $m\to1$ 时，隶属度趋向 0/1，中心更新退化为簇内均值。计算上 FCM 每轮多了一次 $n\times K$ 的隶属度更新，比 K-means 稍慢。
+
+**Q：需要标准化吗？**
+需要。FCM 用欧氏距离，量纲大的特征会主导隶属度。和 K-means 一样，先标准化再聚类。
+
+**Q：FCM 能处理非球形簇吗？**
+不能直接处理。它用「到中心的距离」定义隶属度，隐含球形假设；遇到长条、环形簇，考虑 GMM、DBSCAN 或谱聚类。
+
+## 典型应用
+
+- **图像分割**：像素的颜色/灰度作为特征，FCM 给每个像素一个属于各区域的隶属度，适合边界模糊的图像。
+- **医学影像**：组织边界不清晰时，软划分比硬分割更合适。
+- **模式识别**：把隶属度作为下游分类器的软特征。
+- **客户分群**：允许一个客户同时具有多个群体的特征，比硬分群更贴近现实。
+
+## 动手作业
+
+1. **扫 m**：把代码里的 `m` 改成 1.2、2.0、3.0，记录软点数量和目标值。
+2. **改 K**：把 K 改成 2 和 4，观察中心和隶属度如何变化。
+3. **画隶属度**：用 `plt.imshow(U.T, aspect="auto")` 把隶属度矩阵画成热力图，找出最难分的点。
+4. **对比 GMM**：用同一组数据跑 [GMM](/tutorials/gmm-em)，比较责任度和 FCM 隶属度的差异。
+
+## 小结
+
+- FCM 用隶属度矩阵表示软划分，目标函数带模糊指数 $m$。
+- 交替更新隶属度和加权中心；$m\to1$ 时退化为硬聚类，$m$ 越大越模糊。
+- 优点是简单、可解释、适合边界模糊的数据；缺点是没有概率解释、只适合球形簇、对初始化和尺度敏感。
+- 需要概率模型和椭圆簇时，用 GMM；需要任意形状和噪声时，用 DBSCAN / HDBSCAN。
+
+> 💡 下一篇可以接着看 [GMM 与 EM](/tutorials/gmm-em)：把隶属度换成概率责任度，用高斯成分建模每个簇的形状与重叠。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[Affinity Propagation](/tutorials/affinity-propagation)。
+- **经典论文**：Dunn (1973) —— 模糊 ISODATA 的早期形式；Bezdek (1981) —— 模糊目标函数与 FCM 的系统化。
+- **标准实现**：Bezdek, Ehrlich & Full (1984) —— FCM 的经典算法论文。
+
+## 参考资料
+
+<References>
+1. Dunn, J. C. (1973). *A Fuzzy Relative of the ISODATA Process and Its Use in Detecting Compact Well-Separated Clusters*. Journal of Cybernetics, 3(3), 32–57. [doi:10.1080/01969727308546046](https://doi.org/10.1080/01969727308546046) —— 模糊聚类目标函数的早期形式。
+2. Bezdek, J. C. (1981). *Pattern Recognition with Fuzzy Objective Function Algorithms*. Springer. [doi:10.1007/978-1-4757-0450-1](https://doi.org/10.1007/978-1-4757-0450-1) —— 模糊目标函数、隶属度更新与 FCM 的系统教材。
+3. Bezdek, J. C., Ehrlich, R., Full, W. (1984). *FCM: The Fuzzy c-Means Clustering Algorithm*. Computers & Geosciences, 10(2–3), 191–203. [doi:10.1016/0098-3004(84)90020-7](https://doi.org/10.1016/0098-3004(84)90020-7) —— FCM 的标准算法论文与参数讨论。
+</References>

@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { tutorials } from "@/lib/tutorials";
 import { SITE_URL } from "@/lib/site";
 import { papers } from "@/lib/papers";
-import { reports } from "@/lib/frontier";
+import { reports } from "@/lib/posts";
 
 // 静态导出(output: 'export')要求 metadata 路由显式声明静态
 export const dynamic = "force-static";
@@ -40,12 +40,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.7,
   }));
   const frontierIndex = {
-    url: `${SITE_URL}/frontier`,
+    url: `${SITE_URL}/posts`,
     changeFrequency: "weekly" as const,
     priority: 0.8,
   };
   const frontierEntries = reports.map((r) => ({
-    url: `${SITE_URL}/frontier/${r.slug}`,
+    url: `${SITE_URL}/posts/${r.slug}`,
     changeFrequency: "monthly" as const,
     priority: 0.7,
   }));

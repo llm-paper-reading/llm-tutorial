@@ -1,0 +1,276 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# LeJEPA：给 JEPA 一个可证明的目标
+
+JEPA 长期面临一个尴尬：它有效，但很多设计靠启发式——stop-gradient、EMA teacher、额外 predictor、防止表征崩塌的正则。**LeJEPA** 的目标是给这套路线一个更干净的理论基础：证明**各向同性高斯**是 JEPA 表征最理想的分布，并用一个叫 **SIGReg** 的正则把表征约束到那里<Cite n={1} />。
+
+LeJEPA 的几个卖点：
+
+- **单超参数**：不需要在多个正则项之间调权重；
+- **线性时间与内存**：SIGReg 的复杂度随 batch/维度线性增长；
+- **无 stop-gradient / 无 EMA / 无 teacher-student**：去掉大部分启发式；
+- **可扩展**：在 1.8B 参数的 ViT-g 上稳定训练；
+- **效果好**：ViT-H/14 在 ImageNet-1K 上做**冻结 backbone 的线性探针**达到 **79%**<Cite n={1} />。
+
+这篇精读按「崩塌问题—高斯最优性—SIGReg 数学—LeJEPA 目标—实验—与 SADL/不可能性定理的关系—边界」展开。核心判断是：LeJEPA 把「防崩塌」从调参玄学变成了分布匹配问题，但它解决的是**目标函数层面的崩塌**，不是 JEPA 的全部理论问题<Cite n={[1,4,5]} />。
+
+## 一、JEPA 的崩塌问题与启发式路线
+
+JEPA 在表征空间预测另一个视角/未来状态，损失是「预测表征」与「目标表征」的距离。如果编码器把所有输入映射到同一个点，预测误差可以很小，但表征没有信息——这就是 **representation collapse**<Cite n={[1,2]} />。论文区分两种形态<Cite n={1} />：
+
+- **完全崩塌（complete collapse）**：所有输入映射到几乎相同的 embedding；
+- **维度崩塌（dimensional collapse）**：embedding 落在一个低维子空间里，维度之间高度相关。
+
+常见防崩塌手段包括<Cite n={1} />：
+
+| 路线 | 代表机制 | 代价 |
+|---|---|---|
+| 非对称结构 | stop-gradient、EMA teacher、teacher-student | 多一套网络与调度，调参敏感 |
+| 对比学习 | 负样本、InfoNCE | 需要大 batch 或 memory bank |
+| 统计正则 | 白化、VICReg 的 variance/covariance 项 | 多个损失权重，协方差估计是 $O(d^2)$ |
+| 架构技巧 | predictor、register token、非对称视图 | 设计空间大，缺少理论解释 |
+
+这些手段有效，但论文的批评很直接：它们大多是「打地鼠」式的补丁——每出现一种崩塌，就加一个约束；约束之间如何权衡、为什么这样最好，缺少统一解释<Cite n={1} />。VICReg 已经是较简洁的一类：它显式约束每个维度的方差与维度间的协方差<Cite n={3} />；但 LeJEPA 想要的是**直接约束整个分布的形状**，而不是只约束二阶统计量。
+
+## 二、为什么是各向同性高斯
+
+LeJEPA 的第一个理论贡献，是回答「冻结编码器的 embedding 应该服从什么分布，才能让下游任务的风险最小」<Cite n={1} />。
+
+### 2.1 线性探针：各向异性同时放大偏差与方差
+
+设 $Z\in\mathbb{R}^{N\times K}$ 是 $N$ 个 embedding，下游任务用线性探针 $\hat\beta=\arg\min\|y-Z\beta\|_2^2+\lambda\|\beta\|_2^2$。论文比较两个协方差矩阵列空间相同、总能量相同的 embedding<Cite n={1} />：
+
+- $Z_{\text{aniso}}$：协方差特征值 $\{\lambda_k\}_{k=1}^K$ 至少有两个不同；
+- $Z_{\text{iso}}$：所有特征值都等于 $\frac{1}{K}\sum_k\lambda_k$。
+
+它们包含相同的本征特征，但几何不同。论文给出两个引理<Cite n={1} />：
+
+- **Lemma 1（各向异性放大偏差）**：只要 $\lambda_K>\lambda_1$，就存在某个下游任务，使 $Z_{\text{aniso}}$ 的估计偏差高于 $Z_{\text{iso}}$；
+- **Lemma 2（各向异性放大方差）**：在 $\lambda=0$ 时，OLS 估计的总方差在 $Z_{\text{iso}}$ 下最小，且 $\operatorname{tr}(\operatorname{Var}(\hat\beta_{\text{aniso}}))>\operatorname{tr}(\operatorname{Var}(\hat\beta_{\text{iso}}))$。
+
+直觉是：线性探针在特征值小的方向上「看不见」数据，正则化又会把权重压向这些方向，导致偏差；而特征值差异越大，不同训练集上学到的 $\hat\beta$ 越不稳定<Cite n={1} />。
+
+### 2.2 非线性探针：各向同性高斯是唯一最优
+
+线性探针还不够，因为实际下游常用 k-NN 或核方法。论文分析两类非线性探针<Cite n={1} />：
+
+- **半径 k-NN**：$\hat y(q)=\frac{1}{|\mathcal{N}_{r_0}(q)|}\sum_{n\in\mathcal{N}_{r_0}(q)}y_n$；
+- **核回归**：$\hat y(q)=\frac{\sum_n K_h(q-z_n)y_n}{\sum_n K_h(q-z_n)}$。
+
+在固定总方差约束下，论文推导积分平方偏差（integrated square bias, ISB）<Cite n={1} />：
+
+$$
+\operatorname{ISB}_{k\text{-NN}}
+=\frac{r_0^4}{(K+2)^2}\tau_g^2J(p)+O(r_0^4),
+$$
+
+$$
+\operatorname{ISB}_{\text{kernel}}
+\le\left(\frac{h^2\mu_2(K)}{2}\right)^2\left(2B^2+8L^2J(p)\right)+o(h^4).
+$$
+
+**Theorem 1**：在标量协方差约束下，各向同性高斯是 ISB 的唯一最小化分布<Cite n={1} />。这就是 LeJEPA 的设计原则：编码器输出应服从各向同性高斯，以最小化训练后可能遇到的下游任务的最坏情况风险。
+
+需要强调「最坏情况」这个限定：定理是在不知道下游任务、只约束总方差的前提下给出的；如果已知任务结构，最优分布未必是高斯<Cite n={1} />。
+
+## 三、SIGReg：把分布匹配写成一个统计检验
+
+知道了目标分布，下一步是怎么把高维 embedding 拉向它。直接估计高维分布不可行，LeJEPA 的做法是**降维成一维投影 + 统计检验**<Cite n={1} />。
+
+### 3.1 从多元检验到方向检验
+
+设编码器输出分布为 $P_\theta$，目标为 $Q=\mathcal{N}(0,I)$。原假设是
+
+$$
+H_0:P_\theta=Q
+\quad\text{vs.}\quad
+H_1:P_\theta\ne Q.
+$$
+
+对单位方向 $a\in\mathcal{S}^{K-1}$，投影后的单变量分布为 $P_\theta^{(a)}=(a^\top)_\#P_\theta$。若对所有方向都有 $P_\theta^{(a)}=Q^{(a)}$，由 **Cramér-Wold 定理**可推出 $P_\theta=Q$；论文给出球面版本（Lemma 3）与方向检验的相合性（Theorem 2）<Cite n={1} />。
+
+SIGReg 的定义很简洁<Cite n={1} />：
+
+$$
+\operatorname{SIGReg}_T(\mathcal{A},\{f_\theta(x_n)\}_{n=1}^N)
+\triangleq\frac{1}{|\mathcal{A}|}\sum_{a\in\mathcal{A}}
+T\left(\{a^\top f_\theta(x_n)\}_{n=1}^N\right),
+$$
+
+其中 $T$ 是任意一维正态性检验，$\mathcal{A}=\{a_1,\ldots,a_M\}$ 是随机方向。注意这里用**平均**而不是定理 2 里的最大值，目的是避免方向上的稀疏梯度<Cite n={1} />。
+
+### 3.2 为什么选 Epps–Pulley
+
+论文比较了三类一维检验<Cite n={1} />：
+
+| 类型 | 代表 | 问题 |
+|---|---|---|
+| 矩检验 | Jarque-Bera / 扩展 JB | 有限阶矩不能识别分布（Theorem 3）；高阶矩梯度按 $O(k)$ 增长，不稳定 |
+| CDF 检验 | Cramér-von Mises、Anderson-Darling、Watson | 需要排序，破坏 SGD 的并行性；排序不可微 |
+| 特征函数检验 | Epps–Pulley | 可微、可用 `all_reduce` 分布式计算、梯度有界 |
+
+Epps–Pulley 统计量为<Cite n={7} />：
+
+$$
+\operatorname{EP}=N\int_{-\infty}^{\infty}\left|\hat\varphi_X(t)-\varphi(t)\right|^2w(t)\,dt,
+$$
+
+其中 $\hat\varphi_X(t)=\frac{1}{N}\sum_{j=1}^N e^{itX_j}$ 是经验特征函数，$\varphi(t)$ 是目标正态的特征函数，$w(t)$ 通常取高斯窗 $e^{-t^2/\sigma^2}$（$\sigma=1$）。经验特征函数只是复指数的平均，天然可微，且在多 GPU 上通过一次 `all_reduce` 就能聚合<Cite n={1} />。
+
+**稳定性**（Theorem 4）：Epps–Pulley 对每个样本的梯度满足
+
+$$
+\left|\frac{\partial \operatorname{EP}(a)}{\partial z_i}\right|\le\frac{4\sigma^2}{N},
+\qquad
+\left|\frac{\partial^2 \operatorname{EP}(a)}{\partial z_i^2}\right|\le\frac{C\sqrt{\pi}\sigma^3}{2N},
+$$
+
+即梯度与曲率都有界，不随输入分布爆炸<Cite n={1} />。这是它优于矩检验的关键：后者为了识别分布需要很多阶矩，但阶数越高梯度越不稳定。
+
+### 3.3 为什么少量方向就够
+
+高维分布匹配的经典困难是「维度灾难」：方向数 $M$ 似乎要随维度 $K$ 指数增长。LeJEPA 给出两个论证<Cite n={1} />：
+
+1. **光滑性**：若 $P_\theta$ 具有 Sobolev 正则性 $\alpha$，则用 $M$ 个方向约束整个空间的误差上界按 $M^{-2\alpha/(K-1)}$ 衰减（Theorem 5）。当 $\alpha$ 较大时，$M=O(K)$ 就足够；
+2. **重采样**：每个 minibatch 重新采样方向，累计方向数随训练步数线性增长；即使每步只用 16 个方向，也比固定几千个方向更有效<Cite n={1} />。
+
+这也是 SIGReg 能用 **1024 个方向、17 个积分节点、$[-5,5]$ 积分区间**就工作的原因；论文报告这些超参对最终线性探针影响很小，甚至 512 个方向也有竞争力<Cite n={1} />。SIGReg 的前向/反向复杂度是 $O(N)$（$N$ 为 batch size），在 V100 上 8192×512 的配置约 6.2 ms<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./lejepa-fig2-sigreg.png" alt="SIGReg 的构造：编码器把输入映射到 embedding；沿多个随机方向做一维投影；比较每个投影分布与标准正态的投影分布；用统计检验的统计量作为正则项，把高维分布推向各向同性高斯" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SIGReg 的构造：编码器把输入映射到 embedding；沿多个随机方向做一维投影；比较每个投影分布与标准正态的投影分布；用统计检验的统计量作为正则项，把高维分布推向各向同性高斯</span>
+    <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics</em>（arXiv:2511.08544）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 四、LeJEPA：预测损失 + SIGReg
+
+LeJEPA 沿用 DINO 式的多视图设置：$V_g$ 个 global views、$V_l$ 个 local views，总视图数 $V=V_g+V_l$。预测损失让**所有视图都预测 global views 的均值**<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{pred}}
+=\frac{1}{V}\sum_{v=1}^{V}\left\|\mu_n-z_{n,v'}\right\|_2^2,
+\qquad
+\mu_n=\frac{1}{V_g}\sum_{v=1}^{V_g}z_{n,v}.
+$$
+
+总损失只用一个权重 $\lambda$ 平衡两项<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{LeJEPA}}
+=\frac{\lambda}{V}\sum_{v=1}^{V}\operatorname{SIGReg}\left(\{z_{n,v}\}_{n=1}^B\right)
++\frac{1-\lambda}{B}\sum_{n=1}^{B}\mathcal{L}_{\text{pred}}\left(\{z_{n,v}\}_{v=1}^{V}\right).
+$$
+
+整个实现（除模型、优化器、数据加载器外）只有约 **50 行 PyTorch**；没有 prototypes、stop-gradient、teacher-student、predictor、register token 或调度器<Cite n={1} />。论文推荐的默认配置是 $\lambda=0.05$、$V_g=2$、$V_l=8$、batch size ≥128；在 ImageNet-100 上，$\lambda$ 在 $10^{-3}$ 到 $10^{-1}$ 范围内性能都较平稳<Cite n={1} />。
+
+一个容易被忽略的点：SIGReg 作用在**每个视图的 embedding** 上，而不是只作用在 global 均值上；这让所有视图都靠近各向同性高斯，预测损失再把它们拉向彼此<Cite n={1} />。
+
+## 五、实验：10+ 数据集、60+ 架构、79% 线性探针
+
+论文的验证覆盖面很广<Cite n={1} />：
+
+- **10+ 数据集**：ImageNet-1K/100/10、Galaxy10、Food101、Flowers102、CIFAR-10/100、DTD、Aircraft、Cars、Pets 等；
+- **60+ 架构**：ResNet、ConvNeXt、ViT、MaxViT、Swin、LeViT、EfficientNet 等；
+- **规模**：从少于 20M 的 timm 小模型到 1.8B 的 ViT-g。
+
+**架构稳定性**：在 ImageNet-10 上，论文用 LeJEPA 直接预训练 50 个 timm 模型（8 个家族、少于 20M 参数），冻结 backbone 线性探针全部落在 **91.5%–95%** 区间<Cite n={1} />。这说明目标函数不依赖特定架构，也说明「在监督学习里表现好的架构，通常也适合 LeJEPA」<Cite n={1} />。
+
+**ImageNet-1K**：ViT-L/14 预训练 100 epochs，在线线性探针 **77.1%**；ConvNeXtV2-Huge **78.5%**；ViT-H/14 在冻结 backbone 线性评估下达到 **79%**<Cite n={1} />。作为参照，这些数字不是端到端微调，也不是生成任务指标；论文的卖点不是「全面 SOTA」，而是**更简单的目标 + 可解释的理论 + 更少的启发式**<Cite n={1} />。
+
+**训练损失可作为模型选择信号**：论文图 1 报告训练损失与下游线性探针的 Spearman 相关为 **94.52%**（ViT-B/8、ImageNet-1K）；对损失按 $\lambda^\alpha$ 做缩放、取 $\alpha\approx0.4$ 后，相关可接近 **99%**<Cite n={1} />。这意味着不必用标注数据做 probing 就能比较 checkpoint，对自监督预训练很实用。
+
+**小数据域内预训练**：Galaxy10 只有 11,000 张训练图、10 类星系形态。LeJEPA 用默认超参在域内预训练 ResNet-34，全量微调 **83.28%**、冻结 backbone **78.17%**；DINOv2 ViT-S/16 分别为 78.34%/67.62%，DINOv3 为 81.60%/71.38%<Cite n={1} />。这说明在分布外的小数据集上，**域内自监督预训练可以胜过大规模自然图像模型的迁移**<Cite n={[1,6]} />。
+
+<figure className="my-6">
+  <img src="./lejepa-fig12-galaxy10.svg" alt="Galaxy10 域内预训练结果：左图为全量微调、右图为冻结 backbone，横轴为每类样本数；LeJEPA 的 ConvNeXtV2-Nano、LeViT-128、ResNet-18/34 在少样本到全量设置下普遍高于 DINOv2 与 DINOv3 的迁移结果" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Galaxy10 域内预训练结果：左图为全量微调、右图为冻结 backbone，横轴为每类样本数；LeJEPA 的 ConvNeXtV2-Nano、LeViT-128、ResNet-18/34 在少样本到全量设置下普遍高于 DINOv2 与 DINOv3 的迁移结果</span>
+    <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics</em>（arXiv:2511.08544）Figure 12</span>
+  </figcaption>
+</figure>
+
+**少样本迁移**：在 8 个数据集上，LeJEPA ViT-L 用 100 epochs 预训练，全量 shot 平均 79.48%，I-JEPA ViT-H 用 300 epochs 为 78.50%，I-JEPA + STOP 为 80.70%<Cite n={1} />。LeJEPA 在 DTD、Flowers102、Food101 等细粒度任务上更好，但不是所有设置都超过 I-JEPA + STOP；把它读成「全面超过所有基线」是不准确的<Cite n={1} />。
+
+**训练稳定性**：论文在 1.8B 参数的 ViT-g 上展示稳定训练曲线，不需要 stop-gradient 或 EMA<Cite n={1} />。这并不等于完成了 1.8B 的完整 scaling law 研究——论文报告的是「能稳定训练」，不是「规模越大一定越好」<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./lejepa-fig10-loss-plane.svg" alt="SIGReg 损失与预测损失构成的二维平面：颜色表示下游准确率；三个面板分别是 ResNet-50/Galaxy10、ResNet-50/ImageNet-10、ViT-B/14/ImageNet-1K；等准确率前沿指向左下角，说明两项损失同时下降时下游性能提升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SIGReg 损失与预测损失构成的二维平面：颜色表示下游准确率；三个面板分别是 ResNet-50/Galaxy10、ResNet-50/ImageNet-10、ViT-B/14/ImageNet-1K；等准确率前沿指向左下角，说明两项损失同时下降时下游性能提升</span>
+    <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics</em>（arXiv:2511.08544）Figure 10</span>
+  </figcaption>
+</figure>
+
+## 六、与 SADL、12 月不可能性论文的关系
+
+LeJEPA 不是「JEPA 已被彻底解决」的同义词。把它与另外两条工作并排看，边界更清楚<Cite n={[1,4,5]} />。
+
+### 6.1 SADL：从编码器侧按住崩塌
+
+SADL（Supply And Demand Loss）处理的是一个训练动力学现象：即使 projector 输出被正则得很好，**编码器表征仍可能被一个跨输入共享的分量主导**；BatchNorm projector 会移除这个分量，所以只在 projector 之后做正则修不到编码器<Cite n={4} />。
+
+SADL 在编码器侧比较「projector 需要的表征差异（demand）」与「编码器实际能提供的差异（supply）」，只在供给不足时加约束，不引入额外网络或可训练参数。论文报告：在 LeWM 与 [INTACT](/papers/intact-jepa) 的设置中，**十次随机种子的崩塌率从 50% 降到 0%**<Cite n={4} />。
+
+它与 LeJEPA 的分工是<Cite n={[1,4]} />：
+
+| 工作 | 作用层面 | 解决的问题 | 不能推出什么 |
+|---|---|---|---|
+| LeJEPA | 目标函数 / 输出分布 | 用 SIGReg 把 embedding 推向各向同性高斯 | 不能保证任意数据分布下信息充足 |
+| SADL | 编码器训练动力学 | 防止共享分量吞掉表征差异 | 不能替代目标函数的理论最优性 |
+| 两者结合 | 分布约束 + 传输约束 | 更稳的训练与更好的几何 | 仍需逐任务验证 |
+
+换句话说，LeJEPA 管「终点分布应该长什么样」，SADL 管「编码器有没有把差异传下去」；它们可以叠加，而不是互相取代<Cite n={[1,4]} />。
+
+### 6.2 不可能性定理：不崩塌 ≠ 信息充足
+
+2026 年 12 月的一篇理论论文构造了一个平稳过程与固定任务<Cite n={5} />：
+
+- 输入本身允许 **99%** 的准确率；
+- 但 JEPA / LeJEPA 的**每一个全局最优解**都只能达到 **1%**；
+- 在很小的 excess loss 下，相同的损失值可以对应 **990,001 种不同的准确率**，包括 1% 与 99% 两个极端。
+
+这不是说「JEPA 没用」，而是说：**预测表征的目标函数，在某些数据分布下不能保证保留预测下一个观测所需的信息**。论文还分析了 readout noise 与 Lipschitz 解码器的风险上界，并给出构造性条件<Cite n={5} />。
+
+它和 LeJEPA 的关系是「边界提醒」而非「直接反驳」<Cite n={[1,5]} />：
+
+- LeJEPA 的定理是在「下游任务未知、只约束总方差」的最坏情况风险下，证明各向同性高斯最优；
+- 不可能性定理则说明，即便分布完美、损失达到全局最优，目标函数仍可能丢掉任务所需的信息；
+- 因此「不崩塌」只是必要条件，不是充分条件；LeJEPA 去掉的是崩塌这一失败模式，不是所有失败模式。
+
+这也是站内 [JEPA 争论](/posts/jepa-debate) 的核心结论：SADL 是工程稳定性进展，LeJEPA 是目标函数理论进展，不可能性定理则重新划定了理论边界<Cite n={[4,5]} />。
+
+## 七、边界与批判
+
+1. **理论假设**：各向同性高斯最优性依赖标量协方差约束、正则性条件与「下游任务未知」的最坏情况设定；真实任务若已知结构，最优分布未必是高斯<Cite n={1} />。
+2. **线性探针不是万能**：79% 是冻结 backbone 的线性评估，和端到端微调、检测/分割/生成任务不能直接等同；论文的少样本结果也并非全面超过 I-JEPA + STOP<Cite n={1} />。
+3. **目标函数的信息边界**：不可能性定理说明，即使每个全局最优都「不崩塌」，也可能只保留 1% 可读信息；SIGReg 不能替代任务相关的可识别性分析<Cite n={5} />。
+4. **批次偏差**：用 minibatch 估计 Epps–Pulley 会引入 $O(1/N)$ 的梯度偏差；论文认为在 batch 小到 16 时仍可接受，但没有做无偏 U-statistic 版本<Cite n={1} />。
+5. **超参仍有选择**：虽然只有一个 $\lambda$，但视图数、$\lambda$、积分区间与方向数仍需给定；论文报告的是「稳定区间宽」，不是「完全不用调」<Cite n={1} />。
+6. **工程成本**：大规模图像/视频预训练仍然很贵；1.8B ViT-g 的稳定训练不等于完整的 scaling law，视频 JEPA（如 V-JEPA 2）目前仍在使用 stop-gradient 与 EMA teacher<Cite n={[1,8]} />。
+
+## 小结
+
+- LeJEPA 用 SIGReg 把 JEPA 表征约束到各向同性高斯，去掉 stop-gradient/EMA/teacher-student 等启发式<Cite n={1} />；
+- 理论侧证明各向同性高斯在标量协方差约束下唯一最小化非线性探针的最坏情况偏差，线性探针下各向同性同时降低偏差与方差；SIGReg 用随机方向投影 + Epps–Pulley 检验实现线性复杂度与有界梯度<Cite n={1} />；
+- 实验覆盖 10+ 数据集、60+ 架构，ViT-H/14 在 ImageNet-1K 冻结 backbone 线性探针达到 79%，1.8B ViT-g 稳定训练，Galaxy10 域内预训练超过 DINOv2/v3 迁移<Cite n={1} />；
+- 它解决的是「目标函数层面的崩塌」，不是 JEPA 的全部问题：SADL 从编码器侧补训练动力学，不可能性定理则说明不崩塌不等于信息充足<Cite n={[1,4,5]} />。
+
+## 参考资料
+
+<References>
+1. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— 主论文：各向同性高斯最优性、SIGReg、Epps–Pulley、线性复杂度、60+ 架构、79% 线性探针与 Figures 2/10/12。
+2. LeCun, Y. (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview. [openreview.net/forum?id=BZ5a1r-kVsf](https://openreview.net/forum?id=BZ5a1r-kVsf). —— JEPA 的总体构想与表征空间预测。
+3. Bardes, A., Ponce, J., LeCun, Y. (2021). *VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning*. arXiv: [2105.04906](https://arxiv.org/abs/2105.04906). —— LeJEPA 对比的方差/协方差正则路线；SIGReg 在特定检验下可退化为 VICReg。
+4. Sun, J., Feng, Y., Liu, M. et al. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596). —— 从编码器侧解决 JEPA 表征崩塌，十次随机种子崩塌率 50% → 0%。
+5. Chen, T. (2026). *Why JEPA and LeJEPA Can Fail at Every Global Optimum: A Mathematical Impossibility Result for Predictive Representation Learning*. arXiv: [2612.26987](https://arxiv.org/abs/2612.26987). —— 构造输入可达 99% 准确率、每个全局最优仅 1% 的平稳过程，说明「不崩塌」不等于「信息充足」。
+6. Oquab, M. et al. (2023). *DINOv2: Learning Robust Visual Features without Supervision*. arXiv: [2304.07193](https://arxiv.org/abs/2304.07193). —— Galaxy10 域内预训练对比的迁移学习基线。
+7. Epps, T. W., Pulley, L. B. (1983). *A Test for Normality Based on the Empirical Characteristic Function*. Biometrika 70(3), 723–726. —— SIGReg 使用的 Epps–Pulley 正态性检验。
+8. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 视频 JEPA 仍使用 stop-gradient/EMA 的对照，见站内 [V-JEPA 2 精读](/papers/v-jepa-2)。
+</References>

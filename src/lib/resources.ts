@@ -2,6 +2,12 @@ export type ResourceLink = {
   title: string;
   href: string;
   tag?: string;
+  /** 作者 / 机构，图书条目用于单独一行展示 */
+  author?: string;
+  /** 首次出版日期（YYYY 或 YYYY-MM-DD） */
+  publishedAt?: string;
+  /** 最后更新日期（YYYY、YYYY-MM 或 YYYY-MM-DD） */
+  updatedAt?: string;
   desc: string;
 };
 
@@ -42,6 +48,121 @@ export const featuredResources: ResourceLink[] = [
     href: "https://www.semanticscholar.org/",
     tag: "引用检索",
     desc: "查作者、引用、相关论文和影响力，适合从一篇论文扩展到完整文献网络。",
+  },
+];
+
+/**
+ * 公开可读的机器学习 / 大模型书籍。
+ * 只收录作者或出版方公开提供的版本（开源教材或免费电子版），链接均指向官方页面。
+ */
+export const bookResources: ResourceLink[] = [
+  {
+    title: "动手学深度学习",
+    href: "https://zh.d2l.ai/",
+    tag: "中文 · 开源",
+    author: "Aston Zhang、李沐 等",
+    publishedAt: "2020",
+    updatedAt: "2026-12-09",
+    desc: "以「可运行代码 + 数学推导 + 讨论」组织深度学习，中文版持续建设。",
+  },
+  {
+    title: "动手学强化学习",
+    href: "https://hrl.boyuai.com/",
+    tag: "中文 · 开源",
+    author: "张伟楠、沈键、俞勇",
+    publishedAt: "2022",
+    updatedAt: "2022-11",
+    desc: "围绕强化学习算法与代码实践展开，配套在线课程、习题与开源实现。",
+  },
+  {
+    title: "大语言模型（LLMBook）",
+    href: "https://llmbook-zh.github.io/",
+    tag: "中文 · 开源",
+    author: "赵鑫、李军毅、周昆、唐天一、文继荣",
+    publishedAt: "2024",
+    updatedAt: "2025-09-02",
+    desc: "系统讲解大语言模型的预训练、微调与对齐，中文开放教材。",
+  },
+  {
+    title: "机器学习公式详解（南瓜书）",
+    href: "https://datawhalechina.github.io/pumpkin-book/",
+    tag: "中文 · 开源",
+    author: "Datawhale",
+    publishedAt: "2019",
+    updatedAt: "2026-12-09",
+    desc: "对周志华《机器学习》（西瓜书）中的公式逐条推导与补充，适合作为配套读物。",
+  },
+  {
+    title: "Deep Learning",
+    href: "https://www.deeplearningbook.org/",
+    tag: "在线免费",
+    author: "Ian Goodfellow、Yoshua Bengio、Aaron Courville",
+    publishedAt: "2016",
+    updatedAt: "2016",
+    desc: "深度学习经典教材「花书」的免费在线版本。",
+  },
+  {
+    title: "Mathematics for Machine Learning",
+    href: "https://mml-book.github.io/",
+    tag: "免费 PDF",
+    author: "Marc P. Deisenroth、A. Aldo Faisal、Cheng Soon Ong",
+    publishedAt: "2020",
+    updatedAt: "2020",
+    desc: "机器学习所需的线性代数、概率与优化数学基础。",
+  },
+  {
+    title: "An Introduction to Statistical Learning",
+    href: "https://www.statlearning.com/",
+    tag: "免费 PDF",
+    author: "Gareth James、Daniela Witten、Trevor Hastie、Robert Tibshirani",
+    publishedAt: "2013",
+    updatedAt: "2021",
+    desc: "偏应用的统计学习入门，配 R / Python 代码与练习。",
+  },
+  {
+    title: "The Elements of Statistical Learning",
+    href: "https://web.stanford.edu/~hastie/ElemStatLearn/",
+    tag: "免费 PDF",
+    author: "Trevor Hastie、Robert Tibshirani、Jerome Friedman",
+    publishedAt: "2001",
+    updatedAt: "2009",
+    desc: "统计学习领域的权威教材，侧重方法背后的统计原理。",
+  },
+  {
+    title: "Probabilistic Machine Learning",
+    href: "https://probml.github.io/pml-book/",
+    tag: "免费 PDF",
+    author: "Kevin P. Murphy",
+    publishedAt: "2022",
+    updatedAt: "2023",
+    desc: "从概率视角系统梳理机器学习，分基础与进阶两卷，草稿与代码公开。",
+  },
+  {
+    title: "Understanding Deep Learning",
+    href: "https://udlbook.github.io/udlbook/",
+    tag: "免费 PDF",
+    author: "Simon J. D. Prince",
+    publishedAt: "2024",
+    updatedAt: "2024",
+    desc: "以图示与直觉讲现代深度学习，含大量习题与交互笔记。",
+  },
+  {
+    title: "Speech and Language Processing",
+    href: "https://web.stanford.edu/~jurafsky/slp3/",
+    tag: "在线免费",
+    author: "Daniel Jurafsky、James H. Martin",
+    publishedAt: "2000",
+    updatedAt: "2026-08-19",
+    desc: "自然语言处理经典教材第 3 版在线草稿，涵盖 Transformer 与大语言模型。",
+  },
+  {
+    title: "Reinforcement Learning: An Introduction",
+    href: "http://incompleteideas.net/book/the-book-2nd.html",
+    tag: "免费 PDF",
+    author: "Richard S. Sutton、Andrew G. Barto",
+    publishedAt: "1998",
+    updatedAt: "2018",
+    desc: "强化学习奠基教材第 2 版，覆盖表格方法与函数近似。",
   },
 ];
 

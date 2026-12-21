@@ -51,7 +51,7 @@ function project(next: number[], r: number, gamma: number): number[] {
   const out = new Array(N).fill(0);
   for (let j = 0; j < N; j++) {
     if (next[j] === 0) continue;
-    let tz = r + gamma * SUPPORT[j];
+    const tz = r + gamma * SUPPORT[j];
     if (tz <= VMIN) {
       out[0] += next[j];
     } else if (tz >= VMAX) {

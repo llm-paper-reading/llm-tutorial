@@ -1,11 +1,52 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { getFirstTutorial } from "@/lib/tutorials";
 import { GITHUB_ISSUES_URL, GITHUB_URL } from "@/lib/site";
 
+/**
+ * 带悬停/聚焦提示的技术名词。
+ * 说明放在浮层里，不占正文高度；键盘 Tab 到词上也会显示。
+ */
+function TechTerm({
+  id,
+  tip,
+  align = "center",
+  children,
+}: {
+  id: string;
+  tip: string;
+  align?: "left" | "center" | "right";
+  children: ReactNode;
+}) {
+  const position =
+    align === "left"
+      ? "sm:left-0 sm:translate-x-0"
+      : align === "right"
+        ? "sm:left-auto sm:right-0 sm:translate-x-0"
+        : "sm:left-1/2 sm:-translate-x-1/2";
+
+  return (
+    <span
+      tabIndex={0}
+      aria-describedby={`${id}-tip`}
+      className="group relative inline-block cursor-help rounded-sm underline decoration-dotted decoration-zinc-400 underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 dark:decoration-zinc-500"
+    >
+      {children}
+      <span
+        id={`${id}-tip`}
+        role="tooltip"
+        className={`pointer-events-none fixed bottom-4 left-1/2 z-40 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-left text-xs font-normal leading-5 text-zinc-600 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 sm:absolute sm:bottom-full sm:mb-1.5 sm:w-64 sm:max-w-[70vw] ${position}`}
+      >
+        {tip}
+      </span>
+    </span>
+  );
+}
+
 export const metadata: Metadata = {
   title: "关于",
-  description: "关于大模型与机器学习教程的内容定位、学习方式和技术实现",
+  description: "关于大模型与机器学习教程的内容定位、学习方式、技术实现与内容生产",
 };
 
 export default function AboutPage() {
@@ -51,8 +92,69 @@ export default function AboutPage() {
         <section>
           <h2 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">技术实现</h2>
           <p className="mt-4 leading-7 text-zinc-700 dark:text-zinc-300">
-            本站基于 Next.js、MDX、KaTeX、CodeMirror 和 Pyodide 构建。MDX 用来组织长文内容，
-            KaTeX 负责公式排版，交互示例尽量在浏览器内完成，减少本地环境配置成本。
+            本站基于{" "}
+            <TechTerm
+              id="nextjs"
+              align="left"
+              tip="Next.js 是基于 React 的全栈框架，提供服务端渲染（SSR）、静态站点生成（SSG）和路由等能力；本站的评论、搜索、Python 运行等动态能力都在浏览器或外部服务完成，不需要服务端为每个请求渲染文章页，因此本站使用路由和静态站点生成（SSG），不使用服务端渲染（SSR）。"
+            >
+              Next.js
+            </TechTerm>
+            、
+            <TechTerm
+              id="mdx"
+              tip="MDX 让正文、公式、交互组件和代码块写在同一份源文件里，适合长文教程。"
+            >
+              MDX
+            </TechTerm>
+            、
+            <TechTerm
+              id="katex"
+              tip="KaTeX 在构建期排版公式，不必在浏览器里加载 MathJax，首屏更轻。"
+            >
+              KaTeX
+            </TechTerm>
+            、
+            <TechTerm
+              id="codemirror"
+              tip="CodeMirror 提供带 Python 语法高亮的可编辑代码框，示例可以直接改。"
+            >
+              CodeMirror
+            </TechTerm>
+            、
+            <TechTerm
+              id="pyodide"
+              tip="Pyodide 在浏览器里运行 Python，读者不用安装本地环境。"
+            >
+              Pyodide
+            </TechTerm>{" "}
+            和{" "}
+            <TechTerm
+              id="pagefind"
+              align="right"
+              tip="Pagefind 在构建期生成静态搜索索引，无服务端；只收录标题、摘要和标签。"
+            >
+              Pagefind
+            </TechTerm>{" "}
+            构建。MDX 用来组织长文内容，KaTeX 负责公式排版，CodeMirror + Pyodide
+            让代码示例在浏览器内直接编辑运行；搜索使用 Pagefind，在构建期生成静态索引，只收录每篇文章的标题、摘要与标签。
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-100">内容生产</h2>
+          <p className="mt-4 leading-7 text-zinc-700 dark:text-zinc-300">
+            论文配图优先从原始 PDF 抽取并矢量化，使用{" "}
+            <a
+              href="https://github.com/llm-paper-reading/pdf-figure-extract"
+              target="_blank"
+              rel="noreferrer"
+              title="pdf-figure-extract 从论文 PDF 抽取配图，避免手估坐标导致裁切错误，优先输出矢量图。"
+              className="text-emerald-600 underline underline-offset-2 dark:text-emerald-400"
+            >
+              pdf-figure-extract
+            </a>{" "}
+            等工具处理裁剪与图注；引用编号和链接在写入前核对一手来源。页面、搜索索引和静态资源在 CI 中统一构建并部署。
           </p>
         </section>
 
@@ -96,7 +198,7 @@ export default function AboutPage() {
           查看论文精读
         </Link>
         <Link
-          href="/frontier"
+          href="/posts"
           className="rounded-xl border border-zinc-200 px-6 py-3 font-medium text-zinc-700 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400"
         >
           博客

@@ -1,0 +1,241 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Freehand：把 Bitter Lesson 带到 agent harness
+
+Sutton 的 **Bitter Lesson** 说：人为注入的知识一开始有用，但最终会被「更通用、能利用更多算力」的方法超越<Cite n={2} />。Freehand 的论文认为，这条规律现在已经来到 **agent harness**：提示词规定怎么拆任务、工具集规定能用什么、超时规定能做多久、压缩阈值规定记住什么，而每一个这样的预设，都在模型看到任务之前就被固定了<Cite n={1} />。
+
+对弱模型，这些预设是拐杖；对前沿模型，它们变成笼子。论文的核心假设可以写成一句可检验的话：**对前沿模型，harness 预先固定的策略、执行与记忆决策，其代价已经超过收益；把这些决策交还模型，会同时提升分数、降低成本、缩短耗时**<Cite n={1} />。
+
+Freehand 的做法只有一句：**给模型一个 shell、它自己的记忆、一个 meter，其余让它自己决定**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-architecture.svg" alt="主流 harness 与 Freehand 的架构对比：主流 harness 用详细指令、20+ 包装工具、固定超时与自动压缩；Freehand 只给约 200 词的 runtime 描述、一个 bash 工具、模型自管记忆，并让模型自己决定时间" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">主流 harness 与 Freehand 的架构对比：主流 harness 用详细指令、20+ 包装工具、固定超时与自动压缩；Freehand 只给约 200 词的 runtime 描述、一个 bash 工具、模型自管记忆，并让模型自己决定时间</span>
+    <span className="figure-caption-source">图源：Zeng et al., <em>Freehand: The Bitter Lesson Comes to Agent Harnesses</em>（arXiv:2612.02442）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 一、问题背景：harness 为什么越做越重
+
+Agent 的基本循环仍是 ReAct 式的 observe–reason–act<Cite n={3} />：拼上下文、调用模型、执行动作、把观察写回。但主流 harness 在这个循环外面加了三层决策<Cite n={1} />：
+
+| 轴 | 决策内容 | 主流做法 |
+|---|---|---|
+| A1 策略 | 怎么开始、怎么拆解、怎么验证 | 详细系统提示词、规则、workflow、运行时提醒 |
+| A2 执行 | 能调用什么、一次动作多大、等多久 | 20+ 包装工具、固定命令超时、专用观察接口 |
+| A3 记忆 | 哪些历史进入下一轮 | 固定阈值触发的自动摘要与输出裁剪 |
+
+论文审计了 8 个广泛使用的 harness（Codex、Gemini CLI、Claude Code、DeepSeek Harness、OpenCode、Pi、GitHub Copilot CLI、Aider），再加上作为极简基线的 mini-swe-agent，并记录了静态前缀、默认工具数与默认上下文管理方式<Cite n={1} />。下表是论文 Table 1 的节选：
+
+| Harness | 静态前缀 | 默认工具数 | 默认上下文管理 |
+|---|---:|---:|---|
+| Codex CLI | ~15.1K | 23 | 窗口 90% 触发自动摘要 |
+| Gemini CLI | ~9.5K | 16 | 阈值压缩 + 输出掩码 |
+| Claude Code | ~8.5K | 22 | 自动摘要 + 旧工具输出清理 |
+| DeepSeek Harness | ~6.5K | 34 | 8,192 字符输出裁剪 + 80% 自动摘要 |
+| OpenCode | ~5.2K | 10 | 溢出摘要 + 保留近期尾部 |
+| Pi | ~1.2K | 4 | 接近窗口上限时自动摘要 |
+| Freehand | ~0.35K | 1（bash） | 模型直接编辑 transcript |
+
+这些设计并非错误。它们编码了「模型还不会长程规划、不会自己造工具、不会管理上下文」时代的经验，对那时的模型确实有帮助<Cite n={1} />。问题在于，预设是在任务开始前固定的，而模型是在任务过程中根据错误信息、测试结果、运行时间估计做判断的。模型越会用这些证据，预设就越容易从「接住错误」变成「覆盖更好的判断」，同时还在每一步收取 token 与轮次的开销<Cite n={1,2} />。
+
+## 二、前人路线：从加脚手架到「少给工具」
+
+harness 工程的主流方向一直是**加**：更专门的 agent–computer interface<Cite n={4} />、更多工具、步骤级验证器、生命周期检查、独立 critic<Cite n={1} />。近两年的自动 harness 进化也延续同一方向，从执行轨迹里搜索更复杂的外部控制结构<Cite n={1} />。
+
+反方向也有先行者。Pi 是最重要的概念前驱：它主张前沿模型已经知道怎么当 coding agent，不需要重提示词，因此转向轻量 shell 工具；但它仍保留了文件工具和阈值压缩<Cite n={1} />。mini-swe-agent 更进一步，只暴露一个 bash，但仍硬编码六步 SWE 模板和 30 秒命令超时<Cite n={1} />。这两者说明：**「工具少」不等于「把决策交还模型」**。只要 workflow、超时或记忆仍由 harness 固定，模型就还没有拿到对应的杠杆。
+
+还有两条相关证据值得放在一起读。其一是工具调用层面的 Bitter Lesson：用代码/脚本替代 JSON 工具调用，往往比预定义工具更通用<Cite n={7} />。其二是 harness 审计研究：harness 选择足以改变模型排名，不披露 harness 的 agent 比较不可复现<Cite n={5} />；在软件工程 agent 上，harness 效应还会与模型能力交互<Cite n={6} />。Freehand 把这两条推向更彻底的结论：不是「换一种 harness」，而是让 harness 尽量不做任务级决策<Cite n={1} />。
+
+## 三、方法拆解：shell、memory、meter
+
+### 3.1 Shell：一个自定超时的 bash
+
+Freehand 只暴露一个函数工具：`bash(command, timeout_s?)`。命令在任务工作目录里通过 `bash -lc` 执行，返回合并的 stdout/stderr 与退出码；不调用工具而直接回复，就干净地结束循环<Cite n={1} />。
+
+关键细节是**时间由模型控制**：`timeout_s` 省略时默认 120 秒，但模型可以为每条命令指定 1 到 86,400 秒。长科学模拟、全系统构建、需要等待的外部任务，都可以用一条命令等到完成，而不是被固定超时切断后反复轮询<Cite n={1} />。这看似只是参数，实际是把「这条命令值多少时间」的判断从 harness 移交给模型。
+
+shell 还是图灵完备的执行原语。模型可以直接调用系统工具与库，也可以按问题粒度现场写脚本、造领域工具；文件读取、图像查看、压缩、记忆管理都变成同一种动作的不同命令，而不是各自独立的包装工具<Cite n={1} />。
+
+### 3.2 Memory：可编辑的 native transcript
+
+Freehand 不再用固定阈值压缩历史，而是把当前对话历史序列化成 `transcript.json`，放在会话目录里，使用模型提供方的**原生消息格式**<Cite n={1} />。模型可以通过 bash 检查、删除、缩短、重组历史；如果文件被修改，下一轮就发送模型改过的版本；格式非法或被 API 拒绝时，harness 会自动回退并给出错误反馈<Cite n={1} />。
+
+这个设计有几个连带效果：
+
+- 记忆管理不再需要专用接口，它就是一次普通的文件编辑；
+- 因为格式是原生的，模型可以把截图 base64 编码后作为原生 image block 插入 transcript，下一轮直接「看见」图像，不需要视觉工具；不需要时再用同一机制删掉<Cite n={1} />；
+- 未编辑的前缀仍能命中 provider 的 prompt cache；编辑则用一次部分 cache 重建，换取后续所有轮次更低的上下文体积<Cite n={1} />。
+
+这让「什么时候该忘、该记什么」变成模型根据任务长度与成本反馈自己做的决定，而不是一个全局阈值。
+
+### 3.3 Meter：一行状态脚注，而不是规则
+
+每轮结束后，harness 追加一行状态：轮次编号、当前上下文大小、累计 token 与成本、已用时间<Cite n={1} />。它只报告「你在哪里」，不规定「你该怎么做」。模型据此判断是否值得继续投入、是否该在子任务边界清理上下文。
+
+配套的提示词只有约 200 词，描述运行时如何工作、有哪些接口、状态脚注包含什么，然后明确说：「Nothing else is decided for you.」它不规定 workflow、不写 coding convention、不注入运行时提醒<Cite n={1} />。
+
+### 3.4 什么仍留在 host
+
+Freehand 交还的是**任务级决策**，不是安全边界。权限、沙箱、总预算仍由 host 控制：它们限制 agent 可以做什么，而不规定它应该怎么解题<Cite n={1} />。论文的实验全部在隔离容器或虚拟机中运行，并使用受限凭证<Cite n={1} />。
+
+## 四、实验设置：11 个设置与统一成本模型
+
+论文在 5 个跨领域 benchmark 上评测<Cite n={1} />：
+
+| Benchmark | 任务数 | 轮数 | 领域 |
+|---|---:|---:|---|
+| Terminal-Bench 4 | 63 | 5 | 系统/安全命令行任务 |
+| Terminal-Bench Science | 70 | 3 | 科学计算工作流 |
+| Agents’ Last Exam | 105 | 3 | 研究/工程综合任务 |
+| OSWorld 2.1 | 108 | 3 | Ubuntu GUI 任务 |
+| AutomationBench | 600 | 2 | 企业工作流 |
+
+模型是 GPT-6-astra 与 Claude Opus 5.5，覆盖全部 5 个 benchmark（10 个设置），再加 Gemini 4 Carbon 在 Terminal-Bench 4 上的 1 个设置，共 **11 个 model–benchmark 设置**，全部使用 high reasoning effort<Cite n={1} />。对照包括各模型的第一方 harness（Codex、Claude Code、Gemini CLI）、OpenCode、Pi、DeepSeek Harness，以及 Terminal-Bench 4 上的 bash-only mini-swe-agent。所有 harness 固定在评测时的最新默认版本，运行在相同容器与官方 verifier 中；主表共 175 个评测轮次，计入 23,955 个 trial<Cite n={1} />。
+
+成本不是「大概估一下」，而是统一按官方 list price 记账，并把 reasoning token 计入输出<Cite n={1} />：
+
+| 模型 | 未缓存输入 | cache read | cache write | 输出 |
+|---|---:|---:|---:|---:|
+| GPT-6-astra | \$10.00 | \$1.00 | \$12.50 | \$50.00 |
+| Claude Opus 5.5 | \$4.00 | \$0.20 | \$5.00 | \$20.00 |
+| Gemini 4 Carbon | \$4.00 | \$0.20 | — | \$20.00 |
+
+表中的单位是每 10^6 token。运行时间使用「统一净运行时」：排除 API 层记录的 429/5xx backoff 等待，并跨主机硬件代际、并发度与 API 速度漂移做归一化；另有一组同机器、同 API、同时间窗的五路 lockstep 复跑做独立校验<Cite n={1} />。这很重要，因为 agent 的 wall-clock 很容易被限流和机器差异污染。
+
+## 五、主结果：11/11 同时更高分、更低成本
+
+论文的核心结果是：在全部 11 个设置上，Freehand 的官方分数最高，且每任务成本最低——不是「平均更好」，而是每个设置都严格优于所有基线<Cite n={1} />。下表从 Table 2 中选取几个代表设置：
+
+| 设置 | 第一方 harness | Freehand | 分数差 |
+|---|---|---|---|
+| TB4 / GPT-6-astra | Codex 54.6%，\$6.13 | **57.1%，\$3.34** | +2.5 pp |
+| TB4 / Claude Opus 5.5 | Claude Code 54.9%，\$4.91 | **61.9%，\$3.38** | +7.0 pp |
+| TB4 / Gemini 4 Carbon | Gemini CLI 49.5%，\$13.72 | **57.1%，\$8.76** | +7.6 pp |
+| TB-Science / Astra | Codex 58.1%，\$12.99 | **63.8%，\$8.54** | +5.7 pp |
+| ALE / Astra | Codex 63.6%，\$4.64 | **67.5%，\$2.06** | +3.9 pp |
+| OSWorld 2.1 / Astra | Codex 68.3%，\$15.33 | **76.2%，\$4.51** | +7.9 pp |
+| OSWorld 2.1 / Opus | Claude Code 74.9%，\$4.47 | **80.1%，\$2.09** | +5.2 pp |
+| AutomationBench / Opus | Claude Code 47.9%，\$0.27 | **54.4%，\$0.19** | +6.5 pp |
+
+把 10 个 GPT-6-astra 与 Claude Opus 5.5 设置平均起来，Freehand 是 **63.2% / \$3.41 / 31.7 分钟**；第一方 harness 是 58.4% / \$6.48 / 33.0 分钟，Pi 是 59.3% / \$4.59 / 36.5 分钟，DeepSeek Harness 是 57.4% / \$13.31 / 35.2 分钟，OpenCode 是 56.8% / \$5.06 / 32.0 分钟<Cite n={1} />。相对第一方 harness，平均 **+5.1 pp、成本 −45%**；同机复跑中，其他 harness 的平均耗时比 Freehand 多 **17–62%**<Cite n={1} />。
+
+更反直觉的是 GUI 任务：Freehand 没有任何桌面 MCP 工具，只靠 bash 写脚本、截图、把裁剪后的图像塞进 transcript，仍在 OSWorld 2.1 上拿到 76.2%（Astra）与 80.1%（Opus），成本不到第一方的一半、耗时约为一半<Cite n={1} />。这说明「专用工具」并不自动等于「更好的接口」；对会写脚本的模型，通用原语反而能组合出更合适的抽象。
+
+第三方 harness 也全部被严格支配：Terminal-Bench 4 上比 Pi 高 6.0 pp（Astra）与 4.8 pp（Opus）；10 个设置平均比 DeepSeek Harness 高 5.8 pp、成本低 74%；比 bash-only mini-swe-agent 高 3.5 pp、成本低 23%<Cite n={1} />。
+
+## 六、消融：把三条轴逐条拆开
+
+论文在同一个 Freehand 循环内做受控消融，排除 runner 差异<Cite n={1} />。左图是 Agents’ Last Exam 上的分数–成本轨迹，右图是 Terminal-Bench 4 上的同一组对照：
+
+<figure className="my-6">
+  <img src="./fig-4-ablations.svg" alt="Freehand 的受控因子消融：在 Agents’ Last Exam 与 Terminal-Bench 4 上，去掉上下文自管理后分数基本不变但成本上升；恢复 Codex 的提示词与专用工具后分数下降且成本大幅上升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Freehand 的受控因子消融：在 Agents’ Last Exam 与 Terminal-Bench 4 上，去掉上下文自管理后分数基本不变但成本上升；恢复 Codex 的提示词与专用工具后分数下降且成本大幅上升</span>
+    <span className="figure-caption-source">图源：Zeng et al., <em>Freehand: The Bitter Lesson Comes to Agent Harnesses</em>（arXiv:2612.02442）Figure 4</span>
+  </figcaption>
+</figure>
+
+三个消融结论很清晰<Cite n={1} />：
+
+1. **去掉上下文自管理**：换成 90% 阈值自动压缩，ALE 分数 67.7% ± 1.0 vs 67.5% ± 0.4，TB4 56.8% ± 2.1 vs 57.1% ± 3.0，统计上不变；但成本分别上升 18%（\$2.43 vs \$2.06）与 5%（\$3.52 vs \$3.34），累计输入 token 分别增加 56% 与 41%。这说明上下文自管理主要买的是成本，不是分数。
+2. **恢复 Codex 的提示词与专用工具**：保持 Freehand 的循环与记忆不变，只换回 Codex 的 system prompt 和工具集，ALE 分数从 67.5% 掉到 63.7%（−3.8 pp），成本 +67%；TB4 从 57.1% 掉到 54.6%（−2.5 pp），成本 +52%。**策略与工具预设是分数损失和成本膨胀的主因**。
+3. **同样是 bash-only 的 mini-swe-agent**：TB4 上低 3.5 pp（53.7% vs 57.1%），成本高 30%，跨轮标准差几乎翻倍（±5.5 vs ±3.0），隔离出「六步 SWE 模板 + 固定 30 秒超时」的代价。这直接反驳「只要工具少就会更好」的简化解读。
+
+## 七、从拐杖到笼子：模型越强，预设越亏
+
+论文最有信息量的实验，是把同一套第一方 harness 配到弱模型和前沿模型上<Cite n={1} />：
+
+<figure className="my-6">
+  <img src="./fig-5-crutch-cage.svg" alt="模型能力与 harness 预设的交互：三个较弱模型配上各自第一方 harness 时领先 Freehand 5.1 到 6.7 个百分点；三个前沿模型上顺序完全反转，Freehand 领先 2.5 到 7.6 个百分点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">模型能力与 harness 预设的交互：三个较弱模型配上各自第一方 harness 时领先 Freehand 5.1 到 6.7 个百分点；三个前沿模型上顺序完全反转，Freehand 领先 2.5 到 7.6 个百分点</span>
+    <span className="figure-caption-source">图源：Zeng et al., <em>Freehand: The Bitter Lesson Comes to Agent Harnesses</em>（arXiv:2612.02442）Figure 5</span>
+  </figcaption>
+</figure>
+
+在 Terminal-Bench 4 上，弱模型一侧：Codex 配 GPT-6 Sol 领先 Freehand 5.7 pp（34.9% vs 29.2%），Claude Code 配 Claude Sonnet 5.5 领先 6.7 pp（41.6% vs 34.9%），DeepSeek Harness 配 DeepSeek V4.1 Flash 领先 5.1 pp（28.9% vs 23.8%）。前沿模型一侧：Freehand 反超 GPT-6-astra 2.5 pp、Claude Opus 5.5 7.0 pp、Gemini 4 Carbon 7.6 pp<Cite n={1} />。
+
+更干净的证据是同一个 DeepSeek Harness（0.2.2rc2）：它帮 DeepSeek V4.1 Flash 领先 Freehand 5.1 pp，却在 GPT-6-astra 上落后 6.0 pp、在 Claude Opus 5.5 上落后 4.4 pp<Cite n={1} />。这排除了「某个 harness 实现特别差」的解释，说明反转来自**模型能力**，而不是 harness 质量。
+
+## 八、机制：模型拿到控制权后具体做了什么
+
+请求级日志显示三种行为变化，同时解释了分数与成本<Cite n={1} />：
+
+1. **任务适配的程序化执行**：ALE（Astra）上，Freehand 有 85.1% 的调用执行多阶段管线或定制 Python 脚本，Codex 是 51.5%。模型不再把问题拆成一串固定工具调用，而是写一段刚好匹配问题粒度的程序。
+2. **消除轮询与提醒循环**：Codex 在 ALE 上平均每任务 11.6 次 `write_stdin` PTY 轮询，Freehand 是 0；Claude Code 在各 benchmark 上每任务注入 38–199 条运行时提醒，在命令数相当时几乎把模型轮次翻倍。
+3. **按任务长度调整记忆**：上下文编辑率从 AutomationBench 的 0.2–2.2%，升到 TB-Science 的 58.6–64.3%，再到 GUI OSWorld 的 77.8–91.7%；模型还会在 transcript 里插入和删除裁剪后的截图。
+
+几个配对案例把机制讲得很具体：
+
+- **OSWorld 2.1 Task 065（订火车票）**：Codex 的 20+ GUI 工具让它每个动作、截图、查看各占一次调用，430 次调用、76 分钟、50.7M token、\$57.45，最终失败；Freehand 写了一个脚本批处理 316 个 GUI 动作（139 次调用，单次最多 14 个动作），同时清理旧截图，21 分钟、2.86M token、\$9.95，成功<Cite n={1} />。
+- **ALE 财报解析**：OpenCode 的 read 工具在第 3 次调用时把整份 78 页 PDF 读进上下文，之后每次调用都重复付费，44 次调用共 9.09M token、\$13.09；Freehand 用 `pdftotext` 在磁盘上批量转换，再用 `grep/sed` 只把目标段落送进上下文，27 次调用、1.16M token、\$2.66，分数相同（0.915 vs 0.914）<Cite n={1} />。
+- **Terminal-Bench 4 的 ctr-optimization**：mini-swe-agent 的 30 秒硬超时把一次长等待切成 334 次轮询、403 次调用、单轮 \$70.77；Freehand 自己设 `timeout_s`，一次调用等 24 分钟，42 次调用、\$2.28<Cite n={1} />。
+- **良性任务上的误拒**：结构生物学 zdock 打分任务上，原生 Codex 3/3 轮首轮拒答；Freehand 3/3 通过。单变量消融只换 Codex 的 system prompt（其中没有任何生物安全条款），10/10 次触发首轮拒答，而未修改的 Freehand 10/10 通过<Cite n={1} />。
+
+## 九、工程含义与适用边界
+
+Freehand 的意义不是「shell 比工具集好」，而是给出一个可操作的设计原则：**当模型足够强时，harness 的价值从「替模型做决定」转向「提供可组合的资源与反馈」**<Cite n={1} />。
+
+对工程实践，至少有四点含义：
+
+1. **harness 要做能力开关，不做流程模板**。给模型自定超时、可编辑记忆、成本可见性，比再加一个专用工具更能释放前沿模型的能力。
+2. **安全边界应该下沉到执行环境**。论文明确建议：怎么解题交给模型，权限、沙箱、总预算由 host 或 OS 级机制强制执行，而不是写成提示词规则<Cite n={1} />。这与「给模型 shell」是配套关系，不是可选项。
+3. **弱模型仍需脚手架**。同一套 Freehand 在弱模型上输给第一方 harness，说明「decides the least」有模型能力前提；产品化时应按模型档位选择 harness 强度，而不是一刀切。
+4. **训练侧可能还有额外收益**。当前前沿模型主要在第一方工具 schema 上做后训练；论文提出，直接用 shell、可编辑记忆与 meter 训练模型，可能进一步扩大优势<Cite n={1} />。
+
+适用边界同样要讲清楚：
+
+- **只在前沿模型上验证**：GPT-6-astra、Claude Opus 5.5、Gemini 4 Carbon 这一档；结论不能直接下推到小模型或非 reasoning 模型。
+- **评测范围有限**：5 个领域、11 个设置、191 轮，跨领域泛化仍需更多证据；不同 harness 版本、容器限制与 API 行为都会影响结果。
+- **成本口径依赖 list price**：论文用统一官方价格与归一化净时间，真实部署的缓存命中率、并发、限流与人工监督成本会改变绝对数字。
+- **失败与回退机制**：API payload 上限（32 MB）、图像数量上限（GPT 50 张 / Claude 100 张）、classifier refusal、容器 OOM 等都会造成提前终止；Freehand 通过主动清理图像缓解，但不能消除<Cite n={1} />。
+- **权限风险**：shell 是图灵完备的，能读文件、跑网络、改环境；没有沙箱、审计、回滚与最小权限，就不应把这种 harness 放进生产。
+
+## 十、常见误解 FAQ
+
+**Q1：Freehand 不就是「只给 bash」吗？mini-swe-agent 也是 bash-only，为什么不如它？**
+
+不是。「只给 bash」只是 A2 的一半；Freehand 同时交还了**自定超时**（执行时间）与**可编辑 transcript**（记忆），并且不注入 workflow。mini-swe-agent 仍固定六步模板与 30 秒超时，所以它在 TB4 上低 3.5 pp、成本高 30%<Cite n={1} />。工具数量相同，决策权不同。
+
+**Q2：既然预设是笼子，是不是所有 harness 都应该删掉提示词和工具？**
+
+不是。论文的假设有明确前提：**前沿模型**。在 GPT-6 Sol、Claude Sonnet 5.5、DeepSeek V4.1 Flash 上，第一方 harness 反而领先 5.1–6.7 pp<Cite n={1} />。预设的净收益取决于「它防止的错误」是否仍大于「它阻止的正确调整」；弱模型上这个不等式仍然成立。
+
+**Q3：分数更高是不是因为探索更多、花更多 token？**
+
+相反。Freehand 在 11/11 设置上分数更高且成本更低；10 个设置平均成本 \$3.41 vs 第一方 \$6.48。累计输入 token 相对第一方下降 44%–91%，因为静态前缀从 5.2K–15.1K 降到约 0.35K，且模型会主动裁剪上下文<Cite n={1} />。它不是「用更多算力换分数」，而是「用更合适的抽象减少无效轮次」。
+
+**Q4：这不就是更好的 prompt engineering 吗？**
+
+不是。提示词只有约 200 词且不含任务规则；真正的机制是三个可执行杠杆：每条命令可自定超时、transcript 是可编辑的原生消息文件、每轮有 token/成本/时间反馈<Cite n={1} />。换一套更漂亮的提示词，不会自动获得这些能力。
+
+**Q5：既然 harness 少做决定，是不是可以不做沙箱？**
+
+恰恰相反。Freehand 把任务决策交给模型，把安全边界留给环境；论文所有实验都在隔离容器/VM 与受限凭证中运行<Cite n={1} />。给模型 shell 而不给沙箱，是把「少做决定」误读成「少做防护」。
+
+## 小结
+
+- Bitter Lesson 来到 agent harness：提示词、工具、超时、压缩阈值都是任务开始前固定的决策；对弱模型是拐杖，对前沿模型是笼子<Cite n={1,2} />。
+- Freehand 只给三件事：自定超时的 bash、可编辑的原生 transcript、每轮 token/成本/时间 meter；提示词约 200 词，不规定 workflow<Cite n={1} />。
+- 5 个领域 × 3 个模型家族共 11 个设置，11/11 同时取得最高分与最低成本；平均 +5.1 pp、成本 −45%，其他 harness 同机复跑慢 17–62%<Cite n={1} />。
+- 消融把收益拆得很清楚：去掉记忆自管理主要涨成本；恢复 Codex 提示词与工具会同时掉分和涨成本；弱模型上第一方 harness 重新获胜<Cite n={1} />。
+- 工程上，这意味着 harness 应从「流程模板」转向「能力与反馈」；但前提是模型足够强，且沙箱、权限、预算与回滚必须由执行环境兜底。
+
+## 参考资料
+
+<References>
+1. Zeng, Z., Zhao, Y., Tian, M. et al. (2026). *Freehand: The Bitter Lesson Comes to Agent Harnesses*. arXiv: [2612.02442](https://arxiv.org/abs/2612.02442). —— 主论文：harness 三轴审计、shell/memory/meter 设计、11 个设置、成本模型、消融、Figure 2/4/5 与 Table 1/2。
+2. Sutton, R. S. (2019). *The Bitter Lesson*. [incompleteideas.net/IncIdeas/BitterLesson.html](http://www.incompleteideas.net/IncIdeas/BitterLesson.html). —— 「人为知识终将被通用方法超越」的原始论述。
+3. Yao, S., Zhao, J., Yu, D. et al. (2023). *ReAct: Synergizing Reasoning and Acting in Language Models*. ICLR 2023, arXiv: [2210.03629](https://arxiv.org/abs/2210.03629). —— observe–reason–act 循环，Freehand 保留的核心结构。
+4. Yang, J., Jimenez, C. E., Wettig, A. et al. (2024). *SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering*. NeurIPS 2024, arXiv: [2405.15793](https://arxiv.org/abs/2405.15793). —— agent–computer interface 与专用工具路线的代表工作。
+5. Zhang, Y., Wang, J., Ge, Y. et al. (2026). *Stop Comparing LLM Agents Without Disclosing the Harness*. arXiv: [2605.23950](https://arxiv.org/abs/2605.23950). —— harness 选择会改变模型排名、比较必须披露 harness 的实证研究。
+6. Hu, H., Zhang, Q., Yu, S. et al. (2026). *Beyond the Model: Demystifying Harness Effects in Software Engineering Agents*. arXiv: [2609.32459](https://arxiv.org/abs/2609.32459). —— 软件工程 agent 中 harness 效应与模型能力的交互。
+7. Patel, I., Sen, S., Lumer, E., Subbiah, V. K. (2026). *The Bitter Lesson of Tool Calling*. arXiv: [2608.06370](https://arxiv.org/abs/2608.06370). —— 用代码/脚本替代预定义工具调用的路线，支撑「通用执行原语」的设计取向。
+</References>

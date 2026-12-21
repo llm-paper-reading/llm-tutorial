@@ -1,0 +1,339 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("spectral-clustering");
+
+<SearchMeta section="tutorials" slug="spectral-clustering" />
+
+# 🕸️ 谱聚类
+
+前面几篇聚类方法都在回答「每个点离哪个中心更近」：[K-means](/tutorials/kmeans-clustering) 看欧氏距离，[GMM](/tutorials/gmm-em) 看高斯密度，[DBSCAN](/tutorials/dbscan-clustering) 看局部密度。它们默认一个簇是一块**紧凑的、可以用中心或密度描述的区域**。
+
+可如果数据是两个同心圆、两条交错的月亮，或者一张图里彼此相连的像素块呢？这些簇没有统一的中心，也不一定「密度连通」，但它们在**连通性**上分得很开。谱聚类（spectral clustering）换了一个视角：先把数据建成一张**相似度图（similarity graph）**，再寻找一条「切得少、两边都均衡」的割边，把图切成若干块<Cite n={[1,3]} />。
+
+这条切图目标很难直接优化，但它的**连续松弛**恰好是一个特征值问题；把前几个特征向量取出来当新坐标，原本弯弯曲曲的簇就会在特征空间里变成容易分开的点团，最后再用 K-means 收尾<Cite n={[1,3]} />。
+
+## 从「点」到「图」
+
+谱聚类的输入不再只是 $n$ 个点，而是一张带权无向图 $G=(V,E)$：每个样本是一个顶点，两个样本之间的相似度是边的权重。最常用的建图方式有三种<Cite n={3} />：
+
+- **ε-邻域图**：距离小于 $\varepsilon$ 就连边，权重取 1 或高斯核；缺点是 $\varepsilon$ 稍不合适就会出现孤立点。
+- **k 近邻图（k-nearest neighbor graph）**：每个点只连最近的 $k$ 个邻居，图天然稀疏；通常把「$i$ 在 $j$ 的 k 近邻里」和「$j$ 在 $i$ 的 k 近邻里」取并集，保证无向。
+- **全连接图**：所有点两两相连，权重用高斯核随距离衰减；图最稠密，但 $n$ 稍大就存不下。
+
+最常用的是高斯核（Gaussian kernel）：
+
+$$
+w_{ij}=\exp\!\left(-\frac{\lVert \mathbf{x}_i-\mathbf{x}_j\rVert^2}{2\sigma^2}\right)
+=\exp\!\left(-\gamma\lVert \mathbf{x}_i-\mathbf{x}_j\rVert^2\right),
+\qquad w_{ii}=0.
+$$
+
+这里 $\sigma$ 控制「多远还算相似」，$\gamma=1/(2\sigma^2)$ 是它的倒数形式。$\sigma$ 太小，图会碎成很多孤立小块；$\sigma$ 太大，所有点都被连成一团，簇与簇之间的边界就消失了<Cite n={[1,3]} />。在 scikit-learn 里，`gamma` 对应上式中的 $\gamma$，`n_neighbors` 则控制 kNN 图的邻居数<Cite n={[4,5]} />。
+
+记邻接矩阵（adjacency matrix）为 $W=(w_{ij})$。它是对称的，第 $i$ 行的非零元素就是「与点 $i$ 相似的样本」。
+
+## 度矩阵与拉普拉斯矩阵
+
+图上每个顶点的<strong>度（degree）</strong>是它所有边权之和：
+
+$$
+d_i=\sum_{j=1}^{n}w_{ij},\qquad D=\operatorname{diag}(d_1,\dots,d_n).
+$$
+
+$D$ 叫**度矩阵（degree matrix）**。把 $D$ 和 $W$ 组合起来，就得到谱聚类的核心对象——**拉普拉斯矩阵（graph Laplacian）**。常见的有三种写法<Cite n={3} />：
+
+$$
+L=D-W,
+\qquad
+L_{\mathrm{sym}}=I-D^{-1/2}WD^{-1/2},
+\qquad
+L_{\mathrm{rw}}=I-D^{-1}W.
+$$
+
+- $L$ 是**非归一化拉普拉斯（unnormalized Laplacian）**，对称半正定。
+- $L_{\mathrm{sym}}$ 是**对称归一化拉普拉斯（symmetric normalized Laplacian）**，同样对称。
+- $L_{\mathrm{rw}}$ 对应<strong>随机游走（random walk）</strong>视角，一般不对称，但特征值与 $L_{\mathrm{sym}}$ 相同。
+
+三者都有两个关键性质：特征值非负，且最小的特征值总是 0；**0 特征值的重数等于图的连通分量个数**。对非归一化的 $L$，0 特征值对应的特征向量是全 1 向量；对 $L_{\mathrm{sym}}$，则是 $D^{1/2}\mathbf{1}$<Cite n={3} />。
+
+这两个性质解释了一个理想情形：如果 $k$ 个簇之间完全没有边，图恰好有 $k$ 个连通分量，那么前 $k$ 个特征向量就分别在每个分量上取常数值，天然指示了簇的归属<Cite n={[1,3]} />。现实数据当然不会这么干净，但「簇间边很少」会让这些特征向量**近似**保持分段常数的形状。
+
+## 为什么特征向量能切开图
+
+先只看两个簇。若把顶点分成 $A$ 和 $B$，最直观的切法是最小割（min-cut）：让跨两边的边权之和
+
+$$
+\operatorname{cut}(A,B)=\sum_{i\in A,\,j\in B}w_{ij}
+$$
+
+尽量小。但最小割有一个著名缺陷：它偏爱把孤立的少数点切出去，因为只切一条边就能让 cut 很小。Shi 与 Malik 因此提出**归一化割（normalized cut，Ncut）**，用两边的总连接量做分母<Cite n={2} />：
+
+$$
+\operatorname{Ncut}(A,B)=
+\frac{\operatorname{cut}(A,B)}{\operatorname{assoc}(A,V)}
++\frac{\operatorname{cut}(A,B)}{\operatorname{assoc}(B,V)},
+\qquad
+\operatorname{assoc}(A,V)=\sum_{i\in A,\,j\in V}w_{ij}.
+$$
+
+分母 $\operatorname{assoc}(A,V)$ 是 $A$ 中所有点连向全图的权重之和，也就是 $A$ 的「体积」。这样切开一个小而孤立的点集时，分母很小、Ncut 反而很大，算法就不会为了降低 cut 而牺牲簇的规模。
+
+不幸的是，精确最小化 Ncut 是 **NP-hard** 的，即使在网格图上也是如此<Cite n={2} />。谱聚类做的是把离散的簇指示向量放松成实数向量，于是问题变成一个**广义特征值问题**：
+
+$$
+(D-W)\mathbf{y}=\lambda D\mathbf{y}
+\quad\Longleftrightarrow\quad
+L_{\mathrm{rw}}\mathbf{y}=\lambda\mathbf{y}.
+$$
+
+最小的特征值 0 对应全 1 向量，它把所有点放在同一侧；**第二小特征值**对应的特征向量才给出真正的二分方向。对非归一化的 $L$，这个向量被称为 **Fiedler 向量**，第二小特征值就是图的**代数连通度（algebraic connectivity）**<Cite n={[3,6]} />。把 $L_{\mathrm{rw}}$ 换成 $L_{\mathrm{sym}}$ 只差一个相似变换，特征值不变，特征向量相差一个 $D^{-1/2}$ 的缩放<Cite n={3} />。
+
+## Ng–Jordan–Weiss 算法
+
+Ng、Jordan 与 Weiss 在 2001 年给出了多路谱聚类的一套简洁流程，通常简称 **NJW 算法**<Cite n={1} />。给定相似度矩阵 $A$（就是上面的 $W$）和簇数 $k$：
+
+1. 构造相似度矩阵 $A$，令 $A_{ii}=0$；
+2. 计算度矩阵 $D$，以及归一化相似度 $S=D^{-1/2}AD^{-1/2}$；
+3. 求 $S$ 的**前 $k$ 个最大特征值**对应的特征向量 $\mathbf{x}_1,\dots,\mathbf{x}_k$，按列拼成 $X\in\mathbb{R}^{n\times k}$；
+4. 把 $X$ 的每一行归一化成单位长度，得到 $Y$：
+
+$$
+Y_{ij}=\frac{X_{ij}}{\left(\sum_{l=1}^{k}X_{il}^{2}\right)^{1/2}};
+$$
+
+5. 把 $Y$ 的每一行看成 $\mathbb{R}^k$ 里的一个点，用 K-means 聚成 $k$ 类；
+6. 行 $i$ 属于哪一类，原始样本 $\mathbf{x}_i$ 就属于哪个簇。
+
+注意第 3 步用的是 $S$ 的**最大**特征向量；因为 $L_{\mathrm{sym}}=I-S$，这等价于求 $L_{\mathrm{sym}}$ 的**最小**特征向量，只是特征值从 $\lambda$ 变成 $1-\lambda$。两种写法在实现里都很常见，读代码时要先看清用的是哪一个矩阵<Cite n={[1,3]} />。
+
+第 4 步的行归一化不是可有可无的细节。$S$ 的特征向量在理想情形下是 $D^{1/2}\mathbf{1}_{A}$ 这类形状，顶点度差异很大时，各行的尺度会相差很多；不归一化就直接跑 K-means，低度顶点会挤在原点附近，被随意分到某一类<Cite n={3} />。
+
+## Shi–Malik 归一化割
+
+Shi 与 Malik 的版本从 Ncut 出发，直接求解广义特征值问题 $(D-W)\mathbf{y}=\lambda D\mathbf{y}$，取第二小特征值对应的向量把图二分成两块，然后对每块递归地继续切，直到得到想要的簇数<Cite n={2} />。
+
+两种路线的关系可以这样理解：
+
+- **NJW** 一次性取前 $k$ 个特征向量，在 $k$ 维嵌入上做一次 K-means，是<strong>多路（multiway）</strong>方法；
+- **Shi–Malik** 每次求第二特征向量做**二分**，再递归切分，是<strong>递归二分（recursive bipartition）</strong>方法；
+- 二者优化的都是归一化割的松弛版本，只是数值实现和切分策略不同<Cite n={[2,3]} />。
+
+当 $k=2$ 时，NJW 与 Shi–Malik 在理论上非常接近；簇数较多时，一次性多路切分通常比反复二分更稳定，也更常用<Cite n={[1,3]} />。
+
+## 为什么在特征向量上跑 K-means
+
+这是谱聚类最反直觉、也最值得想清楚的一步：既然最后还是要跑 K-means，为什么不一开始就在原始坐标上跑？
+
+答案是：**K-means 本身没有变，变的是坐标**。在理想情形下，前 $k$ 个特征向量只在各自簇内有非零取值：对 $L_{\mathrm{rw}}$ 是分段常数，对 NJW 使用的 $S$ 则是 $D^{1/2}\mathbf{1}_{A}$ 这类形状；把每一行归一化后，同一簇的点会收缩到同一个方向，不同簇则落在彼此接近正交的单位向量上<Cite n={1} />。也就是说，谱嵌入把「按连通性定义的簇」翻译成了「在嵌入空间里围绕几个紧致点团的簇」，而后者正是 K-means 擅长的事情。
+
+原始空间里的同心圆则完全相反：内圈和外圈在欧氏距离下并不靠近，K-means 用一条直线切平面，无论怎么切都会同时切穿两个圆。Ng 等人的实验图直接对比了这一点：
+
+<figure className="my-6">
+  <img src="./ng-figure1.png" alt="Ng–Jordan–Weiss 论文中的聚类示例：十二个子图展示 NIPS 字母、螺旋、同心圆、三环等非凸数据上的谱聚类结果，并用不同符号区分簇；其中双圆子图同时给出谱嵌入、K-means 失败结果和连通分量算法的对照" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">谱聚类在非凸数据上的结果：(a)–(g) 是在字母、线性球、螺旋、同心圆与三环等数据上的聚类划分；(h) 是双圆数据在谱嵌入中的点团，(i) 是直接在原始空间跑 K-means 的失败结果，(j)–(l) 是连通分量、Meila–Shi 等对照方法</span>
+    <span className="figure-caption-source">图源：Andrew Y. Ng, Michael I. Jordan &amp; Yair Weiss, <em>On Spectral Clustering: Analysis and an Algorithm</em>（NIPS 2001）Figure 1</span>
+  </figcaption>
+</figure>
+
+图 (i) 是直接在双圆数据上跑 K-means 的结果：它只能画一条直线，把两个圆各切一半。图 (h) 则是同一批点在谱嵌入中的位置——每个点已经落到两个彼此分开的点团里，此时 K-means 只是做最后的「贴标签」，不再负责发现弯曲的边界<Cite n={1} />。
+
+还需要强调：K-means 在这里只负责**离散化**。嵌入坐标的符号和旋转都有任意性，K-means 的初始中心也有随机性，所以同一张图可能得到编号互换、甚至边界略有不同的结果；这不是谱聚类不稳定，而是最后一步的标签分配本身没有唯一解<Cite n={[1,5]} />。
+
+## 亲手切换原始空间与谱嵌入
+
+下面的演示用了两个同心圆。拖动 `n_neighbors` 改变 kNN 图，再切换「原始空间 / 谱嵌入」，观察三件事：
+
+- 原始空间里，蓝色与橙色点交错在两个圆上，任何一条直线都切不开；
+- 谱嵌入里，所有点被行归一化到单位圆上，两个簇收缩成彼此分开的两团点；
+- `n_neighbors` 太小时图会碎，太大时内外圈之间会出现「桥」，谱方法也会把两个簇连在一起。
+
+<SpectralViz />
+
+可以先试 `n_neighbors = 3`、`8`、`15` 三档：3 时每个点只连很少的邻居，图可能分成多个小块；8 是默认值，两个圆分得很干净；15 时多余的近邻边跨过圆环之间的空隙，第二特征向量不再对应「内圈 vs 外圈」，聚类结果开始混乱。这和真实数据上调参的直觉是一致的。
+
+## 用 scikit-learn 实现
+
+`SpectralClustering` 的接口和 K-means 很像，但多了 `affinity`、`n_neighbors`、`gamma` 等建图参数。下面用 `make_circles` 生成同心圆，对比 K-means 与谱聚类：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_circles
+from sklearn.cluster import KMeans, SpectralClustering
+
+X, _ = make_circles(n_samples=400, factor=0.5, noise=0.05, random_state=0)
+
+km = KMeans(n_clusters=2, random_state=0, n_init=10).fit(X)
+sc = SpectralClustering(
+    n_clusters=2,
+    affinity="nearest_neighbors",
+    n_neighbors=10,
+    assign_labels="kmeans",
+    random_state=0,
+).fit(X)
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+for ax, labels, title in [
+    (axes[0], km.labels_, "K-means (K=2)"),
+    (axes[1], sc.labels_, "Spectral clustering"),
+]:
+    ax.scatter(X[:, 0], X[:, 1], c=labels, cmap="viridis", s=12)
+    ax.set_title(title)
+    ax.set_aspect("equal")
+
+plt.tight_layout()
+plt.show()
+`} />
+
+`SpectralClustering` 需要预先给定 `n_clusters`，这一点和 K-means 一样；它不会像 DBSCAN 那样自动决定簇数。常用参数如下<Cite n={[4,5]} />：
+
+| 参数 | 默认值 | 作用 |
+|---|---|---|
+| `n_clusters` | 8 | 簇数，必须事先指定 |
+| `affinity` | `"rbf"` | 建图方式：`"rbf"`、`"nearest_neighbors"`、`"precomputed"` 等 |
+| `gamma` | 1.0 | RBF 核系数；`affinity="nearest_neighbors"` 时被忽略 |
+| `n_neighbors` | 10 | kNN 图的邻居数；`affinity="rbf"` 时被忽略 |
+| `assign_labels` | `"kmeans"` | 嵌入空间的离散化方式，可选 `"kmeans"`、`"discretize"`、`"cluster_qr"` |
+| `eigen_solver` | `None` | 特征分解求解器；`None` 时用 `"arpack"`，大稀疏图可用 `"amg"`（需 `pyamg`） |
+
+`assign_labels` 的三种取值各有取舍：`"kmeans"` 能贴合更细的结构，但对初始化敏感；`"discretize"` 完全可复现，倾向于产生形状更规整的划分；`"cluster_qr"` 不需要迭代，也在官方示例里给出了很好的视觉效果<Cite n={4} />。
+
+如果想直接观察特征向量，可以自己算一遍归一化拉普拉斯，并画出第二、第三特征向量的着色。下面这段代码还会打印最小的几个特征值，方便看**特征间隙（eigengap）**：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_circles
+from sklearn.neighbors import kneighbors_graph
+
+X, _ = make_circles(n_samples=300, factor=0.5, noise=0.04, random_state=1)
+
+W = kneighbors_graph(X, n_neighbors=10, mode="connectivity").toarray()
+W = np.maximum(W, W.T)
+np.fill_diagonal(W, 0)
+
+d = W.sum(axis=1)
+L_sym = np.eye(len(X)) - W / np.sqrt(np.outer(d, d))
+vals, vecs = np.linalg.eigh(L_sym)
+
+print("最小的 5 个特征值:", np.round(vals[:5], 4))
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+for ax, idx, title in [
+    (axes[0], 1, "2nd eigenvector"),
+    (axes[1], 2, "3rd eigenvector"),
+]:
+    ax.scatter(X[:, 0], X[:, 1], c=vecs[:, idx], cmap="coolwarm", s=12)
+    ax.set_title(title)
+    ax.set_aspect("equal")
+
+plt.tight_layout()
+plt.show()
+`} />
+
+第二特征向量的正负号把内圈和外圈分开；第一特征值接近 0，说明图仍然连通，但只有一个「平凡」的连通分量。若数据真的分成两个互不相连的部分，前两个特征值都会接近 0，这就是下面要说的**特征间隙**。
+
+## 参数怎么选
+
+谱聚类的参数可以分成两组：**建图参数**和**切图参数**。
+
+**建图参数**决定「谁和谁算相似」：
+
+- `n_neighbors` 控制图的稀疏程度。太小，图可能不连通，簇被切碎；太大，簇之间会出现桥，谱方法也会失效。常见起点是 5–15，也可以按 $k\sim\log n+1$ 的量级试起<Cite n={3} />。
+- `gamma` 控制 RBF 核的宽度。它的取值与数据尺度强相关；一个常用启发式是把 $\sigma$ 取为「每个点到第 $k$ 个近邻距离」的均值，再令 $\gamma=1/(2\sigma^2)$<Cite n={3} />。特征做过标准化后，这个尺度才比较稳定。
+- `affinity="precomputed"` 适合输入本来就是图的情况，例如社交网络邻接矩阵、像素相似度矩阵；此时矩阵必须是**相似度**而不是距离，值越大表示越相似<Cite n={4} />。
+
+**切图参数**决定「怎么从特征向量得到标签」：
+
+- `n_clusters` 必须指定。可以用**特征间隙**辅助判断：把特征值从小到大排列，如果 $\lambda_{k+1}-\lambda_k$ 明显大于前面的间隔，说明 $k$ 是一个合理的簇数<Cite n={3} />。但特征间隙只是启发式，噪声大或簇大小差异大时并不可靠。
+- `assign_labels` 影响最后一步。需要可复现就选 `"discretize"` 或 `"cluster_qr"`；追求更细的划分可以选 `"kmeans"`，但要固定 `random_state`<Cite n={[4,5]} />。
+
+## 复杂度与规模
+
+谱聚类的主要开销来自两件事：建相似度图和特征分解。
+
+- 相似度矩阵是 $n\times n$，稠密存储需要 $O(n^2)$ 内存；即使用 kNN 图，建图本身通常也要 $O(n^2)$ 的距离计算（除非用 KD-tree、ball tree 等空间索引）。
+- 对稠密矩阵做完整特征分解，时间复杂度一般是 $O(n^3)$；这是谱聚类在大样本上最直接的瓶颈。
+- 如果图很稀疏，可以用 Lanczos、LOBPCG 等迭代方法只求前几个特征向量；scikit-learn 还支持 `eigen_solver="amg"`，在安装 `pyamg` 后能显著加速大型稀疏问题，但官方也提醒它可能不如 `"arpack"` 稳定<Cite n={[4,5]} />。
+
+因此，谱聚类适合**中等规模、簇结构明显非线性**的数据。样本到几十万、上百万时，通常会先用采样、landmark 或 Nyström 近似把图缩小，或者改用不需要全局特征分解的方法。
+
+## 和其他聚类方法对比
+
+| | K-means | GMM | DBSCAN | 谱聚类 |
+|---|---|---|---|---|
+| 需要预设簇数 | 是 | 是 | 否 | 是 |
+| 簇的形状 | 凸、球形 | 椭圆 | 任意（密度连通） | 任意（图连通） |
+| 噪声处理 | 强制分配 | 软分配吸收 | 显式标为 `-1` | 通常每个点都要归属 |
+| 新样本预测 | 直接算最近中心 | 算责任度 | 无天然 `predict` | 无天然 `predict` |
+| 主要开销 | 每轮 $O(nKd)$ | 每轮 $O(nKd^2)$ | 邻域查询，常接近 $O(n\log n)$ | 稠密特征分解 $O(n^3)$ |
+| 关键假设 | 簇围绕中心 | 簇由高斯生成 | 密度大致均匀 | 相似度图能反映簇结构 |
+
+一句话选型：**簇是凸的、数据量大 → K-means；要概率和椭圆 → GMM；有噪声、形状任意、不想定 K → DBSCAN；簇非凸但样本量中等、能建出好图 → 谱聚类**。
+
+## 常见问题 FAQ
+
+**Q：谱聚类和核 K-means 有什么区别？**
+
+两者都把数据映射到新的空间再聚类，但映射方式不同：核 K-means 用核函数隐式地把点映射到高维特征空间，谱聚类则用**图的拉普拉斯特征向量**显式地构造一个低维嵌入。谱聚类的嵌入只保留前几个特征向量，维度通常等于簇数，因此更接近「为切图量身定做」的降维<Cite n={[1,3]} />。
+
+**Q：应该用非归一化还是归一化拉普拉斯？**
+
+大多数情况下优先归一化版本。非归一化谱聚类在顶点度差异很大时，倾向于把低度顶点单独切出去；归一化版本用体积做分母，能缓解这个问题。von Luxburg 的教程更推荐 $L_{\mathrm{rw}}$，因为它的特征向量在理想情形下就是分段常数，解释起来更直接<Cite n={3} />。
+
+**Q：为什么每次跑出来的簇编号不一样？**
+
+有两层随机性：特征向量的符号和旋转不唯一；`assign_labels="kmeans"` 的初始中心也不唯一。簇编号本身没有语义，比较结果时要先对齐标签。需要完全可复现时，固定 `random_state`，或改用 `"discretize"` / `"cluster_qr"`<Cite n={[1,5]} />。
+
+**Q：新数据点怎么归类？**
+
+`SpectralClustering` 是直推式（transductive）的：它在训练样本上给出标签，没有天然的 `predict` 接口。常见做法是把新点接到图上、用 Nyström 延拓近似它的嵌入坐标，或者直接用最近邻的标签做规则分配；生产环境里更常见的还是定期重跑聚类<Cite n={[3,4]} />。
+
+**Q：图不连通会怎样？**
+
+如果 kNN 图断成多个连通分量，拉普拉斯会有多个 0 特征值，前几个特征向量分别指示各个分量。这未必是坏事：它可能正好对应真实的簇；但如果断开的碎片是噪声造成的，就会得到很多无意义的小簇。先检查连通分量数量，再决定是否调大 `n_neighbors` 或 `gamma`。
+
+## 典型应用
+
+- **图像分割**：把像素当顶点、颜色/亮度/纹理相似度当边权，用 Ncut 把图像切成区域；Shi 与 Malik 的原始论文就是做这件事的<Cite n={2} />。
+- **图与社区发现**：社交网络、引用网络、网页链接图本身就是图，谱聚类可以直接在邻接矩阵上做划分<Cite n={4} />。
+- **流形上的非凸聚类**：同心圆、螺旋、双月这类数据，谱嵌入能把连通结构展开，再做 K-means<Cite n={[1,4]} />。
+- **降维与嵌入的预处理**：谱嵌入得到的 $k$ 维坐标，也可以作为后续分类、可视化的特征<Cite n={3} />。
+
+## 动手作业
+
+1. **改图的结构**：把第一个例子的 `affinity` 改成 `"rbf"`，调整 `gamma` 从 0.1 到 10，观察同心圆何时被合并、何时被切碎。
+2. **看特征间隙**：在第二个例子里把 `n_neighbors` 改成 3、10、20，打印前 6 个特征值，判断哪种建图方式给出的间隙最清晰。
+3. **换数据**：用 `make_moons` 或自己构造三条螺旋，比较谱聚类与 K-means、DBSCAN 的结果。
+4. **思考题**：如果把所有特征都乘以 1000，谱聚类的结果会变吗？这取决于你用 `"rbf"` 还是 `"nearest_neighbors"`，分别想一想。
+
+## 小结
+
+- 谱聚类先把数据建成**相似度图**，再用**拉普拉斯矩阵的特征向量**寻找好的图割。
+- 非归一化拉普拉斯 $L=D-W$ 与归一化版本 $L_{\mathrm{sym}}$、$L_{\mathrm{rw}}$ 都能用；0 特征值的重数对应连通分量数。
+- NJW 取前 $k$ 个特征向量、行归一化后跑 K-means；Shi–Malik 从 Ncut 出发，用第二特征向量递归二分。
+- 特征空间里的 K-means 之所以有效，是因为谱嵌入把「连通性上的簇」变成了「紧致的点团」。
+- 代价是 $O(n^2)$ 的图和 $O(n^3)$ 的稠密特征分解；大样本要依赖稀疏图、迭代求解器或近似方法。
+
+> 💡 下一篇可以接着看 [Affinity Propagation](/tutorials/affinity-propagation)：谱聚类在相似度图上切分，AP 则在样本之间传递吸引与归属消息，自动选出代表点。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[DBSCAN 密度聚类](/tutorials/dbscan-clustering)、[PCA 降维](/tutorials/pca-dimensionality-reduction)。
+- **原始论文**：Ng, Jordan & Weiss（2001）—— NJW 算法与多路谱聚类的分析；Shi & Malik（2000）—— 归一化割与图像分割。
+- **系统教程**：von Luxburg（2007）—— 相似度图、三种拉普拉斯、扰动理论与参数选择的标准参考。
+
+## 参考资料
+
+<References>
+1. Ng, A. Y., Jordan, M. I., Weiss, Y. (2001). *On Spectral Clustering: Analysis and an Algorithm*. Advances in Neural Information Processing Systems 14 (NIPS 2001). [论文页](https://proceedings.neurips.cc/paper_files/paper/2001/hash/801272ee79cfde7fa5960571fee36b9b-Abstract.html) —— NJW 算法的六步流程、行归一化、理想情形分析，以及 Figure 1 的非凸聚类实验。
+2. Shi, J., Malik, J. (2000). *Normalized Cuts and Image Segmentation*. IEEE Transactions on Pattern Analysis and Machine Intelligence, 22(8), 888–905. [doi:10.1109/34.868688](https://doi.org/10.1109/34.868688) —— 归一化割 Ncut 的定义、NP-hard 结论、广义特征值松弛与递归二分算法。
+3. von Luxburg, U. (2007). *A Tutorial on Spectral Clustering*. Statistics and Computing, 17(4), 395–416. [arXiv:0711.0189](https://arxiv.org/abs/0711.0189) / [doi:10.1007/s11222-007-9033-z](https://doi.org/10.1007/s11222-007-9033-z) —— 相似度图的构造、三种拉普拉斯、特征值与连通分量的关系、扰动理论、特征间隙与参数选择。
+4. scikit-learn developers. *Clustering*（User Guide 2.3.5 Spectral clustering，1.10.0）. [用户指南](https://scikit-learn.org/stable/modules/clustering.html#spectral-clustering) —— 谱聚类与归一化割的关系、`affinity` 与 `assign_labels` 的选项、稀疏图与 `amg` 求解器的适用场景。
+5. scikit-learn developers. *sklearn.cluster.SpectralClustering*（API，1.10.0）. [API](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.SpectralClustering.html) —— `n_clusters`、`gamma`、`n_neighbors`、`assign_labels`、`eigen_solver` 的默认值与行为。
+6. Fiedler, M. (1973). *Algebraic Connectivity of Graphs*. Czechoslovak Mathematical Journal, 23(2), 298–305. [doi:10.21136/CMJ.1973.101168](https://doi.org/10.21136/CMJ.1973.101168) —— 代数连通度与第二特征向量的经典结果，即 Fiedler 向量的来源。
+</References>

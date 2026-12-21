@@ -1,0 +1,270 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("word2vec");
+
+<SearchMeta section="tutorials" slug="word2vec" />
+
+
+# 🔤 word2vec：用上下文学词向量
+
+词是离散符号。要让神经网络处理文本，第一步是把词变成向量。最直接的做法是 **one-hot**：词表有 $V$ 个词，就用一个 $V$ 维向量表示，当前词的位置为 1，其余为 0。它简单、无歧义，但有两个硬伤：维度随词表线性增长；任意两个不同词的向量内积都是 0，模型无法从表示本身看出“猫”和“狗”比“猫”和“汽车”更接近。
+
+**word2vec** 的目标，就是绕过 one-hot，直接为每个词学一个低维稠密向量，让语义相近的词在向量空间里也靠近<Cite n={1} />。它背后的假设是**分布式假设（distributional hypothesis）**：一个词的含义由经常与它共同出现的上下文决定。换句话说，看一个词常和谁一起出现，就能推断它大概是什么意思。
+
+> 一句话：**不要给词编号，让词在大量句子里“交朋友”，朋友相似的词自然走到一起。**
+
+这篇文章从训练样本的构造讲起，拆开 Skip-gram、CBOW、负采样与层次 Softmax，再讨论词向量能做什么、不能做什么，以及它和 GloVe、FastText、ELMo、BERT 的关系。
+
+## 动机：one-hot 看不见相似性
+
+假设词表是“猫、狗、汽车、飞机”。one-hot 表示下：
+
+$$
+\text{猫}=[1,0,0,0]^\top,\quad
+\text{狗}=[0,1,0,0]^\top,\quad
+\text{汽车}=[0,0,1,0]^\top
+$$
+
+任意两个向量的内积都是 0，余弦相似度也没有定义上的差别。模型必须从零开始分别学习每个词，无法把“猫”身上学到的规律迁移到“狗”。词表越大，这个问题越严重：one-hot 既稀疏又高维，还丢掉了词与词之间的统计关联。
+
+word2vec 换了一个监督信号：**用句子中相邻的词互相预测**。它不需要人工标签，训练语料就是原始文本，因此通常被归入无监督学习；更准确地说，它是一种**自监督**方法，标签由上下文自动生成<Cite n={1} />。
+
+训练完成后，预测网络本身通常会被丢掉，留下的是每个词对应的稠密向量，也就是一张“词 → 向量”的查找表。这张表可以接分类器、聚类、检索，也可以降到二维做可视化。
+
+## 从句子到训练样本：滑动窗口
+
+给定一个句子，选定一个**中心词（center word）** $w_t$，再取它左右各 $m$ 个词作为**上下文（context）**：
+
+$$
+\{w_{t-m},\ldots,w_{t-1},w_{t+1},\ldots,w_{t+m}\}
+$$
+
+$m$ 就是**窗口大小（window size）**。把窗口沿句子滑动，每个位置都能构造一批训练样本。以图中的句子为例，窗口 $m=2$、中心词是 `fox` 时，上下文是 `quick`、`brown`、`jumps`、`over`。
+
+<figure className="my-6">
+  <img src="./fig1-skipgram-cbow.svg" alt="Skip-gram 与 CBOW 的对比：同一句中窗口大小为 2，中心词 fox 的上下文是 quick、brown、jumps、over；CBOW 把上下文取平均后预测中心词，Skip-gram 用中心词分别预测每个上下文词" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">同一个滑动窗口可以派生出两种预测方向：CBOW 用上下文预测中心词，Skip-gram 用中心词分别预测每个上下文词</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+窗口内通常不区分左右顺序（或者说，模型没有显式建模顺序），这相当于在窗口内做了一次**词袋（bag of words）**近似。窗口大小决定了模型看多远：
+
+- **小窗口**更关注局部搭配和句法关系，例如“喝咖啡”“开汽车”。
+- **大窗口**会引入更多主题相关的词，相似度更容易反映“同一话题”。
+- 窗口不是越大越好。太大时，距离很远的无关词也会被当成上下文，预测目标变噪声；太小则每个词看到的语境不足。
+
+实际训练时，窗口大小是一个需要和语料、任务一起调整的超参数，而不是固定不变的“正确值”。
+
+## Skip-gram 与 CBOW
+
+word2vec 提供两种架构，区别只在预测方向<Cite n={1} />。
+
+### CBOW：用上下文预测中心词
+
+**CBOW（Continuous Bag-of-Words）** 把窗口内的上下文词向量取平均（或求和），得到隐藏向量，再用它预测中心词：
+
+$$
+\mathbf{h}=\frac{1}{2m}\sum_{-m\le j\le m,\ j\ne 0}\mathbf{v}_{w_{t+j}},
+\qquad
+p(w_t\mid \text{context})=\operatorname{softmax}(\mathbf{W}'\mathbf{h})
+$$
+
+上下文词的身份被平均掉，只保留“这一带出现了哪些词”的统计信息。因此 CBOW 训练更快，对高频词的预测通常也更稳<Cite n={1} />。
+
+### Skip-gram：用中心词预测上下文
+
+**Skip-gram** 反过来：拿中心词向量去预测窗口内的每一个上下文词。窗口里有 $2m$ 个词，就产生 $2m$ 个预测目标：
+
+$$
+p(w_{t+j}\mid w_t)=\operatorname{softmax}\big(\mathbf{W}'\mathbf{v}_{w_t}\big),
+\qquad -m\le j\le m,\ j\ne 0
+$$
+
+这些目标共享同一个中心词向量，但各自计算一次损失。Skip-gram 训练更慢，但每个中心词都能提供多个训练信号<Cite n={1} />。在语料较小、或更关心稀有词表示时，这个性质通常更有价值。
+
+| 维度 | CBOW | Skip-gram |
+|---|---|---|
+| 输入 | 窗口内多个上下文词 | 一个中心词 |
+| 输出 | 一个中心词 | 窗口内每个上下文词 |
+| 每个窗口的样本数 | 约 1 个 | 约 $2m$ 个 |
+| 训练速度 | 较快 | 较慢 |
+| 稀有词 | 信号容易被平均掉 | 每个上下文都提供一次更新 |
+| 适用场景 | 大语料、追求吞吐 | 小语料、稀有词、词向量质量优先 |
+
+两种架构都只包含一个投影层，没有非线性隐藏层。它们不是“深层网络”，而是**浅层的对数线性模型**：真正让词向量变有用的是大量上下文预测任务，而不是网络深度<Cite n={1} />。
+
+## 输出层：完整 Softmax 太贵
+
+不管 CBOW 还是 Skip-gram，最后都要回答同一个问题：给定中心词，词表里哪个词最可能是它的上下文？最自然的做法是 **softmax**：
+
+$$
+p(w_O\mid w_I)=\frac{\exp\big(\mathbf{u}_{w_O}^\top\mathbf{v}_{w_I}\big)}
+{\sum_{w=1}^{V}\exp\big(\mathbf{u}_{w}^\top\mathbf{v}_{w_I}\big)}
+$$
+
+其中 $\mathbf{v}_{w_I}$ 是中心词的输入向量，$\mathbf{u}_{w_O}$ 是上下文词的输出向量。分母要对整个词表求和。词表动辄几十万甚至上百万，每更新一个样本就遍历一遍所有词，代价是 $O(V)$，在 2013 年的硬件上几乎不可接受。
+
+word2vec 给出两条近似路线：**层次 Softmax** 和**负采样**。
+
+### 层次 Softmax：把词表组织成一棵树
+
+**层次 Softmax（hierarchical softmax）** 用一棵 Huffman 树表示词表：叶子是词，内部节点是一个二分类器。预测某个词时，不需要对所有词打分，只要从根走到对应叶子，沿途每个内部节点做一次“往左还是往右”的 sigmoid 判断：
+
+$$
+p(w\mid w_I)=\prod_{n\in\text{path}(w)}\sigma\big(s_n\cdot \mathbf{u}_n^\top\mathbf{v}_{w_I}\big)
+$$
+
+路径长度约为 $O(\log V)$，所以每次更新的代价从 $O(V)$ 降到 $O(\log V)$。Huffman 树还会让高频词的路径更短，进一步减少平均计算量<Cite n={1} />。缺点是树结构依赖词频，训练前要先统计语料，且不同词的路径长度不一致。
+
+### 负采样：把多分类拆成二分类
+
+**负采样（negative sampling）** 走的是另一条路：不再要求模型从整个词表中挑出正确答案，而是只判断“这一对词是不是真的共现过”。对一个正样本 $(w_I,w_O)$，从噪声分布中采 $K$ 个词作为负样本，训练目标是：
+
+$$
+\mathcal{L}=-\log\sigma\big(\mathbf{u}_{w_O}^\top\mathbf{v}_{w_I}\big)
+-\sum_{i=1}^{K}\mathbb{E}_{w_i\sim P_n(w)}
+\left[\log\sigma\big(-\mathbf{u}_{w_i}^\top\mathbf{v}_{w_I}\big)\right]
+$$
+
+正样本的标签是 1，负样本的标签是 0。模型只需做 $K+1$ 次二分类，代价是 $O(K)$，而 $K$ 通常远小于词表大小<Cite n={2} />。这个目标可以从 softmax 的负对数似然推导出来，本质上是把“从 $V$ 个词里选一个”换成了“从 $K+1$ 个候选里做判别”<Cite n={3} />。
+
+噪声分布 $P_n(w)$ 不是均匀分布，而是按词频的 $3/4$ 次幂采样：
+
+$$
+P_n(w)=\frac{U(w)^{3/4}}{Z}
+$$
+
+其中 $U(w)$ 是词的 unigram 频率，$Z$ 是归一化常数。相比原始频率，$3/4$ 次幂会削弱高频词的主导地位，让低频词也有机会被采到；论文报告这个指数在实践中明显优于原始频率或均匀分布<Cite n={2} />。
+
+<figure className="my-6">
+  <img src="./fig2-negative-sampling.svg" alt="三种输出层对比：完整 Softmax 对词表 V 中所有词打分并归一化，代价 O(V)；层次 Softmax 沿 Huffman 树做二分类，代价 O(log V)；负采样只区分一个正样本与 K 个噪声词，代价 O(K)" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">三种输出层的代价对比：完整 Softmax 遍历词表，层次 Softmax 走树路径，负采样只做 K+1 次二分类</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+除了输出层，word2vec 还常用**高频词下采样（subsampling）**：语料中过高频的词（如 “the”“的”）按一定概率被丢弃，既减少训练量，也让窗口更集中在有信息量的词上<Cite n={2} />。这两个技巧经常一起使用，但解决的是不同问题：下采样控制“喂哪些词”，负采样控制“每次更新算哪些词”。
+
+## 更新直觉：正样本拉近，负样本推远
+
+把负采样损失对中心词向量求导，可以得到一个很直观的更新方向：
+
+$$
+\frac{\partial\mathcal{L}}{\partial\mathbf{v}_{w_I}}
+=\big(\sigma(\mathbf{u}_{w_O}^\top\mathbf{v}_{w_I})-1\big)\mathbf{u}_{w_O}
++\sum_{i=1}^{K}\sigma(\mathbf{u}_{w_i}^\top\mathbf{v}_{w_I})\mathbf{u}_{w_i}
+$$
+
+第一项来自正样本：$\sigma(\cdot)-1<0$，梯度下降沿负梯度方向更新，会把 $\mathbf{v}_{w_I}$ 往 $\mathbf{u}_{w_O}$ 的方向推，增大两者的内积。后面每一项来自负样本：$\sigma(\cdot)>0$，负梯度方向与噪声词向量相反，因此会把中心词向量往远离噪声词的方向推。已经分对的样本 sigmoid 接近 0 或 1，梯度自然变小；难分的样本贡献更大。
+
+这和[对比学习](/tutorials/contrastive-learning)的思路很像：正样本对靠近，负样本对远离。区别在于 word2vec 的负样本来自词频分布，而不是同一个 batch 内的其他样本。
+
+word2vec 会为每个词维护两套参数：**输入向量** $\mathbf{v}_w$ 和**输出向量** $\mathbf{u}_w$<Cite n={4} />。训练时两套都更新；训练结束后，常见做法是只取输入向量，或把两套向量相加作为最终词向量。这也是为什么同一个词在不同实现里可能得到不同向量：取哪一套、是否归一化、是否拼接，都会影响下游效果。
+
+## 词向量的性质
+
+### 相似度：余弦比欧氏更常用
+
+词向量的绝对长度通常没有稳定语义，比较时更关心方向。**余弦相似度（cosine similarity）** 是默认选择：
+
+$$
+\cos(\mathbf{a},\mathbf{b})=\frac{\mathbf{a}^\top\mathbf{b}}{\lVert\mathbf{a}\rVert_2\lVert\mathbf{b}\rVert_2}
+$$
+
+在训练好的词向量里，`猫` 的最近邻往往是 `狗`、`宠物`、`喵` 一类词；`北京` 的最近邻可能是 `上海`、`中国`、`城市`。这说明向量空间确实捕捉到了共现统计中的语义与话题结构<Cite n={1} />。
+
+### 类比：king − man + woman ≈ queen
+
+word2vec 最出名的性质是**向量类比（analogy）**。把词向量做加减，再找最近的词，常常能得到语义上合理的结果：
+
+$$
+\mathbf{v}_{\text{king}}-\mathbf{v}_{\text{man}}+\mathbf{v}_{\text{woman}}
+\approx \mathbf{v}_{\text{queen}}
+$$
+
+类似的例子还有“Paris − France + Italy ≈ Rome”。论文在类比任务上报告了这类现象，并把它作为词向量编码语义关系的证据<Cite n={2} />。但要注意，这是**近似**而不是严格代数：类比结果对词频、语料领域和训练超参很敏感，低频词和多义词经常失败。实际使用时应把类比当作定性检查，而不是可靠的知识推理。
+
+### 局限：一个词只有一个向量
+
+word2vec 学到的是**静态词向量（static word embeddings）**：不管上下文是什么，`bank` 永远对应同一个向量。它无法区分“河岸”和“银行”，也无法处理同一个词在不同句子里的词性变化。这个问题要等上下文词向量来解决：ELMo 用双向 LSTM 为每个词生成随上下文变化的表示<Cite n={7} />，BERT 则用深层 Transformer 和掩码语言模型学习上下文表示<Cite n={8} />。
+
+另外三个常见局限：
+
+- **未登录词（OOV）**：词表里没有的词没有向量。FastText 通过字符级 n-gram 缓解这个问题<Cite n={6} />，但它仍然是静态表示。
+- **语料偏差**：词向量从语料中学习，语料里的统计偏差会被目标函数保留下来。训练数据中的性别、职业、地域刻板印象，可能反映在最近邻和类比结果里。
+- **相似不等于同义**：`hot` 和 `cold` 经常出现在相似上下文里，余弦相似度可能很高，但语义相反。共现相似度捕捉的是“用法相近”，不是“意思相同”。
+
+## 与 GloVe、FastText、上下文词向量的对比
+
+| 方法 | 表示单位 | 上下文是否动态 | 主要训练信号 | 处理 OOV | 特点 |
+|---|---|---|---|---|---|
+| word2vec | 词 | 否，静态 | 局部窗口内的词互相预测 | 不支持，除非扩大词表 | 轻量、训练快，Skip-gram 对稀有词友好 |
+| GloVe | 词 | 否，静态 | 全局共现矩阵的加权最小二乘 | 不支持 | 显式利用全局统计量，训练目标不是预测 |
+| FastText | 词 + 字符 n-gram | 否，静态 | 局部窗口预测，向量由子词组合 | 支持 | 利用词形，适合形态丰富的语言 |
+| ELMo | 句子中的词 | 是 | 双向 LSTM 语言模型 | 支持，字符级表示 | 同一词在不同句子中得到不同向量 |
+| BERT | 句子中的 token | 是 | 掩码语言模型 + 下一句预测 | 支持，WordPiece | 深层双向 Transformer，上下文表示更强 |
+
+GloVe 把词–词共现矩阵分解与加权最小二乘结合起来，目标是让词向量的内积拟合共现次数的对数<Cite n={5} />。FastText 在 word2vec 的 Skip-gram 基础上，把词表示成字符 n-gram 向量之和，因此能处理未登录词和相似词形<Cite n={6} />。ELMo 和 BERT 则把“词向量”升级成“上下文表示”：同一个词在不同句子里不再共享一个固定向量<Cite n={[7,8]} />。
+
+需要强调的是，这张表比较的是**表示范式**，不是排行榜。不同论文的语料、词表、评测任务和计算预算都不同，数字不能直接横向比较。
+
+## 常见误读
+
+- **“word2vec 就是给词编号。”** 不是。给词编号得到的是离散 ID，ID 之间没有距离；word2vec 学的是稠密向量，向量之间的距离和方向才有语义。
+- **“word2vec 是深度网络。”** 不是。它只有一个投影层，没有非线性隐藏层，本质是浅层对数线性模型<Cite n={1} />。它利用了大规模语料，但不是“深”在层数上。
+- **“窗口越大越好。”** 不是。窗口越大，主题信息越多，但局部搭配信号会被稀释；窗口越小，句法关系更清晰，但语境不足。需要根据任务选择。
+- **“负采样数 $K$ 越大越好。”** 不是。$K$ 越大，目标越接近完整 softmax，但计算更贵，而且可能采到语义上其实相关的“假负样本”。论文建议小语料用 5–20，大语料用 2–5<Cite n={2} />。
+- **“维度越高越好。”** 不是。维度越高容量越大，但需要更多数据和计算，也更容易过拟合；原始论文系统比较了不同维度，并观察到维度与数据量同时增加才有持续收益<Cite n={1} />。
+- **“词向量理解了语言。”** 它捕捉的是共现统计，不是世界知识或逻辑推理。类比成立不代表模型“懂”国王和性别的关系。
+
+## 常见问题 FAQ
+
+**Q：word2vec 和 GloVe 应该选哪个？**
+两者都是静态词向量，差别主要在训练目标：word2vec 用局部窗口预测，GloVe 用全局共现矩阵分解。语料小、需要快速迭代时 word2vec 更轻；希望显式利用全局统计、且共现矩阵可接受时可以考虑 GloVe。最好的办法是在下游任务上做对照。
+
+**Q：负采样和层次 Softmax 怎么选？**
+负采样实现简单、可并行，通常是默认选择；层次 Softmax 在词表很大且词频分布偏斜时也有优势。两者都能把每次更新的代价从 $O(V)$ 降下来，具体收益取决于实现和硬件<Cite n={[1,2]} />。
+
+**Q：为什么负采样的噪声分布要用 $3/4$ 次幂？**
+它是对词频的平滑：既不像均匀分布那样忽视频率，也不像原始频率那样让高频词垄断负样本。论文报告 $3/4$ 在实践中效果最好，但这个指数是经验选择，不是理论最优<Cite n={2} />。
+
+**Q：一个词有多个意思怎么办？**
+静态词向量只能给一个向量。可以按词义聚类后分别训练，或直接改用 ELMo、BERT 这类上下文表示；后者会根据句子中的上下文为同一个词生成不同向量<Cite n={[7,8]} />。
+
+**Q：中文需要先分词吗？**
+word2vec 的输入是离散 token，中文通常先分词再训练。分词粒度会直接影响词表和学习目标：粒度太细会丢失词级语义，太粗会产生大量低频词。也可以考虑字符级或子词级建模。
+
+**Q：词向量维度怎么选？**
+没有通用答案。可以从 100–300 维开始，在验证集上看下游任务；语料越大、任务越复杂，通常能支撑更高维度，但收益会递减。维度过高时，低频词的向量估计会变得不稳定。
+
+## 小结
+
+| 要点 | 说明 |
+|---|---|
+| 核心假设 | 分布式假设：词义由上下文决定 |
+| 训练样本 | 滑动窗口内的（中心词，上下文词）对 |
+| 两种架构 | CBOW 用上下文预测中心词；Skip-gram 用中心词预测上下文 |
+| 输出层 | 完整 softmax 代价 $O(V)$；层次 Softmax 用树降到 $O(\log V)$；负采样降到 $O(K)$ |
+| 负采样 | 正样本标签 1，噪声词标签 0；噪声分布按词频 $3/4$ 次幂采样 |
+| 词向量性质 | 余弦相似度、最近邻、向量类比；静态、单向量、受语料偏差影响 |
+| 后续发展 | GloVe 用全局共现；FastText 加子词；ELMo / BERT 做上下文表示 |
+
+> 🎯 一句话：**word2vec 把“词义由上下文决定”写成了一个预测任务，再用负采样把昂贵的 softmax 变成便宜的二分类，最终得到一张能表达相似度和类比的稠密词向量表。**
+
+> 💡 下一篇可以接着看 [自编码器](/tutorials/autoencoder)：word2vec 用预测上下文学习离散词的向量，自编码器则用重构学习连续数据的表征。
+
+## 参考资料
+
+<References>
+1. Mikolov, T., Chen, K., Corrado, G., & Dean, J. (2013). *Efficient Estimation of Word Representations in Vector Space*. ICLR 2013 Workshop. arXiv: [1301.3781](https://arxiv.org/abs/1301.3781). —— 提出 CBOW 与 Skip-gram 两种架构，比较训练速度与词向量质量；本篇架构、窗口与训练样本构造的主要来源。
+2. Mikolov, T., Sutskever, I., Chen, K., Corrado, G., & Dean, J. (2013). *Distributed Representations of Words and Phrases and their Compositionality*. NIPS 2013, 3111–3119. arXiv: [1310.4546](https://arxiv.org/abs/1310.4546). —— 提出负采样、高频词下采样与短语向量，报告类比任务结果；本篇负采样目标、噪声分布与类比性质的来源。
+3. Goldberg, Y., & Levy, O. (2014). *word2vec Explained: deriving Mikolov et al.'s negative-sampling word-embedding method*. arXiv: [1402.3722](https://arxiv.org/abs/1402.3722). —— 从 softmax 负对数似然推导负采样目标；本篇负采样与多分类关系讨论的来源。
+4. Rong, X. (2014). *word2vec Parameter Learning Explained*. arXiv: [1411.2738](https://arxiv.org/abs/1411.2738). —— 系统推导 CBOW、Skip-gram 与负采样的参数更新；本篇更新直觉与输入/输出两套向量讨论的来源。
+5. Pennington, J., Socher, R., & Manning, C. D. (2014). *GloVe: Global Vectors for Word Representation*. EMNLP 2014, 1532–1543. DOI: [10.3115/v1/D14-1162](https://doi.org/10.3115/v1/D14-1162), [ACL Anthology](https://aclanthology.org/D14-1162/). —— 用全局共现矩阵的加权最小二乘学习词向量；本篇 GloVe 条目的来源。
+6. Bojanowski, P., Grave, E., Joulin, A., & Mikolov, T. (2017). *Enriching Word Vectors with Subword Information*. Transactions of the ACL, 5:135–146. DOI: [10.1162/tacl_a_00051](https://doi.org/10.1162/tacl_a_00051), arXiv: [1607.04606](https://arxiv.org/abs/1607.04606). —— FastText 用字符 n-gram 组合词向量，缓解未登录词问题；本篇 FastText 与 OOV 讨论的来源。
+7. Peters, M. E., Neumann, M., Iyyer, M., Gardner, M., Clark, C., Lee, K., & Zettlemoyer, L. (2018). *Deep Contextualized Word Representations*. NAACL 2018, 2227–2237. DOI: [10.18653/v1/N18-1202](https://doi.org/10.18653/v1/N18-1202), arXiv: [1802.05365](https://arxiv.org/abs/1802.05365). —— ELMo 用双向 LSTM 语言模型生成上下文相关的词表示；本篇上下文词向量与多义词讨论的来源。
+8. Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2019). *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding*. NAACL 2019, 4171–4186. DOI: [10.18653/v1/N19-1423](https://doi.org/10.18653/v1/N19-1423), arXiv: [1810.04805](https://arxiv.org/abs/1810.04805). —— 用掩码语言模型预训练深层双向 Transformer；本篇 BERT 与上下文表示对比的来源。
+</References>

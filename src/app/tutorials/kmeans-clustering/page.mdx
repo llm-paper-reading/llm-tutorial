@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("kmeans-clustering");
 
+<SearchMeta section="tutorials" slug="kmeans-clustering" />
+
+
 # 🌀 K-means 聚类
 
 前面的线性回归和 KNN 都是**监督学习** —— 训练数据带有正确答案（标签）。而**聚类**属于**无监督学习**：数据没有标签，我们让算法**自己发现**数据中隐藏的分组。
@@ -169,7 +172,7 @@ K-means 对**初始簇心**敏感，随机初始化可能收敛到不同的局�
 完全不同！**K-means 是无监督聚类**（数据无标签，找分组）；**KNN 是有监督分类**（数据有标签，看邻居投票）。只是名字里都有个 K。
 
 **Q：K-means 为什么对非球形簇效果差？**
-它用「到簇心的欧氏距离」分配点，本质假设簇是各向同性的球形。遇到环形、月牙形分布会切错。这时用 **DBSCAN**（基于密度）或 **GMM**（高斯混合）更合适。
+它用「到簇心的欧氏距离」分配点，本质假设簇是各向同性的球形。遇到环形、月牙形分布会切错。这时用 [DBSCAN](/tutorials/dbscan-clustering)（基于密度）或 [GMM（高斯混合）](/tutorials/gmm-em) 更合适。
 
 **Q：有离群点会怎样？**
 均值对异常值敏感，一个远点会把簇心拽偏。可改用 **K-medoids**（用实际样本点当中心，更鲁棒）或先剔除离群点。
@@ -183,6 +186,8 @@ K-means 对**初始簇心**敏感，随机初始化可能收敛到不同的局�
 
 ## 延伸阅读
 
+- **站内教程**：[GMM 与 EM 算法](/tutorials/gmm-em) —— 把硬分配换成责任度，用协方差拟合椭圆簇，是 K-means 的概率化推广
+- **站内教程**：[DBSCAN 密度聚类](/tutorials/dbscan-clustering) —— 不预设 K、按密度连通，能发现任意形状的簇并把稀疏点标成噪声
 - **站内教程**：[主成分分析(PCA)](/tutorials/pca-dimensionality-reduction) —— 无监督学习的另一主力：聚类找「分组」，降维找「方向」，常先用 PCA 压维再聚类
 - **经典论文**：Arthur, D. &amp; Vassilvitskii, S. (2007). *k-means++: The Advantages of Careful Seeding*. [SODA '07](https://theory.stanford.edu/~sergei/papers/kMeansPP-soda.pdf) —— k-means++ 初始化的原始出处：证明「小心选种子」能把局部最优的误差从任意坏降到 $O(\log k)$ 近似
 - **经典论文**：Bahmani, B. et al. (2012). *Scalable K-Means++*. [arXiv:1203.6402](https://arxiv.org/abs/1203.6402) —— 把 k-means++ 改造成可并行的 k-means||：几轮采样就接近完整 k-means++ 的效果，大数据下的实用版本
@@ -193,6 +198,6 @@ K-means 对**初始簇心**敏感，随机初始化可能收敛到不同的局�
 - 需要预先指定 **K**，且对**初始簇心**敏感（故 scikit-learn 默认多次初始化取最优）
 - 假设簇是**球形、大小相近**的；对非球形分布效果差
 
-> 💡 对于形状不规则的簇，可以试试 **DBSCAN** 或**高斯混合模型（GMM）**等其他聚类算法。
+> 💡 对于形状不规则的簇，可以试试 **DBSCAN**（基于密度）或 [高斯混合模型（GMM）](/tutorials/gmm-em)（软聚类、椭圆簇）等其他聚类算法。
 
-学完了监督学习与无监督学习的经典算法，最后一篇我们把视野拉到**深度学习**的起点 —— 看看把逻辑回归「堆成层」会发生什么神奇的事。
+下一篇看 [K-medoids / PAM](/tutorials/k-medoids)：它仍然要找 K 个中心，但把中心限制为真实样本点，面对异常值和非欧氏距离更稳。

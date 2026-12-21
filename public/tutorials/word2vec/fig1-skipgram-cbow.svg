@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="620" viewBox="0 0 1000 620" role="img" aria-labelledby="title desc">
+  <title id="title">Skip-gram 与 CBOW 的输入输出和滑动窗口</title>
+  <desc id="desc">同一句子里，窗口大小为 2 时，中心词 fox 的上下文是 quick、brown、jumps、over。CBOW 把上下文取平均后预测中心词，Skip-gram 用中心词分别预测每个上下文词。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b" />
+    </marker>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .subtitle { font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .panel-title { font: 700 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .label { font: 700 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .small { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .tiny { font: 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #71717a; }
+      .tok { fill: #ffffff; stroke: #d4d4d8; stroke-width: 1.4; }
+      .tok-ctx { fill: #eff6ff; stroke: #0072B2; stroke-width: 1.8; }
+      .tok-center { fill: #fff7ed; stroke: #E69F00; stroke-width: 2.2; }
+      .tok-text { font: 600 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .tok-dim { font: 600 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #a1a1aa; }
+      .panel { fill: #ffffff; stroke: #e4e4e7; stroke-width: 1.5; }
+      .blue-box { fill: #eff6ff; stroke: #0072B2; stroke-width: 1.8; }
+      .green-box { fill: #ecfdf5; stroke: #009E73; stroke-width: 1.8; }
+      .orange-box { fill: #fff7ed; stroke: #E69F00; stroke-width: 2; }
+      .arrow { fill: none; stroke: #52525b; stroke-width: 1.8; marker-end: url(#arrow); }
+      .note { fill: #f8fafc; stroke: #e4e4e7; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1000" height="620" rx="20" />
+  <text class="title" x="40" y="44">Skip-gram 与 CBOW：同一个窗口，两个预测方向</text>
+  <text class="subtitle" x="40" y="68">窗口大小决定看多远；窗口内的每个位置都可以构造训练样本。</text>
+  <text class="tiny" x="960" y="88" text-anchor="end">橙：中心词　蓝：窗口内上下文　灰：窗口外</text>
+
+  <!-- 句子与窗口 -->
+  <rect x="40" y="100" width="920" height="62" rx="14" fill="#f8fafc" stroke="#e4e4e7" />
+  <rect class="tok-dim" x="50" y="114" width="94" height="34" rx="8" />
+  <text class="tok-dim" x="97" y="136" text-anchor="middle">the</text>
+  <rect class="tok-ctx" x="152" y="114" width="94" height="34" rx="8" />
+  <text class="tok-text" x="199" y="136" text-anchor="middle">quick</text>
+  <rect class="tok-ctx" x="254" y="114" width="94" height="34" rx="8" />
+  <text class="tok-text" x="301" y="136" text-anchor="middle">brown</text>
+  <rect class="tok-center" x="356" y="114" width="94" height="34" rx="8" />
+  <text class="tok-text" x="403" y="136" text-anchor="middle">fox</text>
+  <rect class="tok-ctx" x="458" y="114" width="94" height="34" rx="8" />
+  <text class="tok-text" x="505" y="136" text-anchor="middle">jumps</text>
+  <rect class="tok-ctx" x="560" y="114" width="94" height="34" rx="8" />
+  <text class="tok-text" x="607" y="136" text-anchor="middle">over</text>
+  <rect class="tok-dim" x="662" y="114" width="94" height="34" rx="8" />
+  <text class="tok-dim" x="709" y="136" text-anchor="middle">the</text>
+  <rect class="tok-dim" x="764" y="114" width="94" height="34" rx="8" />
+  <text class="tok-dim" x="811" y="136" text-anchor="middle">lazy</text>
+  <rect class="tok-dim" x="866" y="114" width="94" height="34" rx="8" />
+  <text class="tok-dim" x="913" y="136" text-anchor="middle">dog</text>
+
+  <!-- CBOW -->
+  <rect class="panel" x="30" y="185" width="455" height="395" rx="16" />
+  <text class="panel-title" x="52" y="217">CBOW：上下文 → 中心词</text>
+  <text class="small" x="52" y="241">窗口内上下文取平均，再预测中心词。</text>
+  <text class="tiny" x="52" y="286">窗口内上下文（C = 4）</text>
+
+  <rect class="blue-box" x="52" y="300" width="90" height="30" rx="7" />
+  <text class="small" x="97" y="320" text-anchor="middle">quick</text>
+  <rect class="blue-box" x="52" y="344" width="90" height="30" rx="7" />
+  <text class="small" x="97" y="364" text-anchor="middle">brown</text>
+  <rect class="blue-box" x="52" y="388" width="90" height="30" rx="7" />
+  <text class="small" x="97" y="408" text-anchor="middle">jumps</text>
+  <rect class="blue-box" x="52" y="432" width="90" height="30" rx="7" />
+  <text class="small" x="97" y="452" text-anchor="middle">over</text>
+
+  <path class="arrow" d="M142 315 L166 340" />
+  <path class="arrow" d="M142 359 L166 356" />
+  <path class="arrow" d="M142 403 L166 380" />
+  <path class="arrow" d="M142 447 L166 396" />
+
+  <rect class="blue-box" x="170" y="320" width="105" height="90" rx="10" />
+  <text class="label" x="222" y="348" text-anchor="middle">查表并平均</text>
+  <text class="tiny" x="222" y="370" text-anchor="middle">v̄ = (1/C) Σ v_i</text>
+  <text class="tiny" x="222" y="392" text-anchor="middle">W：V × d</text>
+
+  <path class="arrow" d="M277 365 H298" />
+  <rect class="green-box" x="300" y="328" width="100" height="74" rx="10" />
+  <text class="label" x="350" y="356" text-anchor="middle">输出层</text>
+  <text class="tiny" x="350" y="378" text-anchor="middle">softmax over V</text>
+
+  <path class="arrow" d="M402 365 H423" />
+  <rect class="orange-box" x="425" y="348" width="55" height="34" rx="8" />
+  <text class="small" x="452" y="370" text-anchor="middle">fox</text>
+
+  <rect class="note" x="52" y="488" width="411" height="70" rx="10" />
+  <text class="tiny" x="66" y="512">目标：最大化 log p(fox | quick, brown, jumps, over)。</text>
+  <text class="tiny" x="66" y="534">上下文顺序被平均掉，因此 CBOW 带有词袋假设。</text>
+
+  <!-- Skip-gram -->
+  <rect class="panel" x="515" y="185" width="455" height="395" rx="16" />
+  <text class="panel-title" x="537" y="217">Skip-gram：中心词 → 上下文</text>
+  <text class="small" x="537" y="241">每个上下文词都是一个独立预测目标。</text>
+  <text class="tiny" x="577" y="337" text-anchor="middle">中心词</text>
+
+  <rect class="orange-box" x="537" y="350" width="80" height="34" rx="8" />
+  <text class="small" x="577" y="372" text-anchor="middle">fox</text>
+
+  <path class="arrow" d="M619 367 H648" />
+  <rect class="blue-box" x="650" y="340" width="80" height="54" rx="10" />
+  <text class="label" x="690" y="364" text-anchor="middle">W</text>
+  <text class="tiny" x="690" y="382" text-anchor="middle">V × d</text>
+
+  <text class="tiny" x="785" y="270">每个上下文词独立预测</text>
+  <rect class="green-box" x="785" y="280" width="100" height="30" rx="7" />
+  <text class="small" x="835" y="300" text-anchor="middle">quick</text>
+  <rect class="green-box" x="785" y="320" width="100" height="30" rx="7" />
+  <text class="small" x="835" y="340" text-anchor="middle">brown</text>
+  <rect class="green-box" x="785" y="360" width="100" height="30" rx="7" />
+  <text class="small" x="835" y="380" text-anchor="middle">jumps</text>
+  <rect class="green-box" x="785" y="400" width="100" height="30" rx="7" />
+  <text class="small" x="835" y="420" text-anchor="middle">over</text>
+
+  <path class="arrow" d="M730 367 C755 367 755 295 783 295" />
+  <path class="arrow" d="M730 367 C755 367 755 335 783 335" />
+  <path class="arrow" d="M730 367 C755 367 755 375 783 375" />
+  <path class="arrow" d="M730 367 C755 367 755 415 783 415" />
+
+  <rect class="note" x="537" y="488" width="411" height="70" rx="10" />
+  <text class="tiny" x="551" y="512">每个（中心词，上下文词）对都是一个正样本；</text>
+  <text class="tiny" x="551" y="534">窗口内多个上下文共享同一个中心词向量。</text>
+</svg>

@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("pca-dimensionality-reduction");
 
+<SearchMeta section="tutorials" slug="pca-dimensionality-reduction" />
+
+
 # 📐 PCA 降维
 
 数据动辄几十、上百个特征，既难可视化、又拖慢模型，还可能冗余（很多特征高度相关）。**主成分分析（PCA）** 是最经典的**降维**方法：它把高维数据投影到少数几个新方向上，在尽量少丢信息的前提下大幅压缩维度。
@@ -147,6 +150,8 @@ for c in range(3):
 3. **降维 + 分类**：先用 PCA 把数据降到 2 维，再训练 KNN 或逻辑回归，对比降维前后的准确率和速度。
 4. **重建误差**：用 `pca.inverse_transform` 把降维结果还原回原空间，计算与原始数据的均方误差，体会「保留方差越多，重建越准」。
 5. **思考题**：为什么说「方差最大的方向 ≈ 信息最多的方向」？如果两个特征完全无关（各自独立），PCA 还能压缩吗？
+
+> 💡 下一篇可以接着看 [Kernel PCA](/tutorials/kernel-pca)：如果线性方向不够，核技巧能把 PCA 推进到非线性特征空间。
 
 ## 延伸阅读
 

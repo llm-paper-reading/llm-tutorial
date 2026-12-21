@@ -3,6 +3,7 @@ import "./globals.css";
 import "katex/dist/katex.min.css";
 import NavBar from "@/components/NavBar";
 import Footer from "@/components/Footer";
+import ImageLightbox from "@/components/ImageLightbox";
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -43,6 +44,7 @@ export default function RootLayout({
         <NavBar />
         {children}
         <Footer />
+        <ImageLightbox />
       </body>
     </html>
   );

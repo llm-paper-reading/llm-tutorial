@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" role="img" aria-label="Llama 4 训练流水线示意图">
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <style>
+    .t{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;fill:#18181b}
+    .muted{fill:#52525b}
+    .box{fill:#f4f4f5;stroke:#d4d4d8;stroke-width:1.5;rx:10}
+    .accent{fill:#eff6ff;stroke:#3b82f6;stroke-width:2}
+    .teacher{fill:#f0fdf4;stroke:#22c55e;stroke-width:2}
+    .arrow{stroke:#71717a;stroke-width:2;fill:none;marker-end:url(#a)}
+    .dash{stroke:#16a34a;stroke-width:2;stroke-dasharray:6 5;fill:none;marker-end:url(#g)}
+    .stage{fill:#e4e4e7}
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#71717a"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#16a34a"/>
+    </marker>
+  </defs>
+
+  <text x="32" y="34" font-size="22" font-weight="700" class="t">Llama 4：从多模态预训练到后训练</text>
+  <text x="32" y="56" font-size="13" class="muted t">三阶段流水线、iRoPE 长上下文扩展，以及 Behemoth 教师模型的协同蒸馏</text>
+
+  <!-- Stage 1 -->
+  <rect x="24" y="76" width="952" height="150" rx="12" fill="#fafafa" stroke="#e4e4e7"/>
+  <rect x="40" y="90" width="86" height="24" rx="12" class="stage"/>
+  <text x="83" y="107" font-size="13" font-weight="600" text-anchor="middle" class="t">预训练</text>
+
+  <rect x="40" y="132" width="150" height="70" rx="10" class="box"/>
+  <text x="115" y="158" font-size="14" font-weight="600" text-anchor="middle" class="t">文本 / 图像 / 视频</text>
+  <text x="115" y="180" font-size="12" text-anchor="middle" class="muted t">整体数据混合 &gt; 30T token</text>
+
+  <rect x="226" y="132" width="168" height="70" rx="10" class="accent"/>
+  <text x="310" y="158" font-size="14" font-weight="600" text-anchor="middle" class="t">Early Fusion</text>
+  <text x="310" y="180" font-size="12" text-anchor="middle" class="muted t">视觉编码器 + 文本 token</text>
+
+  <rect x="430" y="132" width="250" height="70" rx="10" class="box"/>
+  <text x="555" y="155" font-size="14" font-weight="600" text-anchor="middle" class="t">交替 Dense / MoE 主干</text>
+  <text x="555" y="177" font-size="12" text-anchor="middle" class="muted t">128 routed + shared expert（Maverick）</text>
+  <text x="555" y="194" font-size="12" text-anchor="middle" class="muted t">iRoPE 交错注意力</text>
+
+  <rect x="716" y="132" width="140" height="70" rx="10" class="box"/>
+  <text x="786" y="158" font-size="14" font-weight="600" text-anchor="middle" class="t">基座模型</text>
+  <text x="786" y="180" font-size="12" text-anchor="middle" class="muted t">FP8 / MetaP</text>
+
+  <path d="M190 167 H222" class="arrow"/>
+  <path d="M394 167 H426" class="arrow"/>
+  <path d="M680 167 H712" class="arrow"/>
+
+  <!-- Stage 2 -->
+  <rect x="24" y="244" width="952" height="112" rx="12" fill="#fafafa" stroke="#e4e4e7"/>
+  <rect x="40" y="258" width="86" height="24" rx="12" class="stage"/>
+  <text x="83" y="275" font-size="13" font-weight="600" text-anchor="middle" class="t">中训练</text>
+  <rect x="40" y="298" width="330" height="44" rx="9" class="box"/>
+  <text x="205" y="325" font-size="13" text-anchor="middle" class="t">长上下文继续训练：Scout 以 256K 训练</text>
+  <rect x="400" y="298" width="330" height="44" rx="9" class="box"/>
+  <text x="565" y="325" font-size="13" text-anchor="middle" class="t">长度泛化：Scout 10M / Maverick 1M</text>
+  <rect x="760" y="298" width="196" height="44" rx="9" class="box"/>
+  <text x="858" y="325" font-size="13" text-anchor="middle" class="t">推理期注意力温度缩放</text>
+  <path d="M370 320 H396" class="arrow"/>
+  <path d="M730 320 H756" class="arrow"/>
+  <path d="M786 206 V294" class="arrow"/>
+
+  <!-- Stage 3 -->
+  <rect x="24" y="374" width="952" height="118" rx="12" fill="#fafafa" stroke="#e4e4e7"/>
+  <rect x="40" y="388" width="86" height="24" rx="12" class="stage"/>
+  <text x="83" y="405" font-size="13" font-weight="600" text-anchor="middle" class="t">后训练</text>
+  <rect x="40" y="430" width="230" height="46" rx="9" class="box"/>
+  <text x="155" y="450" font-size="13" font-weight="600" text-anchor="middle" class="t">轻量 SFT</text>
+  <text x="155" y="467" font-size="11" text-anchor="middle" class="muted t">用 Llama judge 去掉 &gt;50% 简单数据</text>
+  <rect x="300" y="430" width="250" height="46" rx="9" class="box"/>
+  <text x="425" y="450" font-size="13" font-weight="600" text-anchor="middle" class="t">在线 RL</text>
+  <text x="425" y="467" font-size="11" text-anchor="middle" class="muted t">持续筛选中等 / 困难提示</text>
+  <rect x="580" y="430" width="180" height="46" rx="9" class="box"/>
+  <text x="670" y="450" font-size="13" font-weight="600" text-anchor="middle" class="t">轻量 DPO</text>
+  <text x="670" y="467" font-size="11" text-anchor="middle" class="muted t">修正回复质量边角案例</text>
+  <rect x="790" y="430" width="166" height="46" rx="9" class="accent"/>
+  <text x="873" y="450" font-size="13" font-weight="600" text-anchor="middle" class="t">Scout / Maverick</text>
+  <text x="873" y="467" font-size="11" text-anchor="middle" class="muted t">开放权重发布</text>
+  <path d="M270 453 H296" class="arrow"/>
+  <path d="M550 453 H576" class="arrow"/>
+  <path d="M760 453 H786" class="arrow"/>
+  <path d="M565 342 V370 H155 V426" class="arrow"/>
+
+  <!-- Teacher -->
+  <rect x="24" y="510" width="952" height="40" rx="9" class="teacher"/>
+  <text x="44" y="535" font-size="13" class="t"><tspan font-weight="700">Llama 4 Behemoth（教师）</tspan>：288B 激活 / 近 2T 总参 / 16 experts，仍在训练；以动态加权的软、硬目标对 Scout / Maverick 做协同蒸馏。</text>
+
+  <path d="M500 510 V462" class="dash"/>
+  <text x="512" y="492" font-size="11" fill="#15803d" class="t">codistillation</text>
+</svg>

@@ -1,0 +1,292 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# SADL：给 JEPA 的编码器补上「供给」约束
+
+JEPA 的训练目标通常写在 **projector 输出** $Z$ 上：用 SIGReg、VICReg、Barlow Twins 等正则项，把表征分布约束成各向同性或去相关的高斯结构<Cite n={[2,5,6]} />。问题是，**$Z$ 看起来被约束得很好，并不等于编码器输出 $H$ 保留了样本差异**。
+
+SADL 的出发点是一个很具体的观察：在 LeWM 与 INTACT 这类 JEPA 世界模型里，编码器表征从一开始就被一个**所有输入共享的分量**主导<Cite n={1} />。初始化时，样本差异只占 $H$ 能量的约 **0.01%**；训练一个 epoch 后，即使加了 Demand Regularizer，也只恢复到 **3–5%**，而 $Z$ 已经承载 30–42% 的样本差异<Cite n={1} />。
+
+更麻烦的是，projector 里的 BatchNorm 会把 batch 均值减掉，于是这个共享方向落在 projector Jacobian 的**零空间**里：末端正则和任务损失的梯度沿这个方向都消失，$H$ 的退化无法被修正<Cite n={1} />。SADL 的做法是直接在编码器侧加一个**单边的供给约束**：比较 $Z$ 需要的「需求容量」与 $H$ 能提供的「供给容量」，只在供给不足时惩罚<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-overview.svg" alt="SADL 总览：左侧是 JEPA 的前向与投影路径，Demand Regularizer 作用在 projector 输出 Z 上，Supply Regularizer 作用在编码器输出 H 上；右侧给出总损失为任务损失加需求正则与供给正则，并标出需求容量 q 与供给容量 k 的计算方式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SADL 总览：左侧是 JEPA 的前向与投影路径，Demand Regularizer 作用在 projector 输出 Z 上，Supply Regularizer 作用在编码器输出 H 上；右侧给出总损失为任务损失加需求正则与供给正则，并标出需求容量 q 与供给容量 k 的计算方式</span>
+    <span className="figure-caption-source">图源：Sun et al., <em>SADL: On the Demand-Supply Geometry of Representation Collapse</em>（arXiv:2611.21596）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、问题：末端正则好，不代表编码器有信息
+
+JEPA 的典型结构是「编码器 $E_\theta$ → 表征 $H$ → projector $P_\phi$ → 端点 $Z$」，预测损失与正则项都写在 $Z$ 上<Cite n={1,7} />。这套设计有一个隐含假设：只要 $Z$ 的几何足够好，$H$ 就不会塌。
+
+SADL 论文指出这个假设不成立，原因有两个<Cite n={1} />：
+
+1. **共享分量主导**。从初始化开始，$H$ 就被一个跨样本共享的方向占据；样本之间的差异只占很小一部分能量。
+2. **剩余差异高度集中**。去掉共享分量后，样本差异又集中在少数几个方向上，$H$ 的有效秩只有约 15–17，平均样本余弦相似度约 0.96。
+
+projector 可以把已有的差异重新混合、放大，以满足末端正则的要求，但它**无法恢复 $H$ 已经丢掉的信息**<Cite n={1} />。所以 $Z$ 的有效秩看起来比 $H$ 好一些（约 20），但退化只是被「稀释」，并没有被修复。
+
+## 二、崩塌从哪里来：BN projector 的零空间
+
+论文用 projector Jacobian 给出一个简洁的解释<Cite n={1} />。设 $J_P(H)$ 是 batch 级 projector 对 $H$ 的 Jacobian，则
+
+$$
+\nabla_H D(Z) = J_P(H)^\top \nabla_Z D(Z).
+$$
+
+因此对任意扰动 $\Delta H$，
+
+$$
+\left|\left\langle \nabla_H D(Z), \Delta H \right\rangle_F\right|
+\le \left\| \nabla_Z D(Z) \right\|_F
+\left\| J_P(H)[\Delta H] \right\|_F .
+$$
+
+如果 $\Delta H$ 落在 $J_P$ 的零空间里，右边就是 0，末端正则对 $H$ 的这个方向**完全没有梯度**<Cite n={1} />。
+
+BatchNorm projector 正好制造了这样一个方向：训练模式下，给 $H$ 的每一行加上同一个向量 $c$，projector 输出 $Z$ 不变，因此 $\Delta H = \mathbf{1} c^\top$ 属于 $J_P$ 的零空间<Cite n={1} />。共享分量恰好就是这个方向，于是：
+
+- Demand Regularizer 的梯度在共享方向上消失；
+- 任务损失的梯度也消失；
+- 样本差异被持续挤压，直到崩塌。
+
+论文的测量也支持这一点：沿共享方向，projector 的 Jacobian-vector product 量级约 $10^{-13}$，Demand Regularizer 的梯度能量约 $10^{-10}$，任务损失约 $10^{-9}$，而 SADL 的供给正则在这个方向上的梯度能量占到 **42–65%**<Cite n={1} />。
+
+## 三、方法：需求容量、供给容量与单边约束
+
+### 3.1 三个测量函数
+
+SADL 不假设某一种正则器「更好」，而是把问题拆成两个容量<Cite n={1} />：
+
+- **需求容量（demand）**：端点 $Z$ 当前的样本差异，以及所选 Demand Regularizer 被满足的程度；
+- **供给容量（supply）**：编码器 $H$ 能激发的样本差异，以及这些差异能否传递到 $Z$。
+
+为此定义三个测量函数。对任意矩阵 $U \in \mathbb{R}^{N \times d_U}$，先做中心化并计算协方差 $\Sigma_U$ 与每坐标平均能量 $e_U$，再定义**激发度**<Cite n={1} />：
+
+$$
+F_{\mathrm{exc}}(U) =
+\frac{\log \det\left(I + \gamma \Sigma_U / e_U\right)}
+{m_U \log\left(1 + \gamma d_U / m_U\right)},
+\qquad m_U = \min(d_U, N-1).
+$$
+
+这个分数在 $[0,1]$ 内，等于 1 时表示 batch 在秩允许的范围内尽可能各向同性；共享分量过强或能量集中在少数方向，都会把它压低<Cite n={1} />。
+
+**传递度**用正则化典型相关衡量 $H$ 的样本差异有多少能到达 $Z$<Cite n={1} />：
+
+$$
+F_{\mathrm{tr}}(H, Z) =
+\frac{\log \det\left(I + \gamma K^\top K\right)}
+{m \log(1 + \gamma)},
+\qquad
+K = A_H^{-1/2} \Sigma_{HZ} A_Z^{-1/2},
+$$
+
+其中 $A_H, A_Z$ 是带相对 ridge 的协方差，$m = \min(d_H, d_Z, N-1)$。它只看二阶线性关联，是一个传递能力的代理指标<Cite n={1} />。
+
+**正则器满足度**则把不同量纲的 Demand Regularizer 归一化<Cite n={1} />：
+
+$$
+F_{\mathrm{reg}}(Z) =
+\mathrm{clip}\left(1 - \frac{D(Z)}{D(0)}, 0, 1\right).
+$$
+
+$D(0)$ 是形状匹配的零输入上的损失，因此这个比值不受正则器整体缩放影响<Cite n={1} />。
+
+### 3.2 需求容量与供给容量
+
+需求容量取两个端点量的几何平均<Cite n={1} />：
+
+$$
+q = \sqrt{q_{\mathrm{reg}}\, q_{\mathrm{exc}}},
+\qquad
+q_{\mathrm{reg}} = F_{\mathrm{reg}}(\mathrm{sg}(Z)),\quad
+q_{\mathrm{exc}} = F_{\mathrm{exc}}(\mathrm{sg}(Z)).
+$$
+
+几何平均意味着只有当「正则器已经比较满足」且「端点确实有样本差异」时，需求才高<Cite n={1} />。
+
+供给容量取激发度与传递度中**较弱**的一个<Cite n={1} />：
+
+$$
+k = \min\{k_{\mathrm{exc}}, k_{\mathrm{tr}}\},
+\qquad
+k_{\mathrm{exc}} = F_{\mathrm{exc}}(H),\quad
+k_{\mathrm{tr}} = F_{\mathrm{tr}}(H, \mathrm{sg}(Z)).
+$$
+
+这保证 $k \ge q$ 时，激发和传递**都**达到了需求，而不是只靠其中一项撑起来。
+
+### 3.3 单边供给损失
+
+SADL 的供给正则是一个单边平方对数惩罚<Cite n={1} />：
+
+$$
+S(H, \mathrm{sg}(Z)) =
+\left[\log\frac{q+\epsilon}{k+\epsilon}\right]_+^2,
+\qquad [x]_+ = \max(x, 0).
+$$
+
+当 $k \ge q$ 时损失为 0；只有供给不足时才产生梯度。完整目标为<Cite n={1} />：
+
+$$
+\mathcal{L} =
+\mathcal{L}_{\mathrm{task}} + \lambda_D D(Z) + \lambda_S S(H, \mathrm{sg}(Z)).
+$$
+
+默认 $\lambda_S = 0.01$、$\alpha = 0.5$。SADL 不增加辅助网络、可训练参数或单独的调度器；它保留原来的任务损失与 Demand Regularizer，只是在编码器侧补一个梯度通路<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-mechanism.svg" alt="SADL 的需求—供给机制：左侧从 H 计算激发度与传递度并取较小值作为供给容量 k，从 Z 计算正则器满足度与端点激发度并取几何平均作为需求容量 q；右侧给出固定需求下的三种情形，只有供给低于需求时才激活对应的供给项" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SADL 的需求—供给机制：左侧从 H 计算激发度与传递度并取较小值作为供给容量 k，从 Z 计算正则器满足度与端点激发度并取几何平均作为需求容量 q；右侧给出固定需求下的三种情形，只有供给低于需求时才激活对应的供给项</span>
+    <span className="figure-caption-source">图源：Sun et al., <em>SADL: On the Demand-Supply Geometry of Representation Collapse</em>（arXiv:2611.21596）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 四、实验设置
+
+论文在两个世界模型载体上评测：无搜索控制的 INTACT<Cite n={3} /> 与基于 Pure-CEM 的 LeWM<Cite n={4} />。
+
+| 载体 | 任务 | 控制方式 |
+|---|---|---|
+| INTACT | PushT、Cube、Reacher、TwoRoom，单任务与四任务联合训练 | 无搜索 Direct 控制 |
+| LeWM | 同样四个任务，单任务与联合训练 | Pure-CEM 规划 |
+
+Demand Regularizer 覆盖 SIGReg、VISReg、QQWorld，并在扩展实验中扩展到 8 种（包括非高斯或密度未指定的目标）<Cite n={1} />。主实验用 ViT-Tiny 共享编码器、projector 与 BatchNorm；控制模型用 BF16；SADL 默认 $\alpha=0.5$、$\lambda_S=0.01$<Cite n={1} />。
+
+评估分三块<Cite n={1} />：
+
+1. **官方成功率**：每个 checkpoint 每任务 300 个 episode，三个训练种子，报告均值与标准差；
+2. **固定探针统计**：$H$ 与 $Z$ 的样本差异能量占比 $f$、有效秩、平均样本余弦、潜预测损失；
+3. **崩塌诊断**：十个训练种子，按 $f_H$ 分类为正常、过正则、退化或崩塌。
+
+## 五、结果
+
+### 5.1 崩塌率从 50% 降到 0%
+
+在四任务 SIGReg 训练中，不带 Demand Regularizer 的 Flash 配置十个种子全部崩塌；带 SIGReg 的 D-only 配置有五个种子崩塌<Cite n={1} />。加入 SADL 后，十个种子全部正常<Cite n={1} />。
+
+| 设置 | 成功率 | 种子结果（正常/过正则/退化/崩塌） | $f_H$ | $\mathrm{erank}(H)$ | 预测损失 |
+|---|---:|---|---:|---:|---:|
+| LeWM，Flash，无正则 | 24.1 ± 1.2 | 0/0/0/10 | .0000 | 69.4（数值噪声） | 6.377 |
+| LeWM，Flash，D-only | 31.9 ± 5.7 | 0/0/5/5 | .033 | 14.5 | .995 |
+| LeWM，Flash，+SADL | **65.0 ± 3.5** | **10/0/0/0** | .986 | 52.7 | .017 |
+| INTACT，Flash，D-only | 45.8 ± 2.6 | 0/0/2/1 | .046 | 14.8 | 1.007 |
+| INTACT，Flash，+SADL | **95.4 ± 0.2** | **3/0/0/0** | .983 | 52.5 | .017 |
+
+一个 epoch 内，$H$ 的样本差异能量占比从约 3–5% 升到 98% 以上，$H$ 与 $Z$ 的有效秩都升到约 53<Cite n={1} />。论文还指出，部分修正通过编码器最后一层 LayerNorm 的 bias 完成：bias 对所有样本相同，只移动共享分量，其范数增长后把 $H$ 的 batch 均值范数从 13–14.7 降到约 1.4<Cite n={1} />。
+
+### 5.2 收敛更快，表征更好
+
+单任务训练中，SADL 在六个模型–正则器组合上把成功率提高 **20.6–36.7 个百分点**，$H$ 的有效秩提高 **3.35–3.44 倍**，预测损失降到基线的 **1/48–1/155**<Cite n={1} />。
+
+四任务联合训练中，增益更大<Cite n={1} />：
+
+- 成功率提高 **23.9–67.4 个百分点**；
+- $H$ 有效秩提高 **3.4–6.4 倍**；
+- 预测损失降到基线的 **1/20–1/303**。
+
+以 INTACT + SIGReg 为例，联合四任务成功率从 **28.2% ± 6.4%** 升到 **95.6% ± 0.2%**；VISReg 从 54.4% 升到 95.4%，QQWorld 从 38.6% 升到 95.6%<Cite n={1} />。LeWM 也一致提升：SIGReg 37.2% → 63.0%，VISReg 47.7% → 71.6%，QQWorld 32.9% → 68.4%<Cite n={1} />。
+
+### 5.3 跨 8 种 Demand Regularizer
+
+SADL 不绑定某一种正则器。论文用 8 种目标测试：SIGReg、VISReg、QQWorld、Energy-Gaussian、VIC moments、Sphere、Student-t5、GMM-Ring<Cite n={1} />。
+
+一个 epoch 后<Cite n={1} />：
+
+- INTACT 在全部 8 种设置上都超过 **92%** 的无搜索成功率，其中 7 种落在 **95.03%–95.81%**；
+- LeWM + SADL 的 Pure-CEM 成功率为 **62.81%–75.33%**；
+- 与匹配的 D-only LeWM（23.81%–47.69%）相比，提升 **23.89–46.94 个百分点**。
+
+这说明 SADL 是一个可以挂在不同末端正则器上的**编码器侧补丁**，而不是只对 SIGReg 有效<Cite n={1} />。
+
+### 5.4 图像任务
+
+论文还把 SADL 用到 ImageNet-LT、Galaxy10、CIFAR-10 与 Imagenette 上<Cite n={1} />。在匹配预算与正则器的条件下：
+
+- ImageNet-LT 第 20 个 epoch 提升 **1.56 个百分点**，第 100 个 epoch 提升 **0.79 个百分点**；
+- Galaxy10 第 100 个 epoch 提升 **2.21 个百分点**，第 400 个 epoch 提升 **0.35 个百分点**；
+- 在基线已经比较健康的 CIFAR-10 上，增益落在种子噪声范围内。
+
+<figure className="my-6">
+  <img src="./fig-3-images.png" alt="SADL 在图像任务上的效果：上排 ImageNet-LT、下排 Galaxy10，分别展示输入与 VISReg/SADL+VISReg 的注意力图、三维表征几何，以及训练过程中的在线探针准确率；SADL 的表征更分散，验证曲线收敛更快" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SADL 在图像任务上的效果：上排 ImageNet-LT、下排 Galaxy10，分别展示输入与 VISReg/SADL+VISReg 的注意力图、三维表征几何，以及训练过程中的在线探针准确率；SADL 的表征更分散，验证曲线收敛更快</span>
+    <span className="figure-caption-source">图源：Sun et al., <em>SADL: On the Demand-Supply Geometry of Representation Collapse</em>（arXiv:2611.21596）Figure 3</span>
+  </figcaption>
+</figure>
+
+## 六、消融：哪些部分是必要的
+
+论文的消融把 Supply Regularizer 的各个组件逐一拆开<Cite n={1} />：
+
+- **只用传递项（tr-only）**：三个种子里两个崩塌，最好成功率只有 47.94%，说明只看「能否传递」不够，还要看「是否激发」；
+- **只用激发项（exc-only）**：在默认 $\lambda_S=0.01$ 时与 SADL 等价，因为此时传递项从不是较弱项；但在更大权重下 SADL 会开始选择传递项，并把传递保持在激发水平，优于 exc-only；
+- **去掉单边门控（two-sided）**：最好成功率相近，但最差种子从 95.42% 掉到 88.42%；
+- **换成线性单边形式**：95.31%，略低于平方对数的 95.58%；
+- **只保留供给项、去掉 Demand Regularizer 的直接梯度**：两个种子退化，INTACT 低于 50%，LeWM 低于 23%，说明供给项不能替代原来的末端正则；
+- **固定需求容量**：需要为每个设置重新调参；自适应 $q$ 在五个设置上都与最佳常数相当，不需要额外调参。
+
+这些结果支持论文的核心主张：**问题不是「哪个 Demand Regularizer 最好」，而是需求容量与供给容量是否匹配**<Cite n={1} />。
+
+## 七、边界与局限
+
+- **零空间论证依赖 BN projector**。论文明确说，其他 normalization 的 projector 有不同的不变性，尚未分析<Cite n={1} />。
+- **传递度只测二阶线性关联**。$F_{\mathrm{tr}}$ 无法捕捉非线性依赖，在零互协方差处值和梯度都为零<Cite n={1} />。
+- **模型规模有限**。实验主要是 ViT-Tiny 与 ViT-S；在基线已经健康的 CIFAR-10 上，增益落在种子噪声内<Cite n={1} />。
+- **图像任务增益较小**。控制任务的提升远大于图像分类，说明 SADL 的收益与「共享分量主导、样本差异被挤压」这一失效模式强相关<Cite n={1} />。
+- **不是「解决 JEPA」**。SADL 修的是训练动力学层面的表征崩塌，不涉及目标函数可识别性、数据分布假设或下游任务的全部失败模式<Cite n={1} />。
+
+## 八、与 LeJEPA、INTACT、H-JEPA 的关系
+
+- **LeJEPA / SIGReg**：SIGReg 是作用在 $Z$ 上的 Demand Regularizer，负责把端点推向各向同性高斯<Cite n={2} />；SADL 不替代它，而是读取它的需求，在 $H$ 侧补供给。两者是「末端目标」与「编码器供给」的配合。
+- **INTACT**：INTACT 是无搜索的意图到动作控制架构<Cite n={3} />；SADL 是训练稳定器。论文直接在 INTACT 上评测，联合四任务 SIGReg 从 28.2% 提到 95.6%<Cite n={1} />。二者组合对应仓库中的 SADL + INTACT 配置。
+- **H-JEPA**：H-JEPA 每一层都用自己的 SIGReg 防崩塌<Cite n={9} />；按 SADL 的框架，每一层都可以视为一个「需求–供给」匹配问题，但 H-JEPA 论文没有测试 SADL，不能直接声称它一定带来同样的分层收益。
+- **V-JEPA 2**：V-JEPA 2 走的是大规模视频预训练 + 动作条件后训练<Cite n={8} />；SADL 关注的是训练时编码器表征是否被共享分量压扁，二者解决的问题不同，可以叠加但论文没有做联合实验。
+
+## 九、常见误解 FAQ
+
+**Q1：SADL 是不是又换了一个正则项？**
+
+不是。它保留原来的 Demand Regularizer，只在编码器侧加一个**条件性**的供给约束；当供给已经满足需求时，SADL 的损失为 0<Cite n={1} />。
+
+**Q2：为什么不直接在 $H$ 上做 VICReg / Barlow Twins？**
+
+论文比较了「在 $H$ 上直接正则」的几种做法：在同一调参预算下，它们的最好成功率可以接近 SADL，但只有 SADL 在权重跨两个数量级时保持稳定；always-on coding rate 在小权重下退化或崩塌，大权重下过正则<Cite n={1} />。
+
+**Q3：SADL 能修复已经崩塌的 checkpoint 吗？**
+
+可以。因为只要需求大于供给，供给正则就仍然有梯度；论文报告它能修复接近崩塌的 checkpoint<Cite n={1} />。
+
+**Q4：SADL 是不是证明了 JEPA 已经没问题？**
+
+不是。SADL 解决的是「编码器被共享分量主导、末端正则修不到」这一条具体路径；12 月 16 日的不可能性定理讨论的是目标函数在某些数据分布下每个全局最优都失败，属于另一个层面<Cite n={1} />。
+
+## 小结
+
+- JEPA 的末端正则约束的是 $Z$，不能保证编码器 $H$ 保留了样本差异；BN projector 还会让共享方向落入 Jacobian 零空间<Cite n={1} />。
+- SADL 用激发度、传递度和正则器满足度定义需求容量 $q$ 与供给容量 $k$，只在 $k < q$ 时对 $H$ 加单边约束<Cite n={1} />。
+- 十种子崩塌率从 50% 降到 0%；四任务 INTACT + SIGReg 从 28.2% 提到 95.6%，$H$ 有效秩提高 3.4–6.4 倍，预测损失降到 1/20–1/303<Cite n={1} />。
+- 它不引入额外网络或可训练参数，能挂在不同 Demand Regularizer 上，也能用于图像自监督学习<Cite n={1} />。
+- 边界同样明确：零空间论证依赖 BN projector，传递度只测二阶线性关联，模型规模仍以 ViT-Tiny / ViT-S 为主<Cite n={1} />。
+
+## 参考资料
+
+<References>
+1. Sun, J., Feng, Y., Liu, M., Xu, H., Ye, L., Han, Z., Bai, H., Zhang, Y., Zhao, H., Zhang, G. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596)；代码 [github.com/zju3dv/SADL](https://github.com/zju3dv/SADL)，项目页 [zju3dv.github.io/SADL](https://zju3dv.github.io/SADL/)。—— 主论文：共享分量与 BN 零空间分析、需求–供给容量、单边供给损失、LeWM / INTACT 控制实验、8 种正则器与图像任务、Figures 1/2/3 与 Tables 1–5。
+2. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— SIGReg 各向同性高斯正则，SADL 的主要 Demand Regularizer 之一。
+3. Sun, J., Geng, Q., Du, J., Xu, H. et al. (2026). *INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models*. arXiv: [2607.26056](https://arxiv.org/abs/2607.26056). —— 无搜索意图到动作控制；SADL 的主要评测载体之一。
+4. Maes, L., Le Lidec, Q., Scieur, D., LeCun, Y., Balestriero, R. (2026). *LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels*. arXiv: [2603.19312](https://arxiv.org/abs/2603.19312). —— LeWM 世界模型与 Pure-CEM 基线。
+5. Bardes, A., Ponce, J., LeCun, Y. (2022). *VICReg: Variance-Invariance-Covariance Regularization for Self-Supervised Learning*. ICLR 2022, arXiv: [2105.04906](https://arxiv.org/abs/2105.04906). —— 方差–不变性–协方差正则，SADL 对比的 Demand Regularizer 类型。
+6. Zbontar, J., Jing, L., Misra, I., LeCun, Y., Deny, S. (2021). *Barlow Twins: Self-Supervised Learning via Redundancy Reduction*. ICML 2021, arXiv: [2103.03230](https://arxiv.org/abs/2103.03230). —— 去相关问题，末端几何正则的代表路线。
+7. Assran, M., Duval, Q., Misra, I., Bojanowski, P., Vincent, P., Rabbat, M., LeCun, Y., Ballas, N. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. CVPR 2023, arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA 与潜空间预测的源头。
+8. Assran, M., Bardes, A., Fan, D. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 视频 JEPA 的预训练与规划路线。
+9. Zhang, W., Terver, B., Rabbat, M., LeCun, Y., Balestriero, R. (2026). *H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning*. arXiv: [2610.06805](https://arxiv.org/abs/2610.06805). —— 分层 JEPA 世界模型，每层使用 SIGReg；用于讨论 SADL 与层级训练的关系。
+</References>

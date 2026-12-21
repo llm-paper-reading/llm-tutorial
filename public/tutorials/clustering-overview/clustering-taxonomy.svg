@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="660" viewBox="0 0 1200 660" role="img" aria-labelledby="title desc">
+  <title id="title">聚类算法全景：按「簇的定义」划分六大家族</title>
+  <desc id="desc">六个卡片分别列出划分式、密度型、层次型、图与谱、概率模型、深度聚类的核心定义和代表算法。</desc>
+  <rect width="1200" height="660" fill="#ffffff"/>
+  <style>
+    text { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .h { font-size: 24px; font-weight: 700; fill: #18181b; }
+    .sub { font-size: 14px; fill: #71717a; }
+    .card-title { font-size: 18px; font-weight: 700; }
+    .card-def { font-size: 13px; fill: #52525b; }
+    .card-alg { font-size: 13px; fill: #3f3f46; }
+    .note { font-size: 14px; font-weight: 600; fill: #334155; }
+    .source { font-size: 11px; fill: #a1a1aa; }
+  </style>
+
+  <text x="40" y="44" class="h">聚类算法全景：先定义「簇」，再选算法</text>
+  <text x="40" y="72" class="sub">同一个数据集，换一种「簇」的定义，就会得到不同的分组。</text>
+
+  <!-- 划分式 -->
+  <rect x="40" y="100" width="360" height="210" rx="14" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="64" y="140" class="card-title" fill="#1d4ed8">划分式 Partitioning</text>
+  <text x="64" y="170" class="card-def">簇 = 围绕中心的一块紧凑区域</text>
+  <text x="64" y="206" class="card-alg">K-means · K-medoids / PAM</text>
+  <text x="64" y="232" class="card-alg">Fuzzy C-means · MiniBatch K-means</text>
+
+  <!-- 密度型 -->
+  <rect x="420" y="100" width="360" height="210" rx="14" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+  <text x="444" y="140" class="card-title" fill="#047857">密度型 Density-based</text>
+  <text x="444" y="170" class="card-def">簇 = 被低密度区分隔的高密度连通区域</text>
+  <text x="444" y="206" class="card-alg">DBSCAN · HDBSCAN · OPTICS</text>
+  <text x="444" y="232" class="card-alg">Mean Shift · 密度峰值 DPC</text>
+
+  <!-- 层次型 -->
+  <rect x="800" y="100" width="360" height="210" rx="14" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+  <text x="824" y="140" class="card-title" fill="#b45309">层次型 Hierarchical</text>
+  <text x="824" y="170" class="card-def">簇 = 树状结构在某个高度的切面</text>
+  <text x="824" y="206" class="card-alg">AGNES / DIANA</text>
+  <text x="824" y="232" class="card-alg">Ward · single / complete / average · BIRCH</text>
+
+  <!-- 图与谱 -->
+  <rect x="40" y="340" width="360" height="210" rx="14" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="64" y="380" class="card-title" fill="#6d28d9">图与谱 Graph / Spectral</text>
+  <text x="64" y="410" class="card-def">簇 = 图上内部紧密、对外稀疏的节点组</text>
+  <text x="64" y="446" class="card-alg">谱聚类 Spectral</text>
+  <text x="64" y="472" class="card-alg">Louvain · Leiden · 标签传播</text>
+
+  <!-- 概率模型 -->
+  <rect x="420" y="340" width="360" height="210" rx="14" fill="#fff1f2" stroke="#e11d48" stroke-width="1.5"/>
+  <text x="444" y="380" class="card-title" fill="#be123c">概率模型 Probabilistic</text>
+  <text x="444" y="410" class="card-def">簇 = 生成数据的潜在分布或成分</text>
+  <text x="444" y="446" class="card-alg">GMM · Bayesian GMM</text>
+  <text x="444" y="472" class="card-alg">LDA · NMF</text>
+
+  <!-- 深度聚类 -->
+  <rect x="800" y="340" width="360" height="210" rx="14" fill="#ecfeff" stroke="#0891b2" stroke-width="1.5"/>
+  <text x="824" y="380" class="card-title" fill="#0e7490">深度聚类 Deep clustering</text>
+  <text x="824" y="410" class="card-def">簇 = 表征空间中的分组</text>
+  <text x="824" y="446" class="card-alg">DEC · DeepCluster</text>
+  <text x="824" y="472" class="card-alg">SCAN · SwAV</text>
+
+  <text x="40" y="610" class="note">选型先问：簇是什么形状？有噪声吗？知道 K 吗？数据多大？距离是否有意义？</text>
+  <text x="40" y="640" class="source">本站整理绘制，参考 Xu &amp; Wunsch (2005)、Jain (2010) 等聚类综述</text>
+</svg>

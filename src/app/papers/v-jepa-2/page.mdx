@@ -1,0 +1,234 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# V-JEPA 2：视频自监督与机器人规划
+
+2025 年，Meta FAIR 发布 **V-JEPA 2**：在 **100 万小时互联网视频 + 100 万图像**上预训练一个 **10 亿参数**的视频 JEPA，学习「世界如何变化」的表征；再用少量机器人交互数据做动作条件后训练，把表征变成可规划的世界模型<Cite n={1} />。
+
+它的几个关键数字：
+
+- 视频动作理解：**Something-Something v2 77.3 top-1**；
+- 人类动作预测：**Epic-Kitchens-100 39.7 recall@5**；
+- 视频问答：8B 规模下 **PerceptionTest 84.0**、**TempCompass 76.9**；
+- 机器人数据：只用 **62 小时** Droid 无标签机器人视频做 action-conditioned 后训练；
+- 规划：V-JEPA 2-AC 零样本部署到两个实验室的 Franka 机械臂，完成抓取、放置等任务<Cite n={[1,5]} />。
+
+这篇精读按「预训练—规模—理解/预测—规划—对齐—边界」展开，重点解释 JEPA 为什么在表征空间预测、V-JEPA 2-AC 如何把表征变成动作条件世界模型，以及 62 小时机器人数据为什么足够<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-overview.png" alt="V-JEPA 2 总览：用 100 万小时互联网视频与 100 万图像预训练视频编码器；分别接语言对齐、attentive probe 与机器人动作条件后训练，支持视频问答、动作分类/预测与机器人规划" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2 总览：用 100 万小时互联网视频与 100 万图像预训练视频编码器；分别接语言对齐、attentive probe 与机器人动作条件后训练，支持视频问答、动作分类/预测与机器人规划</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（arXiv:2506.09985）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、动机：从「看懂视频」到「能规划动作」
+
+机器人需要从观察中学习世界如何变化，但带动作标签的数据很贵。传统世界模型要么依赖仿真器里的状态—动作序列与奖励，要么用视频生成模型预测未来像素；前者难以扩展到互联网规模，后者把大量算力花在不可预测的像素细节上<Cite n={1} />。
+
+V-JEPA 2 的三段式路线是<Cite n={1} />：
+
+1. **无动作预训练**：在互联网视频上学习「视频片段之间如何变化」的表征，不需要动作标签；
+2. **动作条件后训练**：冻结视频编码器，只用少量机器人轨迹学习「动作如何改变表征」；
+3. **规划**：把动作条件模型当作潜空间世界模型，在部署时用 MPC/CEM 搜索动作序列。
+
+这条路线承接 LeCun 的 JEPA 构想：不在像素或 token 空间重建输入，而是在表征空间预测另一个视角或未来状态<Cite n={[1,4]} />。I-JEPA 先在图像上验证了掩码表征预测，V-JEPA 把它扩展到视频，V-JEPA 2 则把数据、模型和训练时长同时放大，并第一次把「视频自监督」接到真实机器人规划上<Cite n={[1,2,3]} />。
+
+## 二、预训练目标：在表征空间做掩码去噪
+
+V-JEPA 2 的预训练任务是 **mask-denoising in representation space**：给定视频的一个被遮挡视图 $x$，预测被遮住部分在完整视频 $y$ 中的表征<Cite n={1} />。目标函数为
+
+$$
+\min_{\theta,\phi,\Delta_y}\ \left\|P_\phi\left(\Delta_y,E_\theta(x)\right)-\operatorname{sg}\left(E_{\bar\theta}(y)\right)\right\|_1.
+$$
+
+其中 $E_\theta$ 是编码器，$P_\phi$ 是预测器，$\Delta_y$ 是可学习的 mask token，$\operatorname{sg}(\cdot)$ 停止梯度，$\bar\theta$ 是编码器权重的指数滑动平均（EMA）。损失只作用在被遮住的 patch 上；stop-gradient 与 EMA teacher 用来防止表征崩塌<Cite n={1} />。
+
+与图像 JEPA 相比，视频 JEPA 多了时间维度：模型不仅要理解「画面里有什么」，还要理解「接下来会发生什么」。V-JEPA 2 的编码器与预测器都是 ViT，视频被切成 $2\times16\times16$（T×H×W）的 tubelet；位置编码从绝对 sincos 换成 **3D-RoPE**，把特征维分成时间、高、宽三段分别做 1D 旋转。论文报告 3D-RoPE 对最大模型的训练稳定性很重要<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./vjepa2-fig2-training.png" alt="V-JEPA 2 的两阶段训练：左侧为视频掩码去噪预训练，编码器处理可见 token，预测器结合 mask token 回归 EMA 编码器的目标表征；右侧为冻结编码器后训练 V-JEPA 2-AC，以动作、末端状态与历史帧为条件自回归预测未来帧表征" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2 的两阶段训练：左侧为视频掩码去噪预训练，编码器处理可见 token，预测器结合 mask token 回归 EMA 编码器的目标表征；右侧为冻结编码器后训练 V-JEPA 2-AC，以动作、末端状态与历史帧为条件自回归预测未来帧表征</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（arXiv:2506.09985）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 三、规模配方：数据、模型、时长、分辨率
+
+论文把 V-JEPA 的配方拆成四个可独立扩展的旋钮<Cite n={1} />：
+
+| 维度 | 基线 | V-JEPA 2 | 平均收益 |
+|---|---|---|---:|
+| 数据 | VideoMix2M（200 万视频） | VideoMix22M（2200 万视频） | +1.0 |
+| 模型 | ViT-L（300M） | ViT-g（1B） | +1.5 |
+| 训练 | 90K 迭代 | 252K 迭代 | +0.8 |
+| 分辨率/时长 | 16 帧、256×256 | 64 帧、384×384 | 累计到 88.2 |
+
+四项叠加，六任务平均从基线提升 **4.0 点**，最终 ViT-g384 达到 **88.2** 平均准确率<Cite n={1} />。
+
+**数据**：VideoMix22M（VM22M）由四个视频源和一个图像源组成<Cite n={1} />：
+
+| 来源 | 样本数 | 类型 | 总时长 | 采样权重 |
+|---|---:|---|---:|---:|
+| SSv2 | 168K | 第一视角视频 | 168 h | 0.056 |
+| Kinetics | 733K | 第三视角视频 | 614 h | 0.188 |
+| Howto100M | 1.1M | 第三视角视频 | 134K h | 0.318 |
+| YT-Temporal-1B | 19M | 第三视角视频 | 1.6M h | 0.188 |
+| ImageNet | 1M | 图像 | — | 0.250 |
+
+图像被时间维度复制成 16 帧全相同的「视频」，从而与视频联合预训练。YT1B 原始数据噪声较大，论文用基于检索的 curation 把场景分布对齐到 Kinetics、SSv2、COIN、EpicKitchen，平均提升 1.4 点<Cite n={1} />。
+
+**模型与训练**：编码器从 300M（ViT-L）扩到 1B+（ViT-g），预测器保持 ViT-small 规模；训练采用 warmup-constant-decay 学习率，从 90K 扩到 252K 迭代，并固定 EMA 与 weight decay 系数以简化调参<Cite n={1} />。
+
+**渐进分辨率**：直接在 64 帧、384×384 上训练 ViT-g 约需 60 GPU-years。V-JEPA 2 先在 16 帧、256×256 上训练 252K 迭代，最后 12K 迭代的 cooldown 阶段再升到更高分辨率/更长片段，GPU 时间降低 **8.4×**；cooldown 阶段拉长到 64 帧还能带来 +0.7 点平均收益<Cite n={1} />。
+
+## 四、理解：动作分类与人类动作预测
+
+V-JEPA 2 用 **attentive probe** 评估冻结编码器：在编码器输出上训练 4 层 Transformer，最后一层用可学习 query 做 cross-attention，推理时对多个 clip 的 logits 取平均<Cite n={1} />。
+
+论文把任务分成**运动理解**（SSv2、Diving-48、Jester）与**外观理解**（Kinetics-400、COIN、ImageNet），并与 DINOv2、SigLIP2、PEcore G、InternVideo2 等对比。需要强调：各基线训练数据不同，只能做系统级比较，不能把差异全归因于目标函数<Cite n={1} />。
+
+| 方法 | 参数量 | 平均 | SSv2 | Diving-48 | Jester | K400 | COIN | IN1K |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| DINOv2 | 1.1B | 81.1 | 50.7 | 82.5 | 93.4 | 83.6 | 90.7 | 86.1 |
+| PEcore G | 1.9B | 82.3 | 55.4 | 76.9 | 90.0 | 88.5 | 95.3 | 87.6 |
+| V-JEPA（前代） | 600M | 85.2 | 74.3 | 87.9 | 97.7 | 84.5 | 87.1 | 80.0 |
+| V-JEPA 2 ViT-g | 1B | 87.5 | 75.3 | 90.1 | 97.7 | 86.6 | 90.7 | 84.6 |
+| **V-JEPA 2 ViT-g384** | **1B** | **88.2** | **77.3** | **90.2** | **97.8** | **87.3** | **91.1** | **85.1** |
+
+V-JEPA 2 在运动理解上优势明显：SSv2 77.3 远高于 DINOv2 的 50.7 与 PEcore G 的 55.4；在外观理解上与图像编码器互有胜负，ImageNet 85.1 仍低于 SigLIP2 的 88.0<Cite n={1} />。
+
+**人类动作预测**：Epic-Kitchens-100 要求在看到动作前 1 秒的上下文后预测未来动作。V-JEPA 2 把编码器输出与预测器对未来帧的表征拼接，接三个 query token 分别预测 action/verb/noun<Cite n={1} />：
+
+| 方法 | 参数量 | Verb | Noun | Action |
+|---|---:|---:|---:|---:|
+| InAViT | 160M | 51.9 | 52.0 | 25.8 |
+| Video-LLaMA | 7B | 52.9 | 52.0 | 26.0 |
+| PlausiVL | 8B | 55.6 | 54.2 | 27.6 |
+| V-JEPA 2 ViT-g | 1B | 61.2 | 55.7 | 38.0 |
+| **V-JEPA 2 ViT-g384** | **1B** | **63.6** | **57.1** | **39.7** |
+
+ViT-g384 的动作 recall@5 为 **39.7**，比此前最好的 PlausiVL 高 12.1 点（相对提升 44%），而参数量只有后者的 1/8<Cite n={1} />。论文也承认 EK100 只覆盖厨房环境、动作类别固定，长 anticipation time 下性能会下降<Cite n={1} />。
+
+## 五、从理解到规划：V-JEPA 2-AC
+
+V-JEPA 2-AC（Action-Conditioned）在预训练编码器上做后训练<Cite n={1} />：
+
+- **编码器冻结**，只训练一个新的动作条件预测器；
+- 输入当前帧表征 $z_k$、末端状态 $s_k$（7 维：位置 3 + 欧拉角 3 + 夹爪 1）与动作 $a_k$（相邻帧的末端状态差，7 维）；
+- 预测下一帧表征 $\hat z_{k+1}$，用 L1 损失监督；
+- 数据来自 Droid：约 **62 小时**、23K 条轨迹，4 秒片段、4 fps、16 帧、256×256；
+- 预测器约 **300M** 参数、24 层、16 头、hidden 1024，使用 block-causal attention。
+
+训练损失由 **teacher forcing** 与 **两步 rollout** 组成：
+
+$$
+\mathcal{L}_{\text{teacher-forcing}}(\phi)
+=\frac{1}{T}\sum_{k=1}^{T}\left\|P_\phi(a_t,s_t,E(x_t))_{t\le k}-E(x_{k+1})\right\|_1,
+$$
+
+$$
+\mathcal{L}_{\text{rollout}}(\phi)
+=\left\|P_\phi(a_{1:T},s_1,z_1)-z_{T+1}\right\|_1,
+\qquad
+\mathcal{L}(\phi)=\mathcal{L}_{\text{teacher-forcing}}+\mathcal{L}_{\text{rollout}}.
+$$
+
+rollout 项只反传一步循环，用来缓解自回归推理时的误差累积<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./vjepa2-fig6-ac-training.png" alt="V-JEPA 2-AC 的自回归训练：左侧 teacher forcing 损失用当前帧表征预测下一帧；右侧 rollout 损失把预测结果反馈为输入，训练多步预测；两者都通过冻结的帧编码器与时间因果注意力预测器计算 L1 损失" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2-AC 的自回归训练：左侧 teacher forcing 损失用当前帧表征预测下一帧；右侧 rollout 损失把预测结果反馈为输入，训练多步预测；两者都通过冻结的帧编码器与时间因果注意力预测器计算 L1 损失</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（arXiv:2506.09985）Figure 6</span>
+  </figcaption>
+</figure>
+
+这里最关键的设计是**数据不需要奖励、任务标签或成功标记**：Droid 只提供原始视频与末端状态，V-JEPA 2-AC 学的是「动作如何改变表征」，而不是「哪些轨迹成功了」<Cite n={1} />。
+
+## 六、规划：在潜空间做 MPC
+
+给定目标图 $x_g$，把它编码为 $z_g$；在规划视野 $T$ 内优化动作序列，使世界模型想象的终点表征接近目标<Cite n={1} />：
+
+$$
+E(\hat a_{1:T};z_k,s_k,z_g)=\left\|P(\hat a_{1:T};s_k,z_k)-z_g\right\|_1,
+\qquad
+(a_i^\star)_{i\in[T]}=\arg\min_{\hat a_{1:T}}E.
+$$
+
+优化器是 CEM：每轮从高斯分布采样动作、保留 top-k、重拟合均值与方差，最后返回均值序列；只执行第一个动作，然后重新观测、重规划（receding horizon control）<Cite n={8} />。每个采样动作被限制在半径 0.075 的 L1 球内（单步最大位移约 13 cm），因为大动作对模型是分布外的<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./vjepa2-fig7-planning.svg" alt="V-JEPA 2-AC 的模型预测控制：当前观测与目标图分别编码；预测器在动作序列条件下想象 T 步后的表征；用 L1 距离作为代价，通过 CEM 对动作分布做采样与重拟合，只执行第一个动作后重规划" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2-AC 的模型预测控制：当前观测与目标图分别编码；预测器在动作序列条件下想象 T 步后的表征；用 L1 距离作为代价，通过 CEM 对动作分布做采样与重拟合，只执行第一个动作后重规划</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（arXiv:2506.09985）Figure 7</span>
+  </figcaption>
+</figure>
+
+**单目标到达**：三个方向上的末端误差都能单调下降到 4 cm 以内；能量地形在真实动作附近取最小值，且局部近似凸，有利于 CEM 搜索<Cite n={1} />。
+
+**抓取与放置**：每个任务 10 次试验，覆盖不同物体位置与初始姿态。论文与行为克隆 VLA 基线 Octo<Cite n={6} />、视频生成世界模型 Cosmos<Cite n={7} /> 对照，平均结果如下<Cite n={1} />：
+
+| 方法 | Reach | Grasp Cup | Grasp Box | Reach w/ Obj. Cup | Reach w/ Obj. Box | Pick-and-Place Cup | Pick-and-Place Box |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Octo（行为克隆） | 100% | 15% | 0% | 15% | 70% | 15% | 10% |
+| V-JEPA 2-AC | 100% | 65% | 25% | 75% | 75% | 80% | 65% |
+
+在 Lab 2 的对照中，Cosmos 视频生成世界模型用 80 个样本、10 次迭代、horizon 1，每个动作需 **4 分钟**，Reach 80%、Grasp 0/20%、Pick-and-Place 0/0%；V-JEPA 2-AC 用 800 个样本，每个动作只需 **16 秒**，Reach 100%、Grasp 60/20%、Pick-and-Place 80/50%<Cite n={1} />。论文明确说明这是两个模型在相同机器人技能上的对照，规划超参与硬件条件不同，不能直接外推到其他 benchmark。
+
+## 七、与 LLM 对齐：无语言监督的编码器也能做视频问答
+
+V-JEPA 2 还能接到多模态大语言模型上。做法沿用 LLaVA 式 early fusion：把视频编码器的 patch 表征通过 MLP projector 映射到 LLM 输入空间，再分三阶段训练（图像 caption → 图像 QA → 视频 caption/QA）<Cite n={1} />。
+
+论文强调一个反直觉结论：**视频编码器预训练时没有任何语言监督，仍可与 LLM 对齐并取得强视频问答性能**<Cite n={1} />。在 18M 对齐样本的受控设置下，V-JEPA 2 在 MVP、TemporalBench、TVBench 上优于 DINOv2、SigLIP2、PE；只有 PerceptionTest 略低于 SigLIP2/PE<Cite n={1} />。
+
+把对齐数据扩到 **88.5M**、LLM 换成 Llama 3.1 8B 后<Cite n={1} />：
+
+| 基准 | V-JEPA 2 ViT-g384 + Llama 3.1 8B | 对照 |
+|---|---:|---|
+| PerceptionTest（test） | **84.0** | PLM 8B 82.7 |
+| MVP（paired acc） | **44.5** | PLM 8B 39.7 |
+| TempCompass（multi-choice） | **76.9** | PLM 8B 72.7 |
+| TemporalBench（MBA-short QA） | **36.7** | PLM 8B 28.3 |
+| TOMATO | **40.3** | PLM 8B 33.2 |
+| TVBench | 60.6 | PLM 8B 63.5 |
+| MVBench | 73.5 | PLM 8B 77.1 |
+
+它在 8B 规模上取得多个视频问答基准的 SOTA，但 TVBench 与 MVBench 仍低于 PLM 8B；论文把这一点归因于对齐数据与训练配方，而不是编码器本身<Cite n={1} />。
+
+## 八、局限与批判
+
+1. **相机位置敏感**：V-JEPA 2-AC 只从单目 RGB 学动作坐标轴，机械臂基座常常不在画面里，动作方向推断因此不唯一；论文是手动尝试多个相机位置后才选定可用配置<Cite n={1} />。
+2. **长程规划仍靠搜索**：自回归误差随 rollout 累积，动作轨迹数量随 horizon 指数增长；拾取—放置需要子目标图，正是因为单目标长程规划仍困难<Cite n={1} />。
+3. **目标形式只有图像**：当前规划以目标图为条件，语言目标、任务描述还接不进来；论文把语言条件世界模型列为未来工作<Cite n={1} />。
+4. **物理细节可能被表征丢掉**：JEPA 在表征空间预测，可能忽略对精细操作关键的像素级细节；抓取成功率高但方块抓取只有 25%，说明精确夹爪控制仍是短板<Cite n={1} />。
+5. **数据分布有限**：Droid 是桌面 Franka 遥操作数据，实验室场景与物体多样性有限；62 小时覆盖的技能远少于开放世界<Cite n={[1,5]} />。
+6. **评测范围**：SSv2、EK100、Droid 都是特定分布；不同 benchmark 的 harness、数据与训练配方不同，不应把分数直接横向排名<Cite n={1} />。
+7. **规模仍 modest**：论文只扩到 1B 参数、16 秒预测视野；更长 horizon、更大模型与层级世界模型都还未验证<Cite n={1} />。
+
+## 小结
+
+- V-JEPA 2 用 100 万小时视频 + 100 万图像预训练 1B 参数视频 JEPA，在表征空间预测被遮住的视频块，学到动作理解与未来预测能力<Cite n={1} />；
+- 数据、模型、训练时长与渐进分辨率四项扩展合计带来 4.0 点平均提升，ViT-g384 在六任务上平均 88.2、SSv2 77.3、EK100 动作 recall@5 39.7<Cite n={1} />；
+- 冻结编码器后，用 62 小时 Droid 无标签视频训练 300M 动作条件预测器 V-JEPA 2-AC，通过 teacher forcing + rollout 损失学习动作如何改变表征<Cite n={1} />；
+- 在潜空间用 CEM 做 MPC，零样本部署到两个实验室的 Franka 机械臂，抓取/放置显著优于 Octo 与 Cosmos 基线；但相机位置、长程搜索、图像目标与物理细节仍是明确边界<Cite n={1} />。
+
+## 参考资料
+
+<References>
+1. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 主论文：1M 小时视频预训练、ViT-g 扩展、V-JEPA 2-AC、机器人规划、视频问答与 Figures 1/2/6/7。
+2. Bardes, A., Garrido, Q., Ponce, J., Chen, X., Rabbat, M., LeCun, Y., Assran, M., Ballas, N. (2024). *Revisiting Feature Prediction for Learning Visual Representations from Video*. arXiv: [2404.08471](https://arxiv.org/abs/2404.08471). —— V-JEPA 的前身与视频特征预测目标。
+3. Assran, M. et al. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. CVPR 2023. arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA 与图像掩码表征预测。
+4. LeCun, Y. (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview. [openreview.net/forum?id=BZ5a1r-kVsf](https://openreview.net/forum?id=BZ5a1r-kVsf). —— JEPA 的总体构想与表征空间预测。
+5. Khazatsky, A. et al. (2024). *DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset*. arXiv: [2403.12945](https://arxiv.org/abs/2403.12945). —— V-JEPA 2-AC 使用的 62 小时机器人数据来源。
+6. Octo Model Team et al. (2024). *Octo: An Open-Source Generalist Robot Policy*. arXiv: [2405.12213](https://arxiv.org/abs/2405.12213). —— 行为克隆 VLA 基线。
+7. Agarwal, N. et al. (2025). *Cosmos World Foundation Model Platform for Physical AI*. arXiv: [2501.03575](https://arxiv.org/abs/2501.03575). —— 视频生成世界模型基线。
+8. de Boer, P.-T., Kroese, D. P., Mannor, S., Rubinstein, R. Y. (2005). *A Tutorial on the Cross-Entropy Method*. Annals of Operations Research 134(1), 19–67. —— V-JEPA 2-AC 规划使用的 CEM。
+</References>

@@ -1,0 +1,288 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("dbscan-clustering");
+
+<SearchMeta section="tutorials" slug="dbscan-clustering" />
+
+# 🌌 DBSCAN 密度聚类
+
+前两篇 [K-means](/tutorials/kmeans-clustering) 和 [GMM 与 EM](/tutorials/gmm-em) 都在回答同一个问题：每个点离哪个中心更近、更像哪个高斯。它们默认一个簇是一块围绕中心的**紧凑区域**——球形也好、椭圆也好，总之得有个「中心」。
+
+可如果数据长成两个交错的月亮呢？K-means 会从中间切一刀，GMM 再灵活也只能用椭圆去拼，仍然弯不过来。DBSCAN 换了一个完全不同的定义：**簇是被低密度区域隔开的高密度连通区域**。它不需要预设 K，能发现任意形状的簇，还会把稀疏点显式标成**噪声**<Cite n={1} />。
+
+下图是 DBSCAN 原始论文中的结果：圆形簇、S 形与 2 形簇、以及含大量噪声的稀疏数据，它都能按密度连出来，而不是按「离谁近」硬切：
+
+<figure className="my-6">
+  <img src="./dbscan-figure6.png" alt="DBSCAN 在三个人工数据集上的聚类结果：三个方框分别展示圆形簇、S 形与 2 形簇、以及含大量噪声的稀疏簇；不同点符号表示不同簇，稀疏小点为噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DBSCAN 在三个人工数据集上的聚类结果：database 1 是圆形簇，database 2 是 S 形与 2 形簇，database 3 含大量噪声；不同符号代表不同簇，稀疏点被判为噪声</span>
+    <span className="figure-caption-source">图源：Martin Ester et al., <em>A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise</em>（KDD-96）Figure 6</span>
+  </figcaption>
+</figure>
+
+## 三个角色：核心点、边界点、噪声
+
+DBSCAN 的全部判断都建立在一个概念上：**ε 邻域**。给定半径 $\varepsilon$，点 $p$ 的邻域是它周围距离不超过 $\varepsilon$ 的所有点：
+
+$$
+N_\varepsilon(p)=\{q\in D\mid \operatorname{dist}(p,q)\le\varepsilon\}.
+$$
+
+数一数邻域里有几个点，就能把数据分成三类<Cite n={1} />：
+
+| 角色 | 判定条件 | 直觉 |
+|---|---|---|
+| **核心点（core point）** | $\lvert N_\varepsilon(p)\rvert\ge \mathrm{MinPts}$ | 周围足够「挤」，是簇的骨架 |
+| **边界点（border point）** | 自己不是核心点，但落在某个核心点的 ε 邻域里 | 贴着簇的边缘，自己撑不起密度 |
+| **噪声点（noise）** | 既不是核心点，也不在任何核心点的 ε 邻域里 | 孤立的稀疏点 |
+
+其中 $\mathrm{MinPts}$ 是最小点数阈值。注意它**包含点自己**：$\lvert N_\varepsilon(p)\rvert$ 统计的是邻域内的全部点，$p$ 本身也算一个<Cite n={5} />。
+
+两个参数分别控制两件事：$\varepsilon$ 决定「多远算邻居」，$\mathrm{MinPts}$ 决定「多少个邻居才算密集」。它们一起定义了什么叫「高密度」。
+
+## 密度可达与密度相连
+
+只有「邻域里点够多」还不够，DBSCAN 需要把核心点**连成一片**。论文给了三层关系<Cite n={1} />：
+
+- **直接密度可达（directly density-reachable）**：$p$ 在核心点 $q$ 的 ε 邻域里，即 $p\in N_\varepsilon(q)$ 且 $\lvert N_\varepsilon(q)\rvert\ge\mathrm{MinPts}$。这个关系是**不对称**的：核心点 $q$ 能到达边界点 $p$，反过来不行。
+- **密度可达（density-reachable）**：存在一条链 $p_1=q,\dots,p_n=p$，每一步都是直接密度可达。它把「一个一个核心点」串成一条路径。
+- **密度相连（density-connected）**：存在一个点 $o$，使得 $p$ 和 $q$ 都能从 $o$ 密度可达。它是对称的，用来把同一个簇里的任意两点连起来。
+
+一个 DBSCAN 簇，就是**密度相连点的最大集合**；不属于任何簇的点就是噪声<Cite n={1} />。这也解释了为什么簇可以是任意形状：只要密度沿着一条弯弯曲曲的路径连得上，它们就属于同一个簇，算法根本不关心「中心」在哪里。
+
+## 算法怎么跑
+
+DBSCAN 用一个「从核心点向外扩散」的过程找出所有密度相连的点：
+
+```
+对每个尚未访问的点 p:
+    计算 N_ε(p)
+    如果 |N_ε(p)| < MinPts:
+        先标记为噪声（之后可能被核心点“认领”为边界点）
+    否则:
+        新建簇 C，把 p 和它的邻居加入队列
+        当队列非空:
+            取出 q
+            如果 q 尚未访问:
+                标记已访问，计算 N_ε(q)
+                如果 |N_ε(q)| ≥ MinPts: 把 N_ε(q) 加入队列
+            如果 q 还没归入任何簇: 归入 C
+```
+
+关键细节是：**只有核心点会继续扩展队列**，边界点被加进簇但不向外扩散；一开始被标成噪声的点，如果后来落在某个核心点的邻域里，会被改判为边界点。
+
+复杂度方面，低维数据配合 R\*-tree、KD-tree 等空间索引时，通常接近 $O(n\log n)$；最坏情况（或高维下索引失效）是 $O(n^2)$。`scikit-learn` 的实现也提醒：当 `eps` 很大、`min_samples` 很小时，最坏内存复杂度是 $O(n^2)$<Cite n={[1,2,5]} />。
+
+## 亲手调 eps 和 minPts
+
+下面的演示用了两个月亮加均匀噪声。拖动两个滑块，观察核心点、边界点、噪声点和簇数怎么变；点击任意点，还能看到它的 ε 邻域：
+
+<DBSCANViz />
+
+可以重点试这几组：
+
+- **eps 太小**（如 0.10）：邻域里凑不够点，大量点变成噪声，月亮被打碎；
+- **eps 合适**（默认 0.22）：两个月亮各自连成一片，少量离群点保持噪声；
+- **eps 太大**（如 0.40）：两个月亮通过稀疏点「搭桥」，合并成一个簇；
+- **minPts 太小**（如 2）：噪声点也容易凑够邻居，冒出很多小簇；
+- **minPts 太大**（如 8）：核心点门槛过高，稀疏区域被整片判成噪声。
+
+## 参数怎么选
+
+DBSCAN 只有两个参数，但它们对结果非常敏感。实践中常用的流程是：
+
+1. **先标准化特征**。DBSCAN 完全依赖距离，量纲不同的特征会主导 ε 的选择。
+2. **用 k-距离图找 eps**。固定 $k=\mathrm{MinPts}$，计算每个点到第 $k$ 个近邻的距离，从小到大排序后画曲线；曲线从平缓突然抬升的「拐点」附近，通常是一个合理的 ε<Cite n={1} />。
+3. **MinPts 从「维度 + 1」起步**。常用经验是 $\mathrm{MinPts}\ge d+1$，二维数据从 4–5 开始试；噪声多、数据量大时可以适当调高<Cite n={[1,2]} />。
+
+下面是 k-距离图的代码。曲线拐点在 0.1–0.15 附近，和示例里选的 `eps=0.15` 基本对应：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_moons
+from sklearn.neighbors import NearestNeighbors
+
+X, _ = make_moons(n_samples=300, noise=0.06, random_state=0)
+
+k = 5
+nn = NearestNeighbors(n_neighbors=k).fit(X)
+distances, _ = nn.kneighbors(X)
+k_dist = np.sort(distances[:, -1])
+
+plt.figure(figsize=(6, 4))
+plt.plot(k_dist, color="#2563eb", lw=2)
+plt.axhline(0.15, ls="--", color="#ef4444", alpha=0.7, label="eps = 0.15")
+plt.xlabel("points sorted by distance")
+plt.ylabel(f"{k}-th nearest-neighbor distance")
+plt.title("k-distance plot: look for the knee")
+plt.legend()
+plt.grid(alpha=0.3)
+plt.show()
+`} />
+
+注意 `scikit-learn` 的 `min_samples` 把点自身也算进邻域，所以这里取 $k=\mathrm{MinPts}$ 与核心点条件是一致的<Cite n={5} />。
+
+## 用 scikit-learn 实现
+
+`DBSCAN` 的接口和 K-means 很像，但多了一个重要约定：**噪声点的标签是 `-1`**，核心点的下标可以从 `core_sample_indices_` 拿到<Cite n={5} />：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_moons
+from sklearn.cluster import DBSCAN
+
+X, _ = make_moons(n_samples=300, noise=0.06, random_state=0)
+
+db = DBSCAN(eps=0.15, min_samples=5).fit(X)
+labels = db.labels_
+
+n_clusters = len(set(labels)) - (1 if -1 in labels else 0)
+print("簇数:", n_clusters)
+print("噪声点:", np.sum(labels == -1))
+print("核心点:", len(db.core_sample_indices_))
+
+plt.figure(figsize=(6, 4))
+for k in sorted(set(labels)):
+    mask = labels == k
+    if k == -1:
+        plt.scatter(
+            X[mask, 0], X[mask, 1],
+            c="lightgray", marker="x", s=40, label="noise",
+        )
+    else:
+        plt.scatter(X[mask, 0], X[mask, 1], s=18, label=f"cluster {k}")
+plt.legend()
+plt.title("DBSCAN on two moons")
+plt.show()
+`} />
+
+把同样的数据交给 K-means，差异会非常直观——K-means 只能把平面切成两块凸区域，DBSCAN 则沿着月亮的弧线连过去：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_moons
+from sklearn.cluster import DBSCAN, KMeans
+
+X, _ = make_moons(n_samples=300, noise=0.06, random_state=0)
+
+km = KMeans(n_clusters=2, random_state=0, n_init=10).fit(X)
+db = DBSCAN(eps=0.15, min_samples=5).fit(X)
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+axes[0].scatter(X[:, 0], X[:, 1], c=km.labels_, cmap="viridis", s=15)
+axes[0].set_title("K-means (K=2)")
+
+colors = np.array(
+    ["#9ca3af" if l == -1 else f"C{l % 10}" for l in db.labels_]
+)
+axes[1].scatter(X[:, 0], X[:, 1], c=colors, s=15)
+axes[1].set_title("DBSCAN")
+
+plt.tight_layout()
+plt.show()
+`} />
+
+## 密度不均时：HDBSCAN 与 OPTICS
+
+DBSCAN 有一个全局的 $\varepsilon$，这既是优点也是软肋：它假设**所有簇的密度差不多**。如果数据里同时有很密的簇和很稀疏的簇，同一个 ε 很难两头兼顾——调大就会把稀疏簇和噪声连起来，调小又会把密集簇切碎<Cite n={[3,5]} />。
+
+两个常见的升级版：
+
+- **HDBSCAN**：不要求全局 ε，而是在不同密度层级上构建聚类层次，再用稳定性准则选出簇。通常只需要设置 `min_cluster_size`，能处理密度差异很大的数据<Cite n={[3,7]} />。
+- **OPTICS**：输出按可达距离排序的点序列，相当于给出一整个 ε 范围下的聚类结构；适合密度变化大、又不想反复调 ε 的场景<Cite n={4} />。
+
+在 `scikit-learn` 里，`DBSCAN`、`HDBSCAN`、`OPTICS` 都有现成实现；`HDBSCAN` 从 1.3 版本开始加入核心 API<Cite n={[5,7]} />。
+
+## 和 K-means / GMM 对比
+
+| | K-means | GMM | DBSCAN |
+|---|---|---|---|
+| 需要预设簇数 | 是 | 是 | **否** |
+| 簇的形状 | 球形、大小相近 | 椭圆、可不同朝向 | **任意形状**（密度连通） |
+| 噪声处理 | 强制分配到某个簇 | 用低责任度「软」吸收 | **显式标为 -1** |
+| 密度不均 | 差 | 中等 | 差（全局 ε） |
+| 新样本预测 | 直接算最近中心 | 直接算责任度 | 没有天然的 `predict`，需额外规则 |
+| 典型场景 | 大样本、球形簇 | 软聚类、椭圆簇 | 任意形状、含噪声 |
+
+一句话选型：**簇像团块、要速度 → K-means；要概率和椭圆 → GMM；形状不规则、有噪声、不想定 K → DBSCAN（密度不均就上 HDBSCAN）**。
+
+## 怎么评估
+
+轮廓系数、Calinski-Harabasz、Davies-Bouldin 这些常用内部指标，大多默认「每个点都属于某个簇」，而且偏好紧凑、凸形的簇。DBSCAN 偏偏会留下一批噪声点，簇也可能又细又弯，直接套用这些指标容易得出误导性的结论<Cite n={6} />。
+
+更合适的做法是：
+
+- 先在**非噪声点**上算指标，并明确说明噪声比例；
+- 或者使用专门为密度聚类设计的 **DBCV**（Density-Based Clustering Validation），它同时考虑簇内密度和簇间低密度分隔<Cite n={6} />；
+- 有真实标签时，用 ARI / NMI 评估聚类与标签的一致性。
+
+## 典型应用
+
+- **地理空间热点**：犯罪热点、POI、GPS 轨迹点的密度聚类，噪声天然对应孤立点；DBSCAN 最初就是为空间数据库设计的<Cite n={1} />。
+- **异常检测**：直接把 `labels_ == -1` 的点当作异常候选，不需要额外训练异常检测器。
+- **图像与点云分割**：把像素或三维点按颜色/坐标密度分组，能处理不规则区域。
+- **用户行为分群**：允许「不属于任何群体」的用户存在，比强行分群更贴近业务。
+
+## 常见问题 FAQ
+
+**Q：为什么所有点都变成了噪声？**
+通常是 `eps` 太小、`minPts` 太大，或者特征没有标准化。先用 k-距离图估一个 ε，再把 `minPts` 调低试一次；如果仍然全是噪声，检查距离度量是否适合当前特征。
+
+**Q：为什么只剩一个巨大的簇？**
+`eps` 太大，稀疏的「桥」把原本分开的簇连了起来。把 ε 调小，或提高 `minPts` 让这些桥点不再是核心点。
+
+**Q：DBSCAN 需要标准化吗？**
+需要。它只看距离，某个量纲很大的特征会主导 ε 邻域。除非各特征本来就在同一尺度、同一物理意义下。
+
+**Q：边界点同时靠近两个簇怎么办？**
+边界点可能同时落在两个簇的核心点邻域里，最终归属取决于谁的扩展先到达它，因此**对点的处理顺序敏感**。核心点的集合和簇的骨架是确定的，只有这类边界点的归属可能变化<Cite n={2} />。
+
+**Q：DBSCAN 和 HDBSCAN 怎么选？**
+数据密度比较均匀、想要简单可解释的两个参数 → DBSCAN；密度差异大、不想反复调 ε → HDBSCAN。后者只要求 `min_cluster_size`，通常更省心<Cite n={[3,7]} />。
+
+**Q：能预测新样本吗？**
+`DBSCAN` 是直推式（transductive）的：它在训练数据上给出标签，没有天然的「对新点预测」接口。新点可以按「是否落在某个核心点邻域」做规则分配；生产环境里更常见的是定期重跑聚类。
+
+## 动手作业
+
+1. **扫参数**：把第一个例子的 `eps` 改成 0.10、0.15、0.25，记录簇数与噪声数，画出三张散点图。
+2. **看核心点**：用 `db.core_sample_indices_` 把核心点、边界点、噪声点用不同 marker 画出来，验证它们和 ε 邻域的关系。
+3. **标准化实验**：给数据乘上不同的尺度（例如第二维 ×10），观察 DBSCAN 结果如何变化，再标准化后重跑。
+4. **密度不均**：构造一个「密集小簇 + 稀疏大簇」的数据集，分别用 DBSCAN 和 `HDBSCAN` 聚类，比较结果。
+
+## 小结
+
+- DBSCAN 用**密度连通**定义簇：核心点、边界点、噪声点三种角色，不需要预设 K。
+- 两个参数：`eps` 控制邻域半径，`minPts` 控制核心点门槛；两者共同定义「高密度」。
+- 优点是任意形状、显式噪声、无需 K；缺点是全局 ε 难以适配密度差异，高维和参数敏感。
+- 密度不均时优先考虑 HDBSCAN；需要一整套 ε 下的结构时看 OPTICS。
+
+> 💡 下一篇可以接着看 [HDBSCAN](/tutorials/hdbscan)：它把 DBSCAN 的单一 ε 换成密度层级，用稳定性自动选簇，专门解决「不同簇密度差很多」的问题。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[HDBSCAN](/tutorials/hdbscan)、[层次聚类](/tutorials/hierarchical-clustering)、[谱聚类](/tutorials/spectral-clustering)、[聚类算法全景](/tutorials/clustering-overview)。
+- **原始论文**：Ester et al. (1996) —— DBSCAN 的提出、核心/边界/噪声定义、k-距离启发式。
+- **实践指南**：Schubert et al. (2017), *DBSCAN Revisited, Revisited* —— 参数选择、复杂度与常见误区。
+- **升级版**：Campello et al. (2013) 的 HDBSCAN；Ankerst et al. (1999) 的 OPTICS。
+
+## 参考资料
+
+<References>
+1. Ester, M., Kriegel, H.-P., Sander, J., Xu, X. (1996). *A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise*. KDD-96, 226–231. [PDF](https://www.aaai.org/Papers/KDD/1996/KDD96-037.pdf) —— DBSCAN 原始论文：ε 邻域、核心点 / 边界点 / 噪声、密度可达与密度相连、算法流程、k-距离启发式和 Figure 6。
+2. Schubert, E., Sander, J., Ester, M., Kriegel, H.-P., Xu, X. (2017). *DBSCAN Revisited, Revisited: Why and How You Should (Still) Use DBSCAN*. ACM Transactions on Database Systems, 42(3), Article 19. [doi:10.1145/3068335](https://doi.org/10.1145/3068335) —— 参数选择、复杂度、边界点顺序敏感性与实践建议。
+3. Campello, R. J. G. B., Moulavi, D., Sander, J. (2013). *Density-Based Clustering Based on Hierarchical Density Estimates*. PAKDD 2013, LNCS 7819, 160–172. [doi:10.1007/978-3-642-37456-2_14](https://doi.org/10.1007/978-3-642-37456-2_14) —— HDBSCAN 的原始论文。
+4. Ankerst, M., Breunig, M. M., Kriegel, H.-P., Sander, J. (1999). *OPTICS: Ordering Points To Identify the Clustering Structure*. SIGMOD 1999, 49–60. [doi:10.1145/304181.304187](https://doi.org/10.1145/304181.304187) —— OPTICS 的原始论文，用可达距离排序处理不同密度。
+5. scikit-learn developers. *Clustering*（User Guide 2.3.7 DBSCAN）与 *sklearn.cluster.DBSCAN*（API，1.10.0）。[用户指南](https://scikit-learn.org/stable/modules/clustering.html#dbscan) / [API](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.DBSCAN.html) —— `eps`、`min_samples`、`labels_`、`core_sample_indices_` 与最坏内存复杂度。
+6. Moulavi, D., Jaskowiak, P. A., Campello, R. J. G. B., Zimek, A., Sander, J. (2014). *Density-Based Clustering Validation*. SIAM International Conference on Data Mining (SDM), 839–847. [doi:10.1137/1.9781611973440.96](https://doi.org/10.1137/1.9781611973440.96) —— DBCV 的原始论文，专门评估密度聚类。
+7. scikit-learn developers. *sklearn.cluster.HDBSCAN*（API，1.10.0）。[API](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.HDBSCAN.html) —— HDBSCAN 的参数与行为，1.3 起加入核心 API。
+</References>

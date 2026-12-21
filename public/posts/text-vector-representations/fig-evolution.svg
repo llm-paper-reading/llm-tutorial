@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1000" viewBox="0 0 900 1000" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+  <rect width="900" height="1000" fill="#ffffff"/>
+  <text x="40" y="46" font-size="26" font-weight="700" fill="#18181b">文本表示的五个阶段</text>
+  <text x="40" y="74" font-size="15" fill="#71717a">每一代都在回答同一个问题：怎样把「词 / 句子 / 文档」变成可计算、可比较的向量。</text>
+
+  <!-- stage 1 -->
+  <g>
+    <rect x="40" y="100" width="400" height="250" rx="14" fill="#f4f4f5" stroke="#d4d4d8"/>
+    <text x="64" y="138" font-size="19" font-weight="700" fill="#18181b">1. 稀疏计数</text>
+    <text x="64" y="164" font-size="14" fill="#71717a">one-hot · BoW · TF-IDF</text>
+    <text x="64" y="200" font-size="14" fill="#3f3f46">• 词表有多大，维度就有多大</text>
+    <text x="64" y="228" font-size="14" fill="#3f3f46">• 每个维度对应一个词</text>
+    <text x="64" y="256" font-size="14" fill="#3f3f46">• 可解释、无需训练</text>
+    <text x="64" y="284" font-size="14" fill="#3f3f46">• 稀疏、无相似性概念</text>
+    <text x="64" y="320" font-size="13" fill="#52525b">代表：TF-IDF + 线性模型 / BM25</text>
+  </g>
+
+  <!-- stage 2 -->
+  <g>
+    <rect x="460" y="100" width="400" height="250" rx="14" fill="#f4f4f5" stroke="#d4d4d8"/>
+    <text x="484" y="138" font-size="19" font-weight="700" fill="#18181b">2. 共现与低秩</text>
+    <text x="484" y="164" font-size="14" fill="#71717a">LSA · 共现矩阵 · SVD</text>
+    <text x="484" y="200" font-size="14" fill="#3f3f46">• 用「一起出现」定义相似</text>
+    <text x="484" y="228" font-size="14" fill="#3f3f46">• 对共现矩阵做 SVD 降维</text>
+    <text x="484" y="256" font-size="14" fill="#3f3f46">• 得到低维、稠密表示</text>
+    <text x="484" y="284" font-size="14" fill="#3f3f46">• 仍以词为基本单位</text>
+    <text x="484" y="320" font-size="13" fill="#52525b">代表：LSA / LSI / 主题模型 LDA</text>
+  </g>
+
+  <!-- stage 3 -->
+  <g>
+    <rect x="40" y="370" width="400" height="250" rx="14" fill="#ecfdf5" stroke="#6ee7b7"/>
+    <text x="64" y="408" font-size="19" font-weight="700" fill="#065f46">3. 静态词向量</text>
+    <text x="64" y="434" font-size="14" fill="#047857">word2vec · GloVe · FastText</text>
+    <text x="64" y="470" font-size="14" fill="#3f3f46">• 每个词一个固定向量</text>
+    <text x="64" y="498" font-size="14" fill="#3f3f46">• 用上下文预测或共现拟合</text>
+    <text x="64" y="526" font-size="14" fill="#3f3f46">• 相似度、类比可计算</text>
+    <text x="64" y="554" font-size="14" fill="#3f3f46">• 多义词仍共用一个向量</text>
+    <text x="64" y="590" font-size="13" fill="#52525b">代表：Skip-gram / CBOW / GloVe / FastText</text>
+  </g>
+
+  <!-- stage 4 -->
+  <g>
+    <rect x="460" y="370" width="400" height="250" rx="14" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="484" y="408" font-size="19" font-weight="700" fill="#1e40af">4. 上下文词向量</text>
+    <text x="484" y="434" font-size="14" fill="#1d4ed8">ELMo · BERT · GPT</text>
+    <text x="484" y="470" font-size="14" fill="#3f3f46">• 同一个词随上下文变化</text>
+    <text x="484" y="498" font-size="14" fill="#3f3f46">• 深层 Transformer 编码</text>
+    <text x="484" y="526" font-size="14" fill="#3f3f46">• 预训练 + 微调范式</text>
+    <text x="484" y="554" font-size="14" fill="#3f3f46">• 词向量变成「隐状态」</text>
+    <text x="484" y="590" font-size="13" fill="#52525b">代表：ELMo / BERT / GPT 隐状态</text>
+  </g>
+
+  <!-- stage 5 -->
+  <g>
+    <rect x="40" y="640" width="820" height="230" rx="14" fill="#fff7ed" stroke="#fdba74"/>
+    <text x="64" y="678" font-size="19" font-weight="700" fill="#9a3412">5. 句子 / 文档 / LLM embedding</text>
+    <text x="64" y="704" font-size="14" fill="#c2410c">Sentence-BERT · SimCSE · E5 · 通用 embedding 模型</text>
+    <text x="64" y="740" font-size="14" fill="#3f3f46">• 对比学习训练句向量，一句 / 一段 / 一篇一个向量</text>
+    <text x="64" y="768" font-size="14" fill="#3f3f46">• 面向语义检索、聚类、RAG 与推荐；LLM 隐状态也可直接做 embedding</text>
+    <text x="64" y="796" font-size="14" fill="#3f3f46">• 长文本仍需切块、聚合；领域适配与 hard negative 很重要</text>
+    <text x="64" y="832" font-size="13" fill="#52525b">代表：Sentence-BERT / SimCSE / E5 / BGE / MTEB 评测</text>
+  </g>
+
+  <text x="40" y="916" font-size="14" fill="#52525b">一条主线：从「词表里的一个位置」走向「由上下文算出的语义向量」。</text>
+  <text x="40" y="946" font-size="14" fill="#52525b">代价是算力、存储与评测复杂度同步上升；没有一种表示能通吃所有任务。</text>
+</svg>

@@ -1,0 +1,386 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# GPTQ 与投机解码：LLM 推理加速的两条路
+
+大模型推理有两个不同的瓶颈，混在一起谈「加速」很容易得出错误结论：
+
+- **显存带宽**：自回归解码每生成一个 token，都要把巨量权重从 HBM 读进计算单元。batch size 为 1 时，矩阵-向量乘法是典型的 memory-bound，算力大量闲置，时间花在搬权重上；
+- **串行解码**：自回归模型一次只能生成一个 token，解码 $K$ 个 token 就要跑 $K$ 次前向。即使单步很快，串行次数也把延迟锁死。
+
+**GPTQ** 和**投机解码（speculative decoding）**分别攻击这两个瓶颈：前者把权重压小，让每次加载的字节数变少；后者用 draft model 一次起草多个 token，再由 target model 并行验证<Cite n={[1,2]} />。理解这两条路线，关键是理解它们各自改变了什么、又没有改变什么。
+
+<figure className="my-6">
+  <img src="./fig-1-gptq-perplexity.svg" alt="GPTQ 在 OPT 与 BLOOM 模型族上的困惑度对比：左图 OPT 4-bit，右图 BLOOM 3-bit；随模型增大，GPTQ 的 WikiText2 困惑度贴近 FP16 基线，而 RTN 在 3-bit 下急剧恶化，部分点超出坐标范围" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GPTQ 在 OPT 与 BLOOM 模型族上的困惑度对比：左图 OPT 4-bit，右图 BLOOM 3-bit；随模型增大，GPTQ 的 WikiText2 困惑度贴近 FP16 基线，而 RTN 在 3-bit 下急剧恶化，部分点超出坐标范围</span>
+    <span className="figure-caption-source">图源：Frantar et al., <em>GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers</em>（arXiv:2210.17323）Figure 1</span>
+  </figcaption>
+</figure>
+
+这张图先给了一个重要直觉：**量化难度与模型规模不是简单的「越大越难」**。OPT 与 BLOOM 的趋势都显示，更大的模型通常更容易被量化到低比特；真正拉开差距的是方法——RTN（round-to-nearest）在 3-bit 下崩溃，GPTQ 仍能维持可用的困惑度<Cite n={1} />。
+
+## 一、GPTQ：用近似二阶信息做一次性量化
+
+### 1.1 问题设定：逐层重建，而不是重新训练
+
+GPTQ 属于**训练后量化（post-training quantization, PTQ）**：不更新模型参数，只用一小批校准数据，把权重从 FP16 压到 3–4 bit<Cite n={1} />。它的基本框架是逐层重建：对第 $\ell$ 个线性层，给定权重 $W_\ell$ 和一小批输入 $X_\ell$，寻找量化权重 $\widehat W$，使该层的输出误差最小<Cite n={1} />：
+
+$$
+\arg\min_{\widehat W}
+\left\|
+WX-\widehat W X
+\right\|_2^2.
+$$
+
+这个目标只关心**层输出**，不关心单个权重与原始值的距离。因此它允许为了整体输出误差而「故意量化错」某些权重，再用剩余权重补偿。GPTQ 的实验设置是：校准集为 C4 数据集的 128 段、每段 2048 token；量化网格为 per-row 非对称 min-max；整个流程在单张 80GB A100 上完成<Cite n={1} />。
+
+### 1.2 OBQ：逐权重量化 + 逆 Hessian 补偿
+
+GPTQ 的直接前身是 **OBQ（Optimal Brain Quantization）**<Cite n={3} />。OBQ 把上述目标按行拆开，每次量化一个权重 $w_q$，同时更新所有尚未量化的权重，以补偿这次量化带来的误差。对应的二次型 Hessian 为 $H_F=2X_FX_F^\top$，其中 $F$ 是剩余未量化权重的集合。OBQ 的贪心选择与最优更新为<Cite n={[1,3]} />：
+
+$$
+w_q=\arg\min_{w_q}
+\frac{\left(\operatorname{quant}(w_q)-w_q\right)^2}
+{\left[H_F^{-1}\right]_{qq}},
+\qquad
+\delta_F=
+-\frac{w_q-\operatorname{quant}(w_q)}
+{\left[H_F^{-1}\right]_{qq}}
+\cdot
+\left(H_F^{-1}\right)_{:,q}.
+$$
+
+直觉是：分母 $\left[H_F^{-1}\right]_{qq}$ 衡量「量化这个权重对输出的敏感度」，敏感度低的权重先量化；量化误差再按 Hessian 逆的方向传播到剩余权重。每量化一个权重，OBQ 用一步高斯消元从逆矩阵中删掉对应的行与列，避免重新求逆<Cite n={[1,3]} />。
+
+问题在复杂度：对一个 $d_{\text{row}}\times d_{\text{col}}$ 的权重矩阵，OBQ 的运行时间是 $O(d_{\text{row}}\cdot d_{\text{col}}^3)$。ResNet-50（25M 参数）在单卡上约 1 小时，尚可接受；到几十亿、上千亿参数就完全不可行<Cite n={1} />。
+
+### 1.3 GPTQ 的三个关键改动
+
+GPTQ 没有换目标函数，而是把 OBQ 的计算结构改造成能扩展到 175B 的形态。论文明确列出三步<Cite n={1} />：
+
+**第一步：固定量化顺序（Arbitrary Order Insight）。** OBQ 每行独立地按贪心顺序量化，因此不同行的未量化集合 $F$ 不同，Hessian 逆也不同。GPTQ 发现，在大型、过参数化的层上，固定顺序与贪心顺序的最终误差差别很小。于是它让**所有行共享同一个量化顺序**：$F$ 与 $H_F^{-1}$ 对所有行一致，逆矩阵的更新只需按列做 $d_{\text{col}}$ 次，而不是按权重做 $d_{\text{row}}\cdot d_{\text{col}}$ 次。复杂度从 $O(d_{\text{row}}\cdot d_{\text{col}}^3)$ 降到 $O(\max\{d_{\text{row}}\cdot d_{\text{col}}^2,d_{\text{col}}^3\})$，对大模型是几个数量级的差距<Cite n={1} />。
+
+**第二步：懒惰批量更新（Lazy Batch-Updates）。** 直接实现第一步仍然受内存带宽限制：每次更新 $H^{-1}$ 只做少量 FLOPs，却要读写巨大的矩阵，GPU 利用率很低。GPTQ 的观察是，第 $i$ 列的最终舍入决策只受这一列上的更新影响，后续列的更新此刻无关。因此它可以一次处理 $B=128$ 列，把更新限制在这个列块与对应的 $B\times B$ 子矩阵内；等整块处理完，再对全矩阵做一次全局更新<Cite n={1} />。这不减少理论计算量，但把内存访问模式变得对 GPU 友好，实践中带来约一个数量级的加速<Cite n={1} />。
+
+**第三步：Cholesky 重表述（Cholesky Reformulation）。** 大模型上反复应用逆矩阵更新会累积数值误差，使 $H_F^{-1}$ 变得不定，算法沿错误方向更新剩余权重，某一层可能被彻底量化坏。GPTQ 注意到，实际只需要 $H^{-1}$ 的某些行，而这些行可以通过一次 Cholesky 分解稳定地预计算出来；配合对对角线加一个小阻尼（平均对角值的 1%），就能在千亿参数模型上稳定运行<Cite n={1} />。
+
+把三步合起来，GPTQ 的算法骨架是<Cite n={1} />：
+
+```text
+输入：权重 W，逆 Hessian H^{-1} = (2XX^T + λI)^{-1}，块大小 B
+Q ← 量化输出
+E ← 块内量化误差
+H^{-1} ← Cholesky(H^{-1})^T
+for 每个列块 i:
+    for j = i ... i+B-1:
+        Q[:, j] ← quant(W[:, j])                  # 量化当前列
+        E[:, j-i] ← (W[:, j] - Q[:, j]) / H^{-1}[j, j]
+        W[:, j:i+B] ← W[:, j:i+B] - E[:, j-i] · H^{-1}[j, j:i+B]
+    W[:, i+B:] ← W[:, i+B:] - E · H^{-1}[i:i+B, i+B:]   # 全局更新剩余列
+```
+
+<figure className="my-6">
+  <img src="./fig-2-procedure.svg" alt="GPTQ 的量化流程：左侧是逆 Hessian 的 Cholesky 形式，右侧是权重矩阵按列分块；按固定顺序逐块量化，未量化的列用 Hessian 逆做补偿更新" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GPTQ 的量化流程：左侧是逆 Hessian 的 Cholesky 形式，右侧是权重矩阵按列分块；按固定顺序逐块量化，未量化的列用 Hessian 逆做补偿更新</span>
+    <span className="figure-caption-source">图源：Frantar et al., <em>GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers</em>（arXiv:2210.17323）Figure 2</span>
+  </figcaption>
+</figure>
+
+这张图把「块」与「列」的关系画清楚了：每个列块内部递归地逐列量化，块处理完才做一次全局更新。左图的 Cholesky 形式不是数学装饰，而是 GPTQ 能在千亿模型上稳定运行的关键——它把数值误差控制在可接受范围内<Cite n={1} />。
+
+### 1.4 结果：175B 约 4 GPU 小时，3–4 bit
+
+GPTQ 最常被引用的三个数字是：**175B 模型约 4 GPU 小时**、**3–4 bit**、**A100 上约 3.25× / A6000 上约 4.5× 加速**<Cite n={1} />。这些数字需要拆开看。
+
+**量化时间。** 论文 Table 2 报告：OPT-175B 用 4.2 小时，BLOOM-176B 用 3.8 小时；1–3B 模型只需几分钟<Cite n={1} />。作为对照，ZeroQuant 的层间知识蒸馏在 1.3B 模型上就要约 3 小时，线性外推到 175B 是数百小时；GPTQ 把「大模型 PTQ」从不可行变成了一个下午的任务<Cite n={1} />。
+
+**困惑度。** 论文在 WikiText2 上的关键结果如下<Cite n={1} />：
+
+| 模型 | 精度 | WikiText2 困惑度 |
+|---|---|---|
+| OPT-175B | FP16 | 8.34 |
+| OPT-175B | GPTQ 4-bit | 8.37 |
+| OPT-175B | GPTQ 3-bit | 8.68 |
+| OPT-175B | RTN 4-bit | 10.54 |
+| OPT-175B | RTN 3-bit | 7.3e3（崩溃） |
+| BLOOM-176B | FP16 | 8.11 |
+| BLOOM-176B | GPTQ 4-bit | 8.21 |
+| BLOOM-176B | GPTQ 3-bit | 8.64 |
+| BLOOM-176B | RTN 4-bit | 8.37 |
+| BLOOM-176B | RTN 3-bit | 571（崩溃） |
+
+4-bit 下 GPTQ 只损失 0.03（OPT-175B）与 0.10（BLOOM-176B）的困惑度；3-bit 下 RTN 完全崩溃，GPTQ 仍能维持在 8.68/8.64。论文还指出，**更大的模型通常更容易量化**，这对实际部署是好消息，因为大模型才是最需要压缩的场景<Cite n={1} />。
+
+**显存与速度。** 3-bit 的 OPT-175B 约 63GB（含保持 FP16 的 embedding 与输出层），加上 2048 token 的 KV cache 约 9GB，总计约 72GB，可以放进单张 80GB A100；FP16 需要 5 张 80GB，LLM.int8() 需要 3 张<Cite n={[1,4]} />。生成速度方面，A100 上 3-bit 比 FP16 快 3.24×，A6000 上快 4.53×（论文摘要写作约 3.25× 与 4.5×）<Cite n={1} />。
+
+这里必须强调加速的来源：GPTQ 的 kernel 做的是「量化权重 × 全精度向量」的矩阵-向量乘，运行时动态反量化权重。**加速来自更少的显存读取，而不是更快的乘法**；论文明确说，由于主流硬件不支持 FP16×INT4 混合精度，矩阵乘本身并没有变快<Cite n={1} />。这也是为什么 GPTQ 在 batch size 1、memory-bound 的解码阶段收益最大；到了大 batch 的 prefill 阶段，计算变成 compute-bound，权重压缩的收益会下降。
+
+### 1.5 2-bit 与分组：更激进的压缩
+
+GPTQ 也能做到 2-bit 甚至三值量化，但需要更细的粒度。论文报告，3-bit 下使用 group size 1024（约多 0.02 bit）平均再降约 0.2 困惑度，group size 128（约多 0.15 bit）再降约 0.1；OPT-175B 3-bit 的 WikiText2 从 8.68 降到 8.45，距离 FP16 只差 0.11<Cite n={1} />。分组的作用是让量化网格适配局部权重分布，代价是额外的 scale/zero 存储与更复杂的 kernel。
+
+### 1.6 GPTQ 的局限
+
+1. **校准集依赖**：GPTQ 用 C4 的通用文本做校准，不需要任务数据；但如果部署分布与校准分布差异很大，低比特精度可能下降。论文的「zero-shot」说法指的是没有任务特定校准，不是没有校准数据<Cite n={1} />；
+2. **3-bit 以下风险**：2-bit 与三值量化需要更细的分组与更多技巧，精度损失不再是「可忽略」；RTN 在 3-bit 的崩溃说明低比特对方法非常敏感<Cite n={1} />；
+3. **只量化权重，不量化激活**：论文明确说当前结果不包含激活量化，因为在其目标场景中激活不是主要瓶颈；激活离群值需要 LLM.int8()、SmoothQuant、AWQ 等正交技术处理<Cite n={[1,4,5,6]} />；
+4. **kernel 与硬件支持**：加速依赖专门的反量化 kernel；没有对应 kernel 时，量化只省显存，不一定省时间<Cite n={1} />；
+5. **量化误差不会自动恢复**：GPTQ 本身不包含继续训练，量化误差不会被算法自动修正；若精度不达标，需要额外做量化感知微调或改用更细的粒度，而不是指望「再训一下就好」<Cite n={1} />。
+
+## 二、投机解码：用小模型起草，大模型并行验证
+
+### 2.1 核心观察：不是所有 token 都同样难
+
+投机解码的出发点有两个<Cite n={2} />：
+
+1. **难的生成任务里包含容易的子任务**：很多 token 可以被更小的模型高概率猜中；
+2. **大模型解码往往不是算力瓶颈，而是显存带宽与通信瓶颈**：算力有富余，可以用「增加并发」换「减少串行步数」。
+
+具体流程是：用一个更小、更快的 draft model $M_q$ 自回归生成 $\gamma$ 个候选 token；把候选序列一次性送进 target model $M_p$，并行计算每个位置的概率；然后按投机采样规则接受/拒绝候选。一次 target 前向至少产出 1 个 token，最多产出 $\gamma+1$ 个<Cite n={2} />。
+
+<figure className="my-6">
+  <img src="./fig-3-spec-illustration.svg" alt="投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token</span>
+    <span className="figure-caption-source">图源：Leviathan, Kalman, Matias, <em>Fast Inference from Transformers via Speculative Decoding</em>（arXiv:2211.17192）Figure 1</span>
+  </figcaption>
+</figure>
+
+图中第一行是理解加速的关键：target model 只跑了一次，却输出了 5 个 token。被接受的绿色 token 越多，平均每次 target 前向产出的 token 越多，串行次数越少<Cite n={2} />。
+
+### 2.2 精确性：拒绝采样如何保证分布不变
+
+投机解码最容易被误解的一点是「它是不是近似」——不是。对任意 draft 分布 $q(x)$ 与 target 分布 $p(x)$，投机采样产出的样本严格服从 $p(x)$<Cite n={2} />。
+
+规则只有两条：
+
+1. 从 $q$ 采样 $x$，以概率 $\min\left(1,\frac{p(x)}{q(x)}\right)$ 接受；
+2. 如果拒绝，从修正分布
+$$
+p'(x)=\operatorname{norm}\left(\max(0,p(x)-q(x))\right)
+$$
+重新采样。
+
+为什么成立？把「接受」与「拒绝后重采」两条路径的概率相加<Cite n={2} />：
+
+$$
+\Pr(x=x_0)
+=
+\underbrace{\min(q(x_0),p(x_0))}_{\text{接受}}
++
+\underbrace{p(x_0)-\min(q(x_0),p(x_0))}_{\text{拒绝后从 }p'\text{ 重采}}
+=
+p(x_0).
+$$
+
+这个推导不依赖 $q$ 的好坏：draft 再差，最多让接受率变低，不会改变输出分布。这是投机解码与「用小模型近似大模型」类方法的分水岭——后者用质量换速度，前者只把质量风险转化为速度风险<Cite n={2} />。
+
+### 2.3 接受率与期望产出
+
+定义接受率 $\beta_{x_{<t}}$ 为在给定前缀下接受 draft 样本的概率，$\alpha=\mathbb{E}[\beta]$。可以证明<Cite n={2} />：
+
+$$
+\beta=1-D_{\mathrm{LK}}(p,q)=\sum_x\min(p(x),q(x)),
+$$
+
+其中 $D_{\mathrm{LK}}$ 是两个分布之间的总变差型散度。直观上，$\alpha$ 就是两个分布的重叠面积：draft 越接近 target，接受率越高。
+
+若把各步的 $\beta$ 近似为独立同分布，一次投机迭代产出的 token 数服从「上限为 $\gamma+1$ 的几何分布」，期望为<Cite n={2} />：
+
+$$
+\mathbb{E}[\#\text{tokens}]
+=
+\frac{1-\alpha^{\gamma+1}}{1-\alpha}.
+$$
+
+这个式子解释了为什么 $\alpha$ 是投机解码的核心指标：$\alpha=0.8,\gamma=5$ 时，平均每次 target 前向产出约 3.36 个 token；$\alpha=0.9,\gamma=10$ 时接近 6.9 个。反过来，$\alpha$ 很低时，期望产出趋近 1，投机解码退化为普通解码，还多花了 draft 的计算<Cite n={2} />。
+
+<figure className="my-6">
+  <img src="./fig-4-spec-tokens.svg" alt="投机解码每次迭代的期望产出 token 数随接受率 α 的变化：γ 越大曲线越高，α 接近 0.9 时 γ=∞ 的曲线快速上升；Baseline 为普通解码每次 1 个 token" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">投机解码每次迭代的期望产出 token 数随接受率 α 的变化：γ 越大曲线越高，α 接近 0.9 时 γ=∞ 的曲线快速上升；Baseline 为普通解码每次 1 个 token</span>
+    <span className="figure-caption-source">图源：Leviathan, Kalman, Matias, <em>Fast Inference from Transformers via Speculative Decoding</em>（arXiv:2211.17192）Figure 2</span>
+  </figcaption>
+</figure>
+
+### 2.4 墙钟时间：不是「期望 token 数」就够了
+
+期望产出 $\frac{1-\alpha^{\gamma+1}}{1-\alpha}$ 只描述「一次 target 前向能出多少 token」，真正的墙钟加速还要算上 draft 的成本。设 $c$ 为 draft 单次前向与 target 单次前向的时间比，则一次投机迭代的成本约为 $T(c\gamma+1)$，产出期望为 $\frac{1-\alpha^{\gamma+1}}{1-\alpha}$ 个 token，因此墙钟加速比为<Cite n={2} />：
+
+$$
+\text{speedup}
+=
+\frac{1-\alpha^{\gamma+1}}{(1-\alpha)(\gamma c+1)}.
+$$
+
+这个式子给出两个重要结论<Cite n={2} />：
+
+- 当 $c\approx0$（draft 极便宜）时，加速比上限是 $\frac{1}{1-\alpha}$；$\alpha=0.9$ 时理论上最多 10×；
+- draft 不是越小越好：更大的 draft 通常有更高的 $\alpha$，但 $c$ 也更大。论文实验中，T5-large（800M）的 $\alpha=0.82$ 高于 T5-small（77M）的 $0.75$，但因为 $c=0.11$，实际加速只有 1.7×，反而低于 T5-small 的 3.4×<Cite n={2} />。
+
+论文还分析了算术操作数的变化：一次迭代要跑 $\gamma$ 次 draft 与 $\gamma+1$ 次 target（并行），总操作数可能高于普通解码；被拒绝的候选就是浪费的计算。期望操作数增加因子为<Cite n={2} />：
+
+$$
+\frac{(1-\alpha)(\gamma\hat c+\gamma+1)}{1-\alpha^{\gamma+1}},
+$$
+
+其中 $\hat c$ 是 draft 与 target 的单 token 操作数比。换句话说，**投机解码是用更多算术换更少串行步数**；只有当算力有富余、瓶颈在显存带宽或通信时，这笔交易才划算<Cite n={2} />。
+
+### 2.5 γ 怎么选
+
+$\gamma$ 是 draft 一次起草的 token 数。它越大，单次迭代的理论产出上限越高，但被拒绝的浪费也越多，且 target 的并行验证成本随 $\gamma+1$ 增长。论文给出最优 $\gamma$ 的数值求解方法：在给定 $\alpha$ 与 $c$ 下最大化上面的 speedup 式子；由于 $\gamma$ 是整数，可以直接枚举<Cite n={2} />。
+
+一些来自论文 Table 1 的示例（假设 $c=\hat c=0$）<Cite n={2} />：
+
+| 接受率 $\alpha$ | $\gamma$ | 操作数增加 | 加速比 |
+|---|---|---|---|
+| 0.6 | 2 | 1.53× | 1.96× |
+| 0.7 | 3 | 1.58× | 2.53× |
+| 0.8 | 2 | 1.23× | 2.44× |
+| 0.8 | 5 | 1.63× | 3.69× |
+| 0.9 | 2 | 1.11× | 2.71× |
+| 0.9 | 10 | 1.60× | 6.86× |
+
+这张表的读法是：**加速比与操作数增加同时上升**。$\alpha=0.9,\gamma=10$ 能到 6.86×，但操作数也增加 1.6×；如果系统没有算力富余，这个配置可能反而更慢。工程上应该根据硬件的 compute/memory 比例与 batch 大小来选 $\gamma$，而不是盲目取大<Cite n={2} />。
+
+### 2.6 实验：T5-XXL 上的 2–3×
+
+论文在 T5-XXL（11B）上做 EnDe 翻译与 CNN/DM 摘要，draft 分别用 T5-small（77M）、T5-base（250M）、T5-large（800M），在单 TPU-v4、batch size 1 下测墙钟时间<Cite n={2} />。
+
+关键结果<Cite n={2} />：
+
+| 任务 | draft | 温度 | $\gamma$ | $\alpha$ | 加速 |
+|---|---|---|---|---|---|
+| EnDe | T5-small | 0 | 7 | 0.75 | 3.4× |
+| EnDe | T5-base | 0 | 7 | 0.80 | 2.8× |
+| EnDe | T5-small | 1 | 7 | 0.62 | 2.6× |
+| CNNDM | T5-small | 0 | 5 | 0.65 | 3.1× |
+| CNNDM | T5-small | 1 | 5 | 0.53 | 2.3× |
+| CNNDM | T5-large | 1 | 3 | 0.56 | 1.7× |
+
+两个趋势值得注意：**argmax（温度 0）的接受率与加速普遍高于采样（温度 1）**，因为分布更尖、draft 更容易猜中；**更大的 draft 不一定更快**，因为 $c$ 的上升会吃掉接受率带来的收益<Cite n={2} />。
+
+论文还测试了「零成本」的近似模型：bigram 在 EnDe 上 $\alpha\approx0.2$，因为 $c\approx0$，仍有约 1.25× 加速；LaMDA 137B 用 8B draft 时 $\alpha$ 可达 0.75（温度 0）<Cite n={2} />。在论文首次发表后，Chen et al. 的独立实现在 Chinchilla 70B 上也报告了 2–2.5× 的加速，可作为这一方向的旁证<Cite n={7} />。这些结果说明，投机解码的收益不只来自「训练一个好的 draft」，也来自对任务结构的利用——重复性强的任务（摘要、对话、代码编辑）天然适合 draft<Cite n={2} />。
+
+### 2.7 投机解码的局限
+
+1. **需要算力富余**：投机解码用更多算术换更少串行步数；如果系统已经 compute-bound（大 batch prefill、张量并行通信受限），加速会消失甚至变负<Cite n={2} />；
+2. **draft 的显存与维护成本**：draft model 要额外占显存，还要与 target 使用同一 tokenizer/词表与采样标准化；多模型部署增加运维复杂度<Cite n={2} />；
+3. **接受率依赖任务与采样设置**：温度越高、分布越平，$\alpha$ 越低；开放式生成通常比翻译/摘要更难猜<Cite n={2} />；
+4. **精确性有前提**：输出分布不变的前提是拒绝采样实现正确、随机数独立、draft 与 target 的分布按同一采样方法标准化；工程实现错误会破坏这个保证<Cite n={2} />；
+5. **beam search 需要额外处理**：论文只在附录给出带性能损失的扩展方案，主流实验是采样/argmax，不是 beam search<Cite n={2} />；
+6. **KV cache 与 batch 调度**：并行验证多个候选 token 会增加瞬时 KV 占用；在连续批处理（continuous batching）系统里，draft 与 verify 的交错会改变调度策略，实际收益需要按 serving 系统重新测<Cite n={2} />。
+
+## 三、两条路线的瓶颈差异
+
+把 GPTQ 与投机解码放在同一张表里，差异不是「谁更快」，而是「各自改变了哪个量」<Cite n={[1,2]} />：
+
+| 维度 | GPTQ | 投机解码 |
+|---|---|---|
+| 攻击的瓶颈 | 显存带宽 / 权重大小 | 串行解码步数 |
+| 核心机制 | 低比特权重量化 + 反量化 kernel | draft 起草 + target 并行验证 |
+| 是否改变输出 | 会（量化误差） | 不改变分布（精确） |
+| 是否需要训练 | 否（PTQ，少量校准数据） | 否（可用现成 draft） |
+| 额外成本 | 校准、量化时间、kernel 支持 | draft 计算与显存、更多算术操作 |
+| 典型收益 | 3–4 bit，A100 约 3.25× / A6000 约 4.5× | T5-XXL 上 2–3× |
+| 最佳场景 | 单流解码、显存受限、memory-bound | 算力有富余、接受率高、串行延迟主导 |
+| 主要限制 | 低比特精度、校准分布、硬件支持 | 接受率、draft 质量、系统算力 |
+
+一个有用的统一视角是 **roofline**：
+
+- GPTQ 减少「每读一个权重所对应的字节数」，把 memory-bound 的解码推向更高的算术强度；它不减少串行步数，所以对「每 token 固定开销」没有帮助；
+- 投机解码增加「一次 target 前向处理的 token 数」，把多个串行步合并成一次并行验证；它不减少权重字节数，所以对「权重太大、装不下」没有帮助。
+
+这也解释了两者的适用边界：**显存装不下模型**时，先量化；**显存装得下但延迟高、算力闲置**时，先投机解码。两者的收益来源不同，不能简单互换<Cite n={[1,2]} />。
+
+## 四、能否叠加？
+
+原理上可以：把 target model 与 draft model 都量化，再在量化后的 target 上做投机解码。这样既减少权重读取，又减少 target 前向次数。但需要非常小心地表述收益，因为**两篇论文都没有报告「GPTQ + 投机解码」的联合实验**<Cite n={[1,2]} />。
+
+可以确定的交互有：
+
+1. **量化会改变接受率**：投机解码的接受率由 target 与 draft 的分布重叠决定；target 被量化后，分布会偏移，draft 若仍是 FP16，$\alpha$ 可能下降。要恢复接受率，draft 也应该做同分布对齐或量化<Cite n={[1,2]} />；
+2. **GPTQ 只量化权重，不量化 KV cache**：长上下文解码的 KV cache 仍是 FP16，投机解码并行验证多个候选还会瞬时增加 KV 占用；因此「量化 + 投机」并不能消除长上下文的显存压力<Cite n={[1,2]} />；
+3. **加速不是简单相乘**：GPTQ 的 3.25× 是在特定 batch/序列长度下测的，投机解码的 2–3× 是在 batch size 1 的 T5 上测的；两者叠加后的端到端加速取决于新的瓶颈落在哪里。如果量化后系统变成 compute-bound，投机解码的额外算术可能吃掉收益<Cite n={[1,2]} />；
+4. **系统复杂度叠加**：反量化 kernel、draft 调度、并行验证、KV 管理要一起工作；任何一处的开销都可能抵消理论收益<Cite n={[1,2]} />。
+
+因此更准确的表述是：**两者在原理上正交、可以组合，但组合收益需要按目标硬件与 serving 系统实测，不能把 3.25× 与 2–3× 直接相乘**。
+
+## 五、校准、接受率与系统成本：三个容易被低估的变量
+
+### 5.1 校准分布决定 GPTQ 的精度下限
+
+GPTQ 的校准集是 128 段 C4 文本，每段 2048 token；论文强调不使用任务特定数据，因此结果算「zero-shot」<Cite n={1} />。这不意味着校准数据不重要：Hessian 由校准输入 $X$ 决定，校准分布与部署分布差得越远，逐层重建的最优解越可能偏离真实推理时的最优解。
+
+实践上的推论是：
+
+- 领域迁移明显时（代码、数学、多语言、长文档），应检查校准集是否需要覆盖目标分布；
+- 低比特（3-bit 及以下）对校准更敏感，4-bit 通常更稳；
+- 分组（group size 128/1024）可以缓解局部分布差异，但会增加元数据与 kernel 复杂度<Cite n={1} />。
+
+### 5.2 接受率决定投机解码的收益上限
+
+投机解码的加速上限由 $\alpha$ 决定：$c\approx0$ 时约为 $\frac{1}{1-\alpha}$。$\alpha=0.5$ 时上限只有 2×，$\alpha=0.9$ 时上限 10×<Cite n={2} />。
+
+影响 $\alpha$ 的因素包括：
+
+- **draft 与 target 的分布距离**：同架构、同数据训练的小模型通常更接近；
+- **采样温度**：温度越低，分布越尖，$\alpha$ 越高；
+- **任务可预测性**：翻译、摘要、代码补全等结构化任务的 $\alpha$ 通常高于开放式创作；
+- **上下文长度**：长上下文下 draft 更容易偏离，且 target 验证的 KV 读取成本更高<Cite n={2} />。
+
+### 5.3 系统成本决定「理论加速」能否落地
+
+两篇论文的实验环境都相对理想：GPTQ 在单张 A100 上测单流生成，投机解码在单 TPU-v4、batch size 1 上测 T5。真实 serving 系统还要考虑（连续批处理与 KV cache 管理可参考站内 [vLLM 精读](/papers/vllm)）<Cite n={[1,2]} />：
+
+- **batching**：大 batch 会把解码从 memory-bound 推向 compute-bound，GPTQ 的权重压缩收益下降，投机解码的额外算术也更难被吸收；
+- **并行策略**：张量并行/流水并行下，通信开销可能成为新瓶颈，量化与投机解码的收益都会被稀释；
+- **kernel 支持**：GPTQ 需要专门的反量化 kernel；投机解码需要高效的并行验证与 KV 管理；
+- **SLO**：吞吐与延迟是不同目标。投机解码主要降低单流延迟，对总吞吐不一定有利；GPTQ 同时降低显存与延迟，但可能牺牲精度<Cite n={[1,2]} />。
+
+## 六、实践上怎么选
+
+可以按下面的决策顺序：
+
+1. **模型装不下 / 显存是硬约束**：先做 GPTQ 4-bit，必要时 3-bit + group size 128；用目标领域的校准集与评测集验证精度<Cite n={1} />；
+2. **模型装得下，但单流延迟高、GPU 利用率低**：评估投机解码；先用同家族小模型做 draft，测 $\alpha$ 与 $c$，再按 speedup 公式选 $\gamma$<Cite n={2} />；
+3. **吞吐优先、batch 很大**：两者收益都可能下降；先确认瓶颈是 compute、memory 还是通信，再决定是否值得引入额外复杂度<Cite n={[1,2]} />；
+4. **长上下文 / 大 KV cache**：GPTQ 只压权重，KV 仍是 FP16；投机解码还会增加瞬时 KV 占用。此时应优先考虑 KV cache 量化、分页管理等系统层技术，而不是指望这两个方法解决全部问题<Cite n={[1,2]} />；
+5. **要组合**：先量化 target，再重新测 draft 的接受率；不要假设 FP16 下的 $\alpha$ 与 $\gamma$ 仍然最优<Cite n={[1,2]} />。
+
+## 七、局限与边界
+
+1. **GPTQ 的精度不是无条件「可忽略」**：4-bit 在 175B 上困惑度损失很小，但在小模型、领域迁移、3-bit 以下场景可能明显；论文自己也报告了 OPT-66B 因早期层大量 dead units 而更难量化<Cite n={1} />；
+2. **GPTQ 的加速依赖 kernel 与硬件**：没有混合精度支持时，矩阵乘本身不变快，收益来自显存读取；在 compute-bound 场景收益有限<Cite n={1} />；
+3. **投机解码不是「免费加速」**：它增加算术操作、需要 draft 显存、依赖接受率；在算力紧张或 batch 很大时可能不划算<Cite n={2} />；
+4. **精确性不等于实用性**：输出分布不变是很强的保证，但如果 $\alpha$ 太低，精确的投机解码可能比普通解码更慢；精确性解决的是「质量风险」，不是「速度风险」<Cite n={2} />；
+5. **两篇论文的评测口径不同**：GPTQ 主要测困惑度与零样本任务，投机解码主要测翻译/摘要的墙钟时间；不能把「3.25×」与「2–3×」放在同一张榜上横向排名<Cite n={[1,2]} />；
+6. **组合缺少公开证据**：量化 + 投机的交互（接受率变化、KV 占用、kernel 开销）没有在这两篇论文中系统评估；任何组合收益都应视为工程假设，而非论文结论<Cite n={[1,2]} />。
+
+## 小结
+
+- **GPTQ** 用 OBQ 的逐权重补偿思想，加上固定顺序、128 列块更新与 Cholesky 重表述，把 175B 模型的量化压到约 4 GPU 小时；3–4 bit 下困惑度接近 FP16，3-bit OPT-175B 可放进单张 80GB A100，A100/A6000 上约 3.25×/4.5× 加速<Cite n={1} />；
+- **投机解码** 用 draft model 起草 $\gamma$ 个 token，target model 并行验证，通过拒绝采样保证输出分布严格不变；T5-XXL 上报告 2–3× 加速，接受率 $\alpha$ 与 draft 成本 $c$ 共同决定收益<Cite n={2} />；
+- 两者攻击不同瓶颈：GPTQ 减少权重字节数，投机解码减少串行步数；一个改变输出（量化误差），一个不改变分布（精确）<Cite n={[1,2]} />；
+- 原理上可以叠加，但收益不是简单相乘；量化会改变接受率，KV cache 与系统调度是共同瓶颈，公开论文没有联合实验<Cite n={[1,2]} />；
+- 实践上先判断瓶颈：显存不够先量化，算力闲置且延迟高再投机；大 batch、长上下文与 compute-bound 场景要重新评估<Cite n={[1,2]} />。
+
+这两篇论文的共同启示是：**推理加速不是单一数字，而是对瓶颈的精确诊断**。GPTQ 把「权重太大」变成「权重更小但需要反量化」，投机解码把「串行太多」变成「并行验证但多算一些」；它们都改变了成本结构，而不是凭空消除成本。把它与 AWQ、SmoothQuant、LLM.int8() 等正交工作放在一起看，才能拼出完整的 LLM 推理优化版图<Cite n={[1,2,4,5,6]} />。
+
+## 参考资料
+
+<References>
+1. Frantar, E., Ashkboos, S., Hoefler, T., Alistarh, D. (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*. ICLR 2023. arXiv: [2210.17323](https://arxiv.org/abs/2210.17323). —— 主论文：OBQ、逆 Hessian 补偿、固定顺序、块更新、Cholesky、175B / 4 GPU 小时、3–4 bit、困惑度与加速结果、Figure 1/2。
+2. Leviathan, Y., Kalman, M., Matias, Y. (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023. arXiv: [2211.17192](https://arxiv.org/abs/2211.17192). —— 投机解码：draft/verify、拒绝采样与精确分布、接受率、期望 token 数、墙钟加速公式、T5-XXL 2–3× 实验、Figure 1/2。
+3. Frantar, E., Singh, S. P., Alistarh, D. (2022). *Optimal Brain Compression: A Framework for Accurate Post-Training Quantization and Pruning*. NeurIPS 2022. arXiv: [2208.11580](https://arxiv.org/abs/2208.11580). —— OBQ 的逐权重量化与逆 Hessian 补偿框架，GPTQ 的直接前身。
+4. Dettmers, T., Lewis, M., Belkada, Y., Zettlemoyer, L. (2022). *LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale*. NeurIPS 2022. arXiv: [2208.07339](https://arxiv.org/abs/2208.07339). —— 激活离群值与 8-bit 矩阵乘，GPTQ 的 RTN 基线与显存对照。
+5. Lin, J. et al. (2024). *AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration*. MLSys 2024. arXiv: [2306.00978](https://arxiv.org/abs/2306.00978). —— 激活感知权重量化，GPTQ 之后的重要改进。
+6. Xiao, G. et al. (2023). *SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models*. ICML 2023. arXiv: [2211.10438](https://arxiv.org/abs/2211.10438). —— 激活离群值平滑与 W8A8 量化，与 GPTQ 的权重量化正交。
+7. Chen, C., Borgeaud, S., Irving, G., Lespiau, J.-B., Sifre, L., Jumper, J. M. (2023). *Accelerating Large Language Model Decoding with Speculative Sampling*. arXiv: [2302.01318](https://arxiv.org/abs/2302.01318). —— 投机采样在 Chinchilla 70B 上的独立实现，报告 2–2.5× 加速，作为主论文结果的旁证。
+</References>

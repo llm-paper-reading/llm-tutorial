@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="620" viewBox="0 0 980 620" role="img" aria-labelledby="title desc">
+  <title id="title">GAN 的模式崩溃与训练循环</title>
+  <desc id="desc">左图真实分布有五个模态，右图生成器把概率集中到一个模态；下方展示判别器变强、生成器追逐少数模式、其他模式梯度变弱的循环。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b" />
+    </marker>
+    <marker id="arrow-red" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#D55E00" />
+    </marker>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 24px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .subtitle { font: 14px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .label { font: 700 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .small { font: 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .tiny { font: 11px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #71717a; }
+      .panel { fill: #ffffff; stroke: #e4e4e7; stroke-width: 1.5; }
+      .axis { stroke: #a1a1aa; stroke-width: 1.5; }
+      .real { fill: #dbeafe; stroke: #0072B2; stroke-width: 2; }
+      .fake { fill: #fce7f3; stroke: #CC79A7; stroke-width: 2; }
+      .step { fill: #f8fafc; stroke: #d4d4d8; stroke-width: 1.5; }
+      .connector { fill: none; stroke: #52525b; stroke-width: 2; marker-end: url(#arrow); }
+      .loop { fill: none; stroke: #D55E00; stroke-width: 2; stroke-dasharray: 7 5; marker-end: url(#arrow-red); }
+    </style>
+  </defs>
+
+  <rect class="bg" width="980" height="620" rx="20" />
+  <text class="title" x="40" y="48">模式崩溃：生成器只学会少数模态</text>
+  <text class="subtitle" x="40" y="74">真实数据有多个模态时，生成器可能把大量 z 映射到同一小片区域，覆盖越来越窄。</text>
+
+  <rect class="panel" x="40" y="98" width="420" height="232" rx="16" />
+  <text class="label" x="62" y="128">真实分布 p_data</text>
+  <line class="axis" x1="72" y1="286" x2="430" y2="286" />
+  <line class="axis" x1="72" y1="286" x2="72" y2="160" />
+  <path class="real" d="M 82 286 C 92 286 94 220 106 220 C 118 220 120 286 130 286 Z" />
+  <path class="real" d="M 158 286 C 168 286 170 220 182 220 C 194 220 196 286 206 286 Z" />
+  <path class="real" d="M 234 286 C 244 286 246 220 258 220 C 270 220 272 286 282 286 Z" />
+  <path class="real" d="M 310 286 C 320 286 322 220 334 220 C 346 220 348 286 358 286 Z" />
+  <path class="real" d="M 386 286 C 396 286 398 220 410 220 C 422 220 424 286 434 286 Z" />
+  <text class="small" x="190" y="310">五个模态都有数据</text>
+  <text class="tiny" x="414" y="310">x</text>
+
+  <rect class="panel" x="520" y="98" width="420" height="232" rx="16" />
+  <text class="label" x="542" y="128">生成分布 p_g</text>
+  <line class="axis" x1="552" y1="286" x2="910" y2="286" />
+  <line class="axis" x1="552" y1="286" x2="552" y2="160" />
+  <path class="fake" d="M 638 286 C 648 286 650 170 662 170 C 674 170 676 286 686 286 Z" />
+  <path class="fake" d="M 714 286 C 720 286 721 272 726 272 C 731 272 732 286 738 286 Z" />
+  <text class="small" x="620" y="310">大量 z 挤到同一个模态</text>
+  <text class="tiny" x="894" y="310">x</text>
+
+  <text class="label" x="40" y="376">训练中常见的恶性循环</text>
+
+  <rect class="step" x="60" y="398" width="250" height="96" rx="14" />
+  <text class="label" x="82" y="430">1. D 很快分开真假</text>
+  <text class="small" x="82" y="454">D 接近最优，G 的梯度变小</text>
+  <text class="small" x="82" y="476">JS 散度在支撑不重叠时接近常数</text>
+
+  <rect class="step" x="365" y="398" width="250" height="96" rx="14" />
+  <text class="label" x="387" y="430">2. G 只追少数模式</text>
+  <text class="small" x="387" y="454">当前最容易骗过 D 的样本</text>
+  <text class="small" x="387" y="476">被反复生成，其他模式被忽略</text>
+
+  <rect class="step" x="670" y="398" width="250" height="96" rx="14" />
+  <text class="label" x="692" y="430">3. 其他模式信号更弱</text>
+  <text class="small" x="692" y="454">覆盖不足又让 D 更容易区分</text>
+  <text class="small" x="692" y="476">生成分布进一步收窄</text>
+
+  <path class="connector" d="M 310 446 L 361 446" />
+  <path class="connector" d="M 615 446 L 666 446" />
+  <path class="loop" d="M 795 494 L 795 548 L 185 548 L 185 498" />
+  <text class="small" x="380" y="528">重复：覆盖越来越窄</text>
+
+  <text class="tiny" x="40" y="600">注：示意图用于说明失败模式，不代表真实训练中唯一的动力学。</text>
+</svg>

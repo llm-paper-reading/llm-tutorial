@@ -4,6 +4,16 @@
 
 - 运行 `npm run build` 前先停掉 dev server（`lsof -ti:3742 | xargs kill`）：build 与 dev 同时跑会双份编译，内存峰值翻倍。
 - dev server 的 Turbopack 缓存（`.next/dev/`）会随文件改动持续膨胀，超过 2–3GB 时停掉 dev server 后 `rm -rf .next/dev` 再重启；该目录不影响 `out/` 静态产物，重启后增量重建。
+- 站内搜索索引由 `postbuild` 写入 `out/pagefind`，dev server 不直接服务 `out/`。`npm run dev` 的 `predev` 会把最近一次构建的索引同步到 `public/pagefind`（已在 `.gitignore` 中忽略），所以开发期搜索用的是构建快照。
+- 不想重新 `npm run build` 时，可在 dev server 运行中用 `npm run search:dev` 从当前 dev 页面重新抓取并生成索引；新增或修改内容后执行一次即可让搜索反映最新页面。
+
+## 质量检查
+
+- 提交前运行 `npm run check`：依次执行 ESLint、`tsc --noEmit` 与内容检查。
+- 内容检查脚本为 `scripts/check-content.mjs`，覆盖：论文 `meta.ts` 必填字段、标签数量 / 重复 / 注册情况、`<Cite>` 与 `<References>` 的悬空编号、MDX 图片路径、站内链接目标。
+- 文件大小检查：单张图片超过 1 MB 警告、超过 2 MB 报错；确有必要的超长截图可在脚本的 `imageSizeExceptions` 中登记上限与原因。单个 `page.mdx` 超过 150 KB 警告、超过 300 KB 报错，优先拆分或压缩。
+- CI 在 `.github/workflows/ci.yml` 中对 PR 执行 lint、typecheck、内容检查与完整构建；`deploy.yml` 仍只负责合并后的 Pages 部署。
+- ESLint 使用 `eslint-config-next` 的 flat config；React 19 的 `set-state-in-effect`、`immutability`、`refs` 规则暂列为 warning，新增代码不应再引入同类问题。
 
 ## 教程与论文图片规范
 
@@ -13,14 +23,39 @@
 - 从论文抽图时去掉论文自带的 caption，在 MDX 页面中使用本站统一风格的中文图注。
 - **抽图必须用 `pdf-figure-extract` skill**（https://github.com/llm-paper-reading/pdf-figure-extract，独立维护），不要手估坐标直接裁——历史上 24 张图因手估 bbox 出现贴边裁字（顶部/底部文字被切一半）或图区误判（把正文、页眉、表格裁进图里）。安装：`npx skills add llm-paper-reading/pdf-figure-extract`，或把仓库中的 `skills/pdf-figure-extract/` 目录复制到项目的 `.claude/skills/` 下；用法、`--clip` 与双栏 / 特殊图注等已知坑见 skill 的 `SKILL.md`，此处不重复。
 
+## 新增论文流程
+
+1. **检索与选题**：先用 `web-access` 的浏览器模式检索（不使用 `WebSearch`），确认论文 / 报告 / 官方博客的一手来源，并检查站内是否已有同主题精读，避免重复收录。
+2. **下载并核对原始资料**：把 PDF 下载到临时目录（如 `/tmp/<slug>.pdf`），不要放进 `public/`；用 arXiv API 核对编号、标题、作者、首次提交与最近修订时间，会议论文核对官网或 `openaccess.thecvf.com` 的届次与年份，官方博客 / 报告确认标题、机构与发布日期。
+3. **通读与取证**：读摘要、引言、方法、实验与局限，列出核心贡献、关键数字、图表编号和不确定处；后续正文与引用都以原文为准，不凭摘要或二手转述补细节。
+4. **定 slug 与目录**：slug 同时作为路由与图片目录名，三者保持一致——`src/app/papers/<slug>/meta.ts`、`src/app/papers/<slug>/page.mdx`、`public/papers/<slug>/`。
+5. **写 `meta.ts`**：至少包含 `slug`、`title`、`navTitle`、`paperTitle`、`desc`、`motivation`、`tags`、`icon`、`authors`、`venue`、`year`、`publishedAt`、`updatedAt`、`arxivUrl`、`sourceType`、`sourceUrl`、`codeUrl` 等字段。`motivation` 第一句写「痛点」并以「。」结尾，第二句起写「突破」；无 arXiv 的资料必须填 `date`（`YYYY-MM`），并用 `sourceType: "blog" | "report"` 区分。
+6. **抽图**：按「教程与论文图片规范」用 `pdf-figure-extract` 从下载的 PDF 抽取到 `public/papers/<slug>/`，抽完执行 `check_border.py` 并逐张预览，确认无论文 caption、页眉或正文残留。
+7. **写 `page.mdx`**：固定使用 `import paper from "./meta"`、`paperMetadata`、`export const metadata` 与 `<PaperHeader slug={paper.slug} />`；正文重要论断加 `<Cite>`，图片使用站点统一的 `<figure>` 结构，末尾用 `<References>` 列出来源，并补充站内相关教程 / 精读链接。
+8. **注册到 `src/lib/papers.ts`**：新增 `import <var> from "@/app/papers/<slug>/meta"`，并把变量加入 `papers` 数组；漏加会导致页面不进入导航、搜索与 sitemap。
+9. **校验标签**：
+   - 每篇 `meta.ts` 至少 5 个 `tags`，且每个标签都要与论文内容直接相关，不为凑数堆砌无关关键词。
+   - 标签名必须来自 `src/lib/paper-tags.ts` 的 `KEYWORDS`；新增标签先在该文件注册 `name`、`english`、`icon`、`hint`，再在 `meta.ts` 中引用。
+   - 同一篇论文内标签不得重复；系列标签（如 `DeepSeek 系列`、`Qwen 系列`）不要超过一个，其余标签应覆盖架构、训练目标、任务、数据类型或应用场景等不同维度。
+   - 时序论文建议组合「时间序列 + 时序基础模型 / 概率预测 / 长时序预测 + 自监督学习 / 预训练 / 高效训练」；视觉与世界模型论文使用「视觉 / 视频 / 世界模型 / 机器人」等更具体的标签，不要只写「基础架构」。
+   - 可参考论文平台的结构化关键词做候选：arXiv 主分类 / 交叉分类、OpenReview 的 keywords、ACM CCS / IEEE Index Terms、官方仓库 topics；但必须映射到本站 `KEYWORDS`，不直接照搬，也不把平台分类当作论文结论。
+   - 调整后遍历 `src/app/papers/*/meta.ts` 做一致性检查：每篇至少 5 个、无重复、且全部能在 `KEYWORDS` 中找到对应条目。
+10. **可选 FAQ**：需要常见问题区块时新增 `src/app/papers/<slug>/faq.ts`，并在 `src/lib/paper-faq.ts` 中 import 后加入 `paperFAQBySlug` 映射。
+11. **验证与构建**：检查 MDX / KaTeX 可编译、`Cite` 编号与 `<References>` 一一对应、图片路径存在、`npx tsc --noEmit` 通过；按「构建与开发服务器」先停 dev server，再执行 `npm run build`，确认 `out/papers/<slug>/index.html`、图片产物与 Pagefind 页数正确，最后重启 dev server 并访问 `/papers/<slug>/` 确认返回 200。
+
 ## 知识溯源与引用规范
 
 - 教程和论文页面的重要知识点必须添加引用，包括核心定义、算法公式、模型结构、训练流程、实验数字、参数规模、benchmark 结果和关键结论。
 - 引用优先使用一手来源：原始论文、官方技术报告、官方文档、官方博客、项目 README、模型卡；第三方博客只能作为补充。
 - 参数量、训练 token 数、GPU hours、benchmark 分数、上下文长度、吞吐提升等数字必须可追溯到明确来源；不确定时使用“报告称”“论文给出”等限定表达。
 - 不补造未公开细节，包括 loss、teacher routing、数据配比、训练超参、系统架构等。
+- 转述论文、博客或官方资料时忠于原文：不擅自补充原文未明确陈述的内容，自己的解释要与原文事实区分；关键术语首次出现时保留原始英文词，如“周模式（weekly pattern）”“满意化（satisficing）”。
 - 页面末尾尽量使用 `<References>` 统一列出来源，并说明每个来源支撑的内容；“参考资料”标题不纳入正文章节编号，统一写作 `## 参考资料`。
 - 正文中的重要论断应在句末添加引用角标 `<Cite n={N} />`（多条用 `<Cite n={[1,4]} />`），编号与 `<References>` 列表条目一一对应；核心定义、公式、实验数字、benchmark 结果、关键结论必须带角标，同一论断只在首次出现处标注，小结/表格/FAQ 等汇总内容不重复标注。
+- 引用位置采用 ML 会议（NeurIPS / ICML / ICLR）的常规写法：`<Cite>` 紧跟它所支撑的词、短语或分句，而不是句末标点之后。
+  - 引用覆盖整句时，写在句末标点前：`...<Cite n={1} />。`
+  - 引用只支撑句中的某个论断时，写在对应论断后、后续标点或连接词前：`...<Cite n={1} />，...`
+  - 不要写成 `...。<Cite n={1} />`。冒号引出的列表或公式：引用支撑引导句中的论断时，放在冒号前（`包括三类方法<Cite n={1} />：`）；引用支撑整个列表/公式时，放在内容结束之后（`...；Transformer<Cite n={1} />。`）；不要悬在冒号后、列表前（`包括：<Cite n={1} />`）。表格、标题、小结不重复标注。
 - 站内已有相关教程或精读时，优先添加内部链接。
 - 不同 harness、token budget、工具条件或评测口径下的结果，不直接横向排名。
 - 追加引用时，若论文提供 tex 源（如 arXiv 源码），先读原文的 `\citep{...}` 使用位置与 `thebibliography` 的映射，再按正文短语反查对应工作，不凭印象补 arXiv 编号。

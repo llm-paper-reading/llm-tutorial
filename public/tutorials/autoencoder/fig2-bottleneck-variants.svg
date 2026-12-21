@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+  <title id="title">欠完备、过完备与去噪自编码器的对比</title>
+  <desc id="desc">欠完备瓶颈压缩信息、保留主要因素；过完备瓶颈可退化为恒等映射；去噪自编码器从被破坏的输入恢复干净信号。</desc>
+  <defs>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 23px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .subtitle { font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .card-title { font: 700 15px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .note { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .desc { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #3f3f46; }
+      .pill-text { font: 700 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #3f3f46; }
+      .card-blue { fill: #f8fbff; stroke: #bfdbfe; stroke-width: 1.5; }
+      .card-orange { fill: #fffaf3; stroke: #fed7aa; stroke-width: 1.5; }
+      .card-green { fill: #f7fdf9; stroke: #bbf7d0; stroke-width: 1.5; }
+      .pill-blue { fill: #dbeafe; }
+      .pill-orange { fill: #ffedd5; }
+      .pill-green { fill: #dcfce7; }
+      .wire { stroke: #cbd5e1; stroke-width: 1.1; opacity: 0.75; }
+      .dot { fill: #0072B2; }
+      .dot-latent { fill: #CC79A7; }
+      .dot-out { fill: #009E73; }
+      .dot-bad { fill: #ef4444; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1000" height="420" rx="20" />
+  <text class="title" x="40" y="44">瓶颈宽度与输入破坏，决定模型学到什么</text>
+  <text class="subtitle" x="40" y="70">同样是重构目标，约束不同，学到的表征就不同。</text>
+
+  <!-- 欠完备 -->
+  <rect class="card-blue" x="32" y="96" width="312" height="294" rx="16" />
+  <text class="card-title" x="56" y="126">欠完备：k &lt; d</text>
+
+  <g class="wire">
+    <path d="M76 168 L186 204" /><path d="M76 168 L186 222" />
+    <path d="M76 186 L186 204" /><path d="M76 186 L186 222" />
+    <path d="M76 204 L186 204" /><path d="M76 204 L186 222" />
+    <path d="M76 222 L186 204" /><path d="M76 222 L186 222" />
+    <path d="M76 240 L186 204" /><path d="M76 240 L186 222" />
+    <path d="M76 258 L186 204" /><path d="M76 258 L186 222" />
+    <path d="M190 204 L300 168" /><path d="M190 204 L300 186" /><path d="M190 204 L300 204" />
+    <path d="M190 204 L300 222" /><path d="M190 204 L300 240" /><path d="M190 204 L300 258" />
+    <path d="M190 222 L300 168" /><path d="M190 222 L300 186" /><path d="M190 222 L300 204" />
+    <path d="M190 222 L300 222" /><path d="M190 222 L300 240" /><path d="M190 222 L300 258" />
+  </g>
+  <g class="dot">
+    <circle cx="76" cy="168" r="4.5" /><circle cx="76" cy="186" r="4.5" /><circle cx="76" cy="204" r="4.5" />
+    <circle cx="76" cy="222" r="4.5" /><circle cx="76" cy="240" r="4.5" /><circle cx="76" cy="258" r="4.5" />
+  </g>
+  <g class="dot-latent">
+    <circle cx="188" cy="204" r="5" /><circle cx="188" cy="222" r="5" />
+  </g>
+  <g class="dot-out">
+    <circle cx="300" cy="168" r="4.5" /><circle cx="300" cy="186" r="4.5" /><circle cx="300" cy="204" r="4.5" />
+    <circle cx="300" cy="222" r="4.5" /><circle cx="300" cy="240" r="4.5" /><circle cx="300" cy="258" r="4.5" />
+  </g>
+
+  <text class="note" x="56" y="290">瓶颈比输入窄，信息必须被筛选</text>
+  <text class="desc" x="56" y="312">压缩迫使模型舍弃噪声，</text>
+  <text class="desc" x="56" y="330">只保留能解释数据的因素。</text>
+  <rect class="pill-blue" x="56" y="348" width="264" height="28" rx="14" />
+  <text class="pill-text" x="188" y="366" text-anchor="middle">学到结构 · 可能丢掉细节</text>
+
+  <!-- 过完备 -->
+  <rect class="card-orange" x="344" y="96" width="312" height="294" rx="16" />
+  <text class="card-title" x="368" y="126">过完备：k ≥ d</text>
+
+  <g class="wire">
+    <path d="M388 168 L498 168" /><path d="M388 168 L498 186" /><path d="M388 168 L498 204" />
+    <path d="M388 168 L498 222" /><path d="M388 168 L498 240" /><path d="M388 168 L498 258" />
+    <path d="M388 186 L498 168" /><path d="M388 186 L498 186" /><path d="M388 186 L498 204" />
+    <path d="M388 186 L498 222" /><path d="M388 186 L498 240" /><path d="M388 186 L498 258" />
+    <path d="M388 204 L498 168" /><path d="M388 204 L498 186" /><path d="M388 204 L498 204" />
+    <path d="M388 204 L498 222" /><path d="M388 204 L498 240" /><path d="M388 204 L498 258" />
+    <path d="M388 222 L498 168" /><path d="M388 222 L498 186" /><path d="M388 222 L498 204" />
+    <path d="M388 222 L498 222" /><path d="M388 222 L498 240" /><path d="M388 222 L498 258" />
+    <path d="M388 240 L498 168" /><path d="M388 240 L498 186" /><path d="M388 240 L498 204" />
+    <path d="M388 240 L498 222" /><path d="M388 240 L498 240" /><path d="M388 240 L498 258" />
+    <path d="M388 258 L498 168" /><path d="M388 258 L498 186" /><path d="M388 258 L498 204" />
+    <path d="M388 258 L498 222" /><path d="M388 258 L498 240" /><path d="M388 258 L498 258" />
+    <path d="M502 168 L612 168" /><path d="M502 186 L612 186" /><path d="M502 204 L612 204" />
+    <path d="M502 222 L612 222" /><path d="M502 240 L612 240" /><path d="M502 258 L612 258" />
+  </g>
+  <g class="dot">
+    <circle cx="388" cy="168" r="4.5" /><circle cx="388" cy="186" r="4.5" /><circle cx="388" cy="204" r="4.5" />
+    <circle cx="388" cy="222" r="4.5" /><circle cx="388" cy="240" r="4.5" /><circle cx="388" cy="258" r="4.5" />
+  </g>
+  <g class="dot-latent">
+    <circle cx="500" cy="168" r="4.5" /><circle cx="500" cy="186" r="4.5" /><circle cx="500" cy="204" r="4.5" />
+    <circle cx="500" cy="222" r="4.5" /><circle cx="500" cy="240" r="4.5" /><circle cx="500" cy="258" r="4.5" />
+  </g>
+  <g class="dot-out">
+    <circle cx="612" cy="168" r="4.5" /><circle cx="612" cy="186" r="4.5" /><circle cx="612" cy="204" r="4.5" />
+    <circle cx="612" cy="222" r="4.5" /><circle cx="612" cy="240" r="4.5" /><circle cx="612" cy="258" r="4.5" />
+  </g>
+
+  <text class="note" x="368" y="290">瓶颈不窄，网络可以走捷径</text>
+  <text class="desc" x="368" y="312">模型可退化为恒等映射，</text>
+  <text class="desc" x="368" y="330">重构很低，表征却未必有用。</text>
+  <rect class="pill-orange" x="368" y="348" width="264" height="28" rx="14" />
+  <text class="pill-text" x="500" y="366" text-anchor="middle">重构很好 · 表征未必有用</text>
+
+  <!-- 去噪 -->
+  <rect class="card-green" x="656" y="96" width="312" height="294" rx="16" />
+  <text class="card-title" x="680" y="126">去噪：k &lt; d，输入被破坏</text>
+
+  <g class="wire">
+    <path d="M700 168 L810 204" /><path d="M700 168 L810 222" />
+    <path d="M700 186 L810 204" /><path d="M700 186 L810 222" />
+    <path d="M700 204 L810 204" /><path d="M700 204 L810 222" />
+    <path d="M700 222 L810 204" /><path d="M700 222 L810 222" />
+    <path d="M700 240 L810 204" /><path d="M700 240 L810 222" />
+    <path d="M700 258 L810 204" /><path d="M700 258 L810 222" />
+    <path d="M814 204 L924 168" /><path d="M814 204 L924 186" /><path d="M814 204 L924 204" />
+    <path d="M814 204 L924 222" /><path d="M814 204 L924 240" /><path d="M814 204 L924 258" />
+    <path d="M814 222 L924 168" /><path d="M814 222 L924 186" /><path d="M814 222 L924 204" />
+    <path d="M814 222 L924 222" /><path d="M814 222 L924 240" /><path d="M814 222 L924 258" />
+  </g>
+  <g class="dot">
+    <circle cx="700" cy="168" r="4.5" /><circle cx="700" cy="204" r="4.5" />
+    <circle cx="700" cy="222" r="4.5" /><circle cx="700" cy="258" r="4.5" />
+  </g>
+  <g class="dot-bad">
+    <circle cx="700" cy="186" r="4.8" /><circle cx="700" cy="240" r="4.8" />
+  </g>
+  <g class="dot-latent">
+    <circle cx="812" cy="204" r="5" /><circle cx="812" cy="222" r="5" />
+  </g>
+  <g class="dot-out">
+    <circle cx="924" cy="168" r="4.5" /><circle cx="924" cy="186" r="4.5" /><circle cx="924" cy="204" r="4.5" />
+    <circle cx="924" cy="222" r="4.5" /><circle cx="924" cy="240" r="4.5" /><circle cx="924" cy="258" r="4.5" />
+  </g>
+
+  <text class="note" x="680" y="290">红点表示被破坏的输入维度</text>
+  <text class="desc" x="680" y="312">要恢复干净信号，必须抓住</text>
+  <text class="desc" x="680" y="330">跨维度的稳定结构。</text>
+  <rect class="pill-green" x="680" y="348" width="264" height="28" rx="14" />
+  <text class="pill-text" x="812" y="366" text-anchor="middle">学到稳健特征 · 抗噪</text>
+</svg>

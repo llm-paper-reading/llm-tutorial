@@ -1,0 +1,108 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# BERT：双向预训练与微调范式
+
+2018 年，Google 发布 BERT：用 **Masked Language Model（MLM）+ Next Sentence Prediction（NSP）** 预训练一个深层**双向** Transformer<Cite n={[1,2]} />，再用一个额外输出层微调到各种 NLP 任务。它把「预训练 + 微调」变成了此后几年语言模型的标准范式。
+
+BERT 的两个规模是 **BERT-Base（110M，12 层）** 和 **BERT-Large（340M，24 层）**；预训练语料是 BooksCorpus（800M 词）+ 英文 Wikipedia（2.5B 词），合计约 **3.3B 词**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-pretraining-finetuning.svg" alt="BERT 的预训练与微调流程：左侧用无标签句子对做 Masked LM 与 NSP，右侧在同一个 BERT 骨干上接一个输出层，微调到 MNLI、NER、SQuAD 等任务" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">BERT 的预训练与微调流程：左侧用无标签句子对做 Masked LM 与 NSP，右侧在同一个 BERT 骨干上接一个输出层，微调到 MNLI、NER、SQuAD 等任务</span>
+    <span className="figure-caption-source">图源：Devlin et al., <em>BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding</em>（arXiv:1810.04805）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、动机：双向上下文没有被真正利用
+
+在 BERT 之前，预训练语言模型主要有两条路线：
+
+- **单向语言模型**（如 GPT）：从左到右预测下一个词，每个 token 只能看到左侧上下文；
+- **浅层拼接**（如 ELMo）：分别训练左到右和右到左的 LSTM，再把两个方向的表示拼接起来。
+
+前者无法利用右侧上下文，后者只是「两个单向模型的拼接」，不是真正的深层双向。BERT 的出发点是：**让同一个 Transformer 在每一层同时看左右两侧**<Cite n={1} />。
+
+难点在于：如果直接做「预测下一个词」，模型会通过「看到自己」作弊，无法训练双向表示。BERT 的解法是 **Masked LM**。
+
+## 二、预训练：Masked LM + NSP
+
+### 2.1 Masked Language Model
+
+随机遮住输入中 **15%** 的 token，让模型根据左右上下文预测被遮住的词。对被选中的 token：
+
+- **80%** 替换成 `[MASK]`；
+- **10%** 替换成随机 token；
+- **10%** 保持不变。
+
+这样模型不能简单依赖 `[MASK]` 标记，必须真正理解上下文<Cite n={1} />。
+
+### 2.2 Next Sentence Prediction
+
+给模型一对句子 A、B，让它判断 B 是否是 A 的真实下一句（50% 正例、50% 随机负例）。这个任务本来是为了让模型学习句子间关系，方便问答、自然语言推理等下游任务。
+
+后来的 RoBERTa 等工作发现 NSP 的收益不稳定，去掉 NSP、动态 mask、加大 batch 也能取得更好结果<Cite n={3} />。但在 BERT 的原始配方里，MLM + NSP 是一起使用的。
+
+### 2.3 输入表示
+
+BERT 的输入由三部分相加：
+
+- **Token embedding**：WordPiece 词片；
+- **Segment embedding**：区分句子 A / B；
+- **Position embedding**：可学习的位置向量。
+
+每个序列以 `[CLS]` 开头，句子之间用 `[SEP]` 分隔；`[CLS]` 的最终表示常用于分类任务<Cite n={1} />。
+
+## 三、微调：一个输出层，所有参数一起更新
+
+预训练完成后，BERT 不需要为每个任务设计新结构，只要在 `[CLS]` 或 token 表示上接一个小的输出层，然后**端到端微调所有参数**<Cite n={1} />：
+
+- **句子分类**：用 `[CLS]` 表示接 softmax；
+- **序列标注**：每个 token 表示接分类头；
+- **抽取式问答**：预测答案在段落中的 start / end 位置。
+
+这和后来「冻结骨干、只训 adapter」的思路不同：BERT 的微调是**全参数更新**，每个下游任务都得到一份完整的模型副本。
+
+## 四、结果与影响
+
+BERT 在 2018 年刷新了一批 NLP 基准<Cite n={1} />：
+
+| 任务 | BERT-Large 结果 | 相对此前最好 |
+|---|---|---|
+| GLUE | 80.5% | +7.7 个百分点 |
+| SQuAD v1.1 F1 | 93.2 | +1.5 |
+| SQuAD v2.0 F1 | 83.1 | +5.1 |
+| MultiNLI | 86.7% | +4.6 |
+
+它的影响不只是分数：
+
+- **统一范式**：预训练 + 微调成为 NLP 的默认工作流；
+- **双向编码器**：BERT 式 encoder 成为检索、分类、序列标注的主力；
+- **生态**：Hugging Face Transformers 等库让 BERT 及其变体迅速普及。
+
+## 五、局限
+
+1. **只有编码器**：BERT 不适合开放式生成；生成任务后来主要走 GPT 式 decoder-only 路线；
+2. **MLM 的预训练—微调不一致**：预训练时有 `[MASK]`，微调时没有，存在分布差距；
+3. **NSP 的收益被后续工作质疑**：RoBERTa 去掉 NSP 后效果更好<Cite n={3} />；
+4. **计算成本**：Large 版本在 2018 年的硬件上需要大量 TPU 预训练，普通团队难以复现。
+
+## 小结
+
+- BERT 用 **MLM + NSP** 预训练深层双向 Transformer，再用一个输出层微调到各类 NLP 任务；
+- 它解决了单向语言模型无法利用右侧上下文的问题，把「预训练 + 微调」变成标准范式；
+- Base 110M / Large 340M，3.3B 词预训练，GLUE 80.5%、SQuAD v1.1 F1 93.2；
+- 局限是只适合理解类任务、MLM 与微调存在分布差、NSP 后来被 RoBERTa 等工作弱化。
+
+## 参考资料
+
+<References>
+1. Devlin, J., Chang, M.-W., Lee, K., Toutanova, K. (2019). *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding*. NAACL 2019. arXiv: [1810.04805](https://arxiv.org/abs/1810.04805). —— 主论文：MLM、NSP、输入表示、微调与 GLUE/SQuAD 结果。
+2. Vaswani, A. et al. (2017). *Attention Is All You Need*. NeurIPS 2017. arXiv: [1706.03762](https://arxiv.org/abs/1706.03762). —— BERT 所用的 Transformer 骨干。
+3. Liu, Y. et al. (2019). *RoBERTa: A Robustly Optimized BERT Pretraining Approach*. arXiv: [1907.11692](https://arxiv.org/abs/1907.11692). —— 对 NSP、动态 mask、batch size 等预训练细节的系统消融。
+</References>

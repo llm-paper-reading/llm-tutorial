@@ -1,0 +1,400 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# LLM-JEPA：把 JEPA 目标搬进语言模型
+
+视觉自监督学习在过去几年形成了一个清晰的分野：一边是重建像素的自编码器与掩码图像建模，另一边是不重建输入、只在表征空间预测的 **Joint Embedding Predictive Architecture（JEPA）**。语言模型却几乎完全站在前一边——从 GPT 到 Llama，主流预训练目标始终是 token 空间的下一词交叉熵<Cite n={[1,2]} />。
+
+**LLM-JEPA** 想做的第一件事，是把 JEPA 的目标函数原样搬到语言模型上：保留 next-token prediction（NTP），额外加一项「让同一个知识的不同视图在 embedding 空间互相预测」的损失<Cite n={1} />。它不追求立刻替代 NTP，而是先回答一个更小的问题：**在语言模型上，JEPA 项能不能带来可测量的收益，同时不破坏生成能力？**
+
+论文给出的答案偏乐观<Cite n={1} />：
+
+- 在 NL-RX-SYNTH 上，Llama-3.2-1B-Instruct 从 **57.29%** 提升到 **71.46%**，五种子配对单尾 t 检验 $p=1.0\times10^{-3}$；
+- 同一套目标在 Gemma-2-2B、OpenELM-1.1B、OLMo-2-1B 上均带来统计显著提升；
+- 在 NL-RX-TURK、GSM8K、Spider 上，Llama-3.2-1B 分别从 22.49%、32.36%、47.52% 提升到 30.94%、36.36%、50.55%；
+- 从随机初始化预训练时，NL-RX-SYNTH 从 **54.38%** 提升到 **60.59%**；
+- 训练时多一次前向，推理时没有额外开销；用 loss dropout 可以把额外算力压到接近基线。
+
+这篇精读按「动机—目标函数—实现—实验—消融—边界」展开，重点解释 LLM-JEPA 在 embedding 空间预测什么、它和 NTP 的分工，以及它与 [LeJEPA](/papers/lejepa)、[V-JEPA 2](/papers/v-jepa-2)、[SADL](/papers/sadl) 的关系<Cite n={[1,4,5,6]} />。
+
+<figure className="my-6">
+  <img src="./fig-2-two-views.svg" alt="LLM-JEPA 的视图构造：左侧为 JEPA 目标，Text 与 Code 分别编码后，由预测器把 Text 表征映射到 Code 表征并计算距离；右侧为 NL-RX 与 Spider 中 Text/Code 两个视图的示例" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">LLM-JEPA 的视图构造：左侧为 JEPA 目标，Text 与 Code 分别编码后，由预测器把 Text 表征映射到 Code 表征并计算距离；右侧为 NL-RX 与 Spider 中 Text/Code 两个视图的示例</span>
+    <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures</em>（arXiv:2509.14252）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 一、动机：语言模型缺的不是生成，而是抽象目标
+
+### 1.1 token 空间重建的局限
+
+当代 LLM 的预训练目标高度统一：给定前 $L-1$ 个 token，预测第 $L$ 个 token 的交叉熵<Cite n={1} />。这个目标直接、可扩展，也足够通用，但它优化的是**输入空间的重建**——token 是原始文本的无损压缩，预测下一个 token 等价于重建下一段文本<Cite n={1} />。
+
+视觉领域的经验提供了另一条线索：Balestriero 与 LeCun 发现，在图像上做重建式训练会学到对感知任务并不有用的特征，而 JEPA 这类在 embedding 空间预测的目标可以避开输入空间的噪声与无关细节<Cite n={[1,7]} />。JEPA 不要求模型还原像素，只要求它把不同视图映射到相近的表征，因此学到的特征更偏向语义与结构<Cite n={[2,3]} />。
+
+需要强调的是，这不是「JEPA 一定优于生成式训练」的简单结论。JEPA 的代价是可能发生表征崩塌：如果编码器把所有输入映射到同一个点，预测误差可以很小，但表征没有信息<Cite n={[1,3]} />。视觉 JEPA 用 stop-gradient、EMA teacher、正则项等手段防崩塌；语言模型没有现成的对应设计，这也是 LLM-JEPA 需要回答的问题之一<Cite n={[1,4]} />。
+
+### 1.2 语言里为什么没有现成的 JEPA
+
+JEPA 的前提是**同一个底层知识的多个视图**。图像可以通过裁剪、遮挡、颜色变换构造视图；语言不能简单照搬，因为改动一个词就可能改变语义，甚至让句子不再合法<Cite n={1} />。
+
+LLM-JEPA 的选择是：先不解决「任意文本如何构造视图」，而是挑**天然存在两个视图**的数据<Cite n={1} />：
+
+| 数据 | 视图 A（Text） | 视图 B（Code） |
+|---|---|---|
+| NL-RX-SYNTH / TURK | 自然语言描述的正则表达式需求 | 对应的正则表达式 |
+| Spider | 数据库 ID 与自然语言问题 | 对应的 SQL 查询 |
+| GSM8K | 数学题题干 | 解答与最终答案（论文按两视图处理） |
+| cestwc/paraphrase（预训练） | 一条文本的第 $i$ 个释义 | 第 $i+1$ 个释义 |
+| NQ-Open | 问题 | 答案片段 |
+| HellaSwag | 上下文 | 正确的续写 |
+
+这些数据的共同点是：两个视图描述同一件事，但表面形式不同。JEPA 项要求模型把 Text 的表征预测到 Code 的表征附近，从而在 embedding 空间里建立「自然语言—形式语言」的对应关系<Cite n={1} />。论文也承认这是限制：目前只能在有非平凡视图的数据上工作，还没有视觉里那种通用的数据增强机制<Cite n={1} />。
+
+## 二、方法：在 NTP 旁边加一项视图对齐
+
+### 2.1 总损失
+
+LLM-JEPA 的损失直接在标准语言模型损失上追加一项<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{LLM-JEPA}}
+=\sum_{\ell=2}^{L}\mathcal{L}_{\text{LLM}}\left(\text{Text}_{1:\ell-1},\text{Text}_{\ell}\right)
++\lambda\cdot d\left(\operatorname{Pred}\left(\operatorname{Enc}(\text{Text})\right),\operatorname{Enc}(\text{Code})\right).
+$$
+
+其中：
+
+- $\mathcal{L}_{\text{LLM}}$ 是原来的 next-token 交叉熵，负责**生成能力**；
+- $d$ 是表征之间的距离，论文采用余弦相似度；
+- $\operatorname{Enc}$ 是语言模型编码器，$\operatorname{Pred}$ 是预测器；
+- $\lambda\ge 0$ 平衡两项，$\lambda=0$ 就退化为普通微调<Cite n={1} />。
+
+这个式子的关键不是「用 JEPA 替换 NTP」，而是**两项并存**。论文在消融中把生成项权重 $\gamma$ 调到 0，模型只会输出空字符串，说明 JEPA 项本身不提供生成能力，它更像一个结构正则<Cite n={1} />。
+
+### 2.2 编码器：取最后一个 token 的隐藏状态
+
+对一条输入序列，LLM-JEPA 取**最后一层最后一个 token 的 hidden state** 作为整条序列的 embedding，这也是 LLM probing 里常见的做法<Cite n={1} />。
+
+真正的实现难点在于：Text 和 Code 要放进同一个上下文窗口，但计算 JEPA 损失时，两个视图的表征不能互相「看见」。如果直接用普通因果掩码，Code 的表征会依赖前面的 Text，预测任务就变成了「看着答案猜答案」<Cite n={1} />。
+
+论文的解决办法是**块对角因果掩码（block-causal mask）**：把序列切成 Text 与 Code 两个块，每个块内部保持因果性，块与块之间全部屏蔽<Cite n={1} />。这样一次前向就能同时得到独立的 $\operatorname{Enc}(\text{Text})$ 与 $\operatorname{Enc}(\text{Code})$。
+
+但 NTP 项仍然需要正常的「Text → Code」生成，所以训练时实际有两次前向<Cite n={1} />：
+
+1. **生成前向**：普通因果掩码，把 Text 与 Code 拼在一起，计算下一词交叉熵；
+2. **JEPA 前向**：块对角掩码，让两个视图互不可见，计算表征对齐损失。
+
+如果没有块对角掩码，就需要分别对 Text 和 Code 各做一次前向，总共三次；现在压到两次，这也是论文所说「只多一次前向」的含义<Cite n={1} />。
+
+### 2.3 预测器：复用 LLM 自己的权重
+
+JEPA 通常需要一个独立的 predictor 网络。LLM-JEPA 为了减少额外参数与架构设计，直接把预测器**绑定到 LLM 自身**<Cite n={1} />：
+
+- 在输入末尾追加 $k\in\{0,\ldots,K\}$ 个特殊的 `[PRED]` token；
+- 取最后一个 `[PRED]` token 的最后一层 embedding 作为 $\operatorname{Pred}(\operatorname{Enc}(\cdot))$；
+- 当 $k=0$ 时，预测器退化为恒等映射，即 $\operatorname{Pred}(x)=x$。
+
+### 2.4 与句子嵌入方法的区别
+
+把文本映射到 embedding 空间并不是新想法。SimCSE 用 dropout 构造正例、用对比学习训练句子嵌入<Cite n={8} />；InfoNCE 这类对比目标也常被用于表征学习<Cite n={9} />。但论文指出，这些方法大多**只产出 embedding，不保留生成能力**，而 LLM 的很多评测与使用场景恰恰需要生成<Cite n={1} />。
+
+LLM-JEPA 的定位不同<Cite n={[1,8]} />：
+
+| 方法 | 目标 | 是否保留生成 | 是否需要成对视图 |
+|---|---|---|---|
+| SimCSE / 句子嵌入 | 对比学习拉近语义相近句子 | 通常不保留 | 可用 dropout 自动构造 |
+| LLM-JEPA | NTP + 跨视图表征预测 | 保留 | 需要天然两视图 |
+| 普通微调 | 仅 NTP | 保留 | 不需要 |
+
+## 三、NTP 不会自动最小化 JEPA
+
+在跑大规模实验之前，论文先问了一个关键问题：**下一词预测的梯度，是否已经隐含地把 JEPA 损失也最小化了？** 如果答案是肯定的，额外加项就没有必要<Cite n={1} />。
+
+### 3.1 控制实验：两条损失曲线分道扬镳
+
+论文用 Llama-3.2-1B-Instruct 与 NL-RX-SYNTH 做了两组对照<Cite n={1} />：
+
+- **基线**：只对 NTP 损失求梯度，但持续监控 JEPA 损失；
+- **LLM-JEPA**：对 NTP + JEPA 的联合损失求梯度，同时监控两项损失。
+
+结果很直接：只最小化 NTP 时，JEPA 预测损失保持在一个较高水平，并没有被隐式压低；加入 JEPA 项后，预测损失才明显下降<Cite n={1} />。这说明两项损失优化的是不同的东西，JEPA 不能被 NTP 替代。
+
+更重要的是，加入 JEPA 项**没有损害 NTP 损失**：两条 NTP 曲线几乎重合<Cite n={1} />。在同一配置下，基线准确率为 **51.95%**，LLM-JEPA 为 **71.10%**；在完整超参搜索下，这一数字变成 **57.29% → 71.46%**<Cite n={1} />。论文据此认为，JEPA 项主要是在不改变生成目标的前提下，给潜空间增加了结构<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-3-singular-loss.svg" alt="左：Enc(Text) 与 Enc(Code) 之差的前 100 个奇异值，LLM-JEPA 的曲线比基线与普通微调低几个数量级；右：普通微调的 NTP 损失与 LLM-JEPA 的 NTP/JEPA 损失，基线中 JEPA 损失保持高位，LLM-JEPA 中持续下降" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">左：Enc(Text) 与 Enc(Code) 之差的前 100 个奇异值，LLM-JEPA 的曲线比基线与普通微调低几个数量级；右：普通微调的 NTP 损失与 LLM-JEPA 的 NTP/JEPA 损失，基线中 JEPA 损失保持高位，LLM-JEPA 中持续下降</span>
+    <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA</em>（arXiv:2509.14252）Figure 3</span>
+  </figcaption>
+</figure>
+
+### 3.2 表征结构：更窄的映射、更接近线性
+
+JEPA 项到底改变了什么？论文从两个角度检查表征<Cite n={1} />：
+
+1. **奇异值**：对 $\operatorname{Enc}(\text{Text})-\operatorname{Enc}(\text{Code})$ 做 SVD，LLM-JEPA 的前 100 个奇异值比基线和普通微调低几个数量级，说明两个视图的差被限制在一个很窄的子空间里<Cite n={1} />；
+2. **线性映射**：用最小二乘拟合 $\operatorname{Enc}(\text{Text})\cdot X\approx\operatorname{Enc}(\text{Code})$，普通微调的误差是 **3035.01**，LLM-JEPA 在 $k=1$ 时降到 **4.47**、$k=0$ 时降到 **4.04**；前 100 个奇异值的平均值也从 341.80 降到 94.84（$k=1$）与 16.82（$k=0$）<Cite n={1} />。
+
+这说明 LLM-JEPA 让「自然语言 → 代码」的表征变换变得**近似线性**。论文谨慎地把它表述为「可能解释准确率提升的原因」，而不是严格的因果证明<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-4-tsne.png" alt="Text 与 Code 表征的 t-SNE：(a) 普通 NTP 微调把原本的结构打散；(b) LLM-JEPA 微调后，Text 与 Code 形成清晰、连续的结构，两个视图的对应关系更稳定" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Text 与 Code 表征的 t-SNE：(a) 普通 NTP 微调把原本的结构打散；(b) LLM-JEPA 微调后，Text 与 Code 形成清晰、连续的结构，两个视图的对应关系更稳定</span>
+    <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA</em>（arXiv:2509.14252）Figure 4</span>
+  </figcaption>
+</figure>
+
+t-SNE 给出了同一现象的直观版本：普通 NTP 微调会把基座模型原有的表征结构打散，而 LLM-JEPA 微调后，Text 与 Code 各自形成较连续的区域，两个视图之间的对应更稳定<Cite n={1} />。
+
+## 四、实验：四个模型家族、四个数据集
+
+论文的实验协议比较统一：五个固定随机种子 $\{82,23,37,84,4\}$，每个配置跑五次，报告均值与标准差，并用配对单尾 t 检验判断显著性<Cite n={1} />。基线也做了学习率搜索（$10^{-5}$ 到 $8\times10^{-5}$），LLM-JEPA 再在 $(k,\lambda)\in\{0,\ldots,4\}\times\{0.5,1,2,4\}$ 上搜索，因此表中的数字是**各自调参后的最好结果**<Cite n={1} />。
+
+### 4.1 微调：跨模型、跨数据集的稳定提升
+
+| 模型 | 数据集 | NTP 基线 | LLM-JEPA | $p$ 值 | 最优配置 |
+|---|---|---:|---:|---:|---|
+| Llama-3.2-1B-Instruct | NL-RX-SYNTH | 57.29 ± 5.32 | **71.46 ± 1.34** | $1.0\times10^{-3}$ | $\lambda=1,k=1$ |
+| Gemma-2-2B-it | NL-RX-SYNTH | 33.65 ± 3.24 | **43.12 ± 2.61** | $5.5\times10^{-3}$ | $\lambda=2,k=4$ |
+| OpenELM-1.1B-Instruct | NL-RX-SYNTH | 12.07 ± 1.81 | **25.40 ± 2.40** | $5.1\times10^{-4}$ | $\lambda=4,k=3$ |
+| OLMo-2-1B-Instruct | NL-RX-SYNTH | 87.09 ± 0.36 | **87.52 ± 0.29** | $2.5\times10^{-3}$ | $\lambda=2,k=0$ |
+| Llama-3.2-1B-Instruct | NL-RX-TURK | 22.49 ± 1.91 | **30.94 ± 1.13** | $2.4\times10^{-4}$ | $\lambda=1,k=1$ |
+| Llama-3.2-1B-Instruct | GSM8K | 32.36 ± 0.58 | **36.36 ± 0.20** | $9.6\times10^{-5}$ | $\lambda=0.5,k=4$ |
+| Llama-3.2-1B-Instruct | Spider | 47.52 ± 2.44 | **50.55 ± 2.08** | $4.0\times10^{-3}$ | $\lambda=1,k=3$ |
+
+几个观察<Cite n={1} />：
+
+- 提升幅度与基座强弱有关。OpenELM 的基线只有 12.07%，LLM-JEPA 把它拉到 25.40%，相对提升超过一倍；OLMo 的基线已经 87.09%，提升只有 0.43 点，但仍然统计显著。
+- 同一模型在不同任务上的最优 $(k,\lambda)$ 不同：GSM8K 偏好 $k=4$，Spider 偏好 $k=3$，NL-RX 偏好 $k=1$。这说明不存在一套通用超参。
+- 所有 $p$ 值都来自五次运行的配对检验，但样本量仍然只有五个种子；显著性不等于效应量大，OLMo、HellaSwag 等设置上的绝对提升很小。
+
+### 4.2 过拟合、LoRA 与模型规模
+
+论文报告 LLM-JEPA 在 6 个 epoch 内**持续抵抗过拟合**：普通微调的准确率在后期开始下降，LLM-JEPA 仍在上升<Cite n={1} />。LoRA 设置下也有同样趋势，只是方差更大，论文推测与 LoRA 容量较低有关<Cite n={1} />。
+
+LoRA 的结果尤其能说明问题<Cite n={[1,10]} />：
+
+| LoRA rank | NTP 基线 | LLM-JEPA |
+|---|---:|---:|
+| 64 | 21.09 ± 1.90 | **32.46 ± 1.26** |
+| 128 | 34.21 ± 2.82 | **48.45 ± 3.66** |
+| 256 | 45.57 ± 4.52 | **60.80 ± 2.31** |
+| 512 | 50.18 ± 5.15 | **72.41 ± 2.94** |
+
+在 rank 512（约 22.59% 可训练参数）时，LLM-JEPA 已经追平全量微调的 LLM-JEPA（70.42%），而纯 NTP 的 LoRA 仍有明显差距<Cite n={1} />。
+
+模型规模方面，论文报告 1B、3B、7B、8B 上都有统计显著提升<Cite n={1} />：
+
+- Llama-3.2-1B：57.29 → 71.46；
+- Llama-3.2-3B：74.55 → 77.16（$p=0.0352$）；
+- OLMo-2-7B：87.26 → 87.75（$p=0.0345$）；
+- Llama-3.1-8B：35.77 → 63.57（$p=0.0131$），但标准差高达 16.81，且评测改成了「生成结果以标准答案开头」的前缀匹配，因为模型难以正确终止正则表达式<Cite n={1} />。因此 8B 的提升幅度虽大，方差与评测口径都与其它行不同，不能直接横向比较<Cite n={1} />。
+
+### 4.3 预训练：初步但正向的信号
+
+论文的大部分实验是微调，预训练只做了小规模探索<Cite n={1} />。
+
+**从随机初始化预训练**：在 NL-RX-SYNTH 上训练 Llama-3.2-1B-Instruct，NTP 为 **54.38 ± 1.70**，LLM-JEPA 为 **60.59 ± 1.01**（$p=2.94\times10^{-4}$，$\lambda=2,k=3$）<Cite n={1} />。由于数据集很小，模型学不会正确终止，评测采用「生成结果以标准答案开头」的前缀匹配<Cite n={1} />。
+
+**释义数据预训练**：在 `cestwc/paraphrase` 上，每条样本有 5 个释义，论文让第 $i$ 个释义预测第 $i+1$ 个释义，把 5 个版本压到紧凑的子空间里<Cite n={1} />。预训练 4 个 epoch 后，只在 Rotten Tomatoes 与 Yelp 上做 1 个 epoch 的普通微调（**不使用 JEPA 损失**），结果仍然显著更好<Cite n={1} />：
+
+| 下游数据集 | NTP 预训练 | LLM-JEPA 预训练 | $p$ 值 |
+|---|---:|---:|---:|
+| Rotten Tomatoes | 56.57 ± 1.66 | **57.76 ± 1.33** | $7.38\times10^{-4}$ |
+| Yelp | 26.46 ± 0.92 | **27.15 ± 0.93** | $1.00\times10^{-3}$ |
+
+这说明收益可以来自**预训练阶段**，而不是下游微调时又加了一项损失<Cite n={1} />。但也要看到，绝对提升只有 1 点左右，数据集与模型都很小，离「LLM-JEPA 可以替代大规模预训练目标」还很远。
+
+### 4.4 走出代码：QA 与推理模型
+
+论文进一步测试了没有明显「Text/Code」结构的数据<Cite n={1} />：
+
+- **NQ-Open**：Text 是问题，Code 是答案片段；准确率 20.12 → **21.59**（$p=2.44\times10^{-3}$，$\lambda=1024,k=0$）；
+- **HellaSwag**：Text 是上下文，Code 是正确续写；准确率 69.40 → **70.51**（$p=0.0136$，$\lambda=1,k=3$）。
+
+NQ-Open 的最优 $\lambda$ 达到 **1024**，而且论文报告在 HellaSwag 上把 $\lambda$ 继续放大到 1024，性能仍在提升、没有看到平台<Cite n={1} />。这与 NL-RX 上 $\lambda$ 通常在 1 到 4 之间很不一样，说明 $\lambda$ 的最优值强烈依赖任务与视图关系。
+
+在推理模型上，论文测试了 Qwen3-1.7B 与 DeepSeek-R1-Distill-Qwen-1.5B 的 GSM8K<Cite n={1} />：
+
+| 模型 | NTP 基线 | LLM-JEPA | $p$ 值 |
+|---|---:|---:|---:|
+| Qwen3-1.7B | 44.32 ± 0.39 | **45.00 ± 0.40** | $0.0115$ |
+| R1-Distill-Qwen-1.5B | 13.87 ± 1.01 | **15.04 ± 0.15** | $0.0396$ |
+
+提升统计显著但幅度不大（+0.68 与 +1.17 点），论文把它作为「可扩展到推理模型」的初步证据，而不是强结论<Cite n={1} />。
+
+### 4.5 用 loss dropout 换回算力
+
+LLM-JEPA 最大的工程成本是训练时多一次前向，约等于 **2 倍计算量**<Cite n={1} />。论文提出 **JEPA loss dropout（LD）**：以概率 $\alpha$ 在每个 batch 上随机丢弃 JEPA 项，丢弃时就不需要额外的 JEPA 前向<Cite n={1} />。
+
+如果丢弃率为 $\alpha$，每 epoch 的成本约为标准微调的 $2-\alpha$ 倍。论文发现模型能容忍相当激进的丢弃率（0.5 甚至 0.75），并且在相同算力预算下，带 dropout 的 LLM-JEPA 仍然优于基线<Cite n={1} />。一个经验性的协同调整规则是保持 $\lambda\times(1-\alpha)$ 大致不变<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-5-loss-dropout.svg" alt="相同 PFLOPs 下的准确率：LLM-JEPA 在相同算力下比基线收敛更快；随机丢弃 JEPA 损失（LD=0.5）并提高 λ 后，在相同算力预算下进一步超过不丢弃的 LLM-JEPA" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">相同 PFLOPs 下的准确率：LLM-JEPA 在相同算力下比基线收敛更快；随机丢弃 JEPA 损失（LD=0.5）并提高 λ 后，在相同算力预算下进一步超过不丢弃的 LLM-JEPA</span>
+    <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA</em>（arXiv:2509.14252）Figure 5</span>
+  </figcaption>
+</figure>
+
+从 Table 6 的最后一组数字看，在约 28.98 PFLOPs 时，LD=0 的 LLM-JEPA 为 **63.96%**，LD=0.5、$\lambda=2$ 为 **72.11%**，LD=0.75、$\lambda=4$ 为 **73.08%**<Cite n={1} />。也就是说，丢弃一部分 JEPA 计算不但省算力，反而可能因为正则效应而提升准确率。这个结论目前只在 NL-RX-SYNTH 上验证过，不能直接外推到大规模预训练。
+
+## 五、消融：哪些设计是必要的
+
+### 5.1 度量、方向与预测器位置
+
+论文在 NL-RX-SYNTH 上固定 $\lambda=1$、$k=1$，比较了几种设计<Cite n={1} />：
+
+| 设计 | 准确率 |
+|---|---:|
+| 普通 NTP 基线 | 57.29 ± 5.32 |
+| **LLM-JEPA（余弦）** | **71.46 ± 1.34** |
+| 改用 $\ell_2$ 距离 | 2.22 ± 0.07 |
+| 改用 MSE | 70.64 ± 2.05 |
+| 把 `[PRED]` 放到开头 | 68.07 ± 2.57 |
+| 反向预测 Code → Text | 65.70 ± 2.63 |
+| 改用 InfoNCE | 34.40 ± 6.10 |
+
+几个结论<Cite n={1} />：
+
+- **余弦归一化是关键**。$\ell_2$ 版本只有 2.22%，几乎完全失效；MSE 则与余弦接近（70.64%）。这说明目标函数对表征尺度很敏感，余弦的归一化在防止塌缩上起了作用。论文没有进一步分析 $\ell_2$ 为什么失败，但这一对比本身就是对「JEPA 项可以随便加」的反驳。
+- **方向有影响**。Text → Code 明显好于 Code → Text（71.46% 对 65.70%），说明让信息更丰富的自然语言去预测更形式化的代码，比反过来更容易。
+- **`[PRED]` 放在末尾更好**。放到开头会破坏自回归的因果结构，掉到 68.07%。
+- **InfoNCE 不适合这个设置**。它只有 34.40%，还低于普通微调，且标准差高达 6.10。论文没有解释原因；一个可能的因素是 batch 内负样本与「同一知识的两个视图」并不匹配，但这是推测，不是论文结论<Cite n={[1,9]} />。
+
+### 5.2 $\gamma/\lambda$：JEPA 不能替代 NTP
+
+论文在附录里引入 $\gamma$ 显式控制生成项权重<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{LLM-JEPA}}
+=\gamma\sum_{\ell=2}^{L}\mathcal{L}_{\text{LLM}}
++\lambda\cdot d\left(\operatorname{Pred}(\operatorname{Enc}(\text{Text})),\operatorname{Enc}(\text{Code})\right).
+$$
+
+固定 $\max(\gamma,\lambda)=1$，只改变两者比例，结果非常清楚<Cite n={1} />：
+
+| $\gamma/\lambda$ | 准确率 |
+|---|---:|
+| 0.0（只有 JEPA） | 0.00 ± 0.00 |
+| 0.01 | 1.38 ± 0.06 |
+| 0.1 | 45.80 ± 5.04 |
+| 1.0 | **70.42 ± 2.36** |
+| 10.0 | 67.52 ± 1.45 |
+| 100.0 | 66.83 ± 3.89 |
+| $\infty$（只有 NTP） | 57.29 ± 5.32 |
+
+$\gamma=0$ 时模型只输出空字符串，说明 JEPA 项单独无法教会模型生成；$\gamma/\lambda=0.1$ 时已经掉到 45.80%，低于纯 NTP；只有两项大致平衡时才能拿到最好结果<Cite n={1} />。这是整篇论文最重要的边界：**LLM-JEPA 是 NTP 的补充，不是替代品。**
+
+### 5.3 $k$ 与 $\lambda$ 的网格
+
+论文在 $\{0,\ldots,4\}\times\{0.5,1,2,4\}$ 的网格上搜索，发现最优配置可能出现在网格的任何位置，没有稳定规律，且存在随机的高峰与低谷<Cite n={1} />。好消息是相邻格点的准确率通常接近，因此实际调参不需要非常精细；坏消息是这仍然是一个二维搜索，成本不低，论文也承认没有高效的选择方法<Cite n={1} />。
+
+## 六、局限与批判
+
+1. **训练成本翻倍**。JEPA 项需要额外一次前向，训练计算量约为基线的 2 倍；loss dropout 可以缓解，但没有从根上消除<Cite n={1} />。推理阶段没有额外开销，这是它相对一些推理时增强方法的优势<Cite n={1} />。
+
+2. **依赖天然两视图数据**。论文只在有明确 Text/Code、问题/答案、上下文/续写配对的数据上验证；没有视觉里那种通用数据增强，也没有回答「任意预训练语料如何构造视图」<Cite n={1} />。这限制了它作为通用预训练目标的适用性。
+
+3. **预训练只是初步**。大部分实验是 1B–8B 模型在较小数据集上的微调；预训练只做了 NL-RX-SYNTH 与释义数据两个小规模探索，没有大规模 token 预算、没有 scaling law、没有与主流预训练配方在同等算力下的比较<Cite n={1} />。
+
+4. **超参数敏感且难调**。$\lambda$ 在不同任务上从 0.5 到 1024 都可能最优，$k$ 也随数据集变化；论文承认没有高效搜索方法<Cite n={1} />。
+
+5. **绝对提升有时很小**。OLMo-2-1B 只提升 0.43 点，HellaSwag 提升 1.11 点，Qwen3-1.7B 提升 0.68 点。虽然五种子配对检验显著，但显著性来自方差小，不等于实际价值大<Cite n={1} />。
+
+6. **没有正面处理表征崩塌**。LLM-JEPA 不使用 stop-gradient、EMA teacher 或 SIGReg 之类的防崩塌机制，也没有报告崩塌诊断；它依赖余弦归一化与 NTP 项来维持表征。$\ell_2$ 消融的 2.22% 说明这个目标在没有归一化时确实会失效，但论文没有解释余弦版本为什么不会塌、在更大规模或更长训练下是否仍然不会塌<Cite n={[1,5,6]} />。这是我们认为最值得后续工作补上的一块。
+
+7. **池化方式未消融**。编码器取最后一个 token 的 hidden state；对于长代码或长答案，最后一个 token 未必能概括整条序列。论文没有比较 mean pooling、attention pooling 或其它聚合方式，因此「最后一个 token 足够好」目前只是一个实现选择，而不是被验证的结论<Cite n={1} />。
+
+8. **「近线性映射」是相关性证据**。SVD 与最小二乘误差展示了 JEPA 项与表征几何的强相关，但不能证明线性映射就是准确率提升的因果机制；论文自己也用了「may underlie」这样的措辞<Cite n={1} />。
+
+## 七、与 LeJEPA、V-JEPA 2、SADL 的关系
+
+LLM-JEPA 不是孤立工作。把它放回 JEPA 家族里，可以看到三种不同的关注点<Cite n={[1,4,5,6]} />：
+
+| 工作 | 领域 | 预测什么 | 防崩塌机制 | 与 LLM-JEPA 的关系 |
+|---|---|---|---|---|
+| **V-JEPA 2** | 视频 | 被遮挡的未来视频表征 | stop-gradient + EMA teacher | 同样是 JEPA，但用掩码与 EMA，目标是无动作视频预训练与机器人规划 |
+| **LeJEPA** | 视觉 | 多视图表征 | SIGReg 约束各向同性高斯 | 从目标函数层面给出可证明的防崩塌方案，LLM-JEPA 没有采用 |
+| **SADL** | 视觉 / 世界模型 | 编码器表征差异 | 在编码器侧约束供给与需求 | 处理训练动力学中的崩塌，LLM-JEPA 未报告相关问题 |
+| **LLM-JEPA** | 语言 | 成对视图的 embedding | 余弦归一化 + NTP 项 | 把 JEPA 作为 LLM 的辅助损失，保留生成能力 |
+
+### 7.1 与 V-JEPA 2：同一种目标，不同的视图来源
+
+[V-JEPA 2](/papers/v-jepa-2) 在视频上做掩码去噪：给定被遮挡的视频，预测被遮住部分在完整视频中的表征，并用 stop-gradient 与 EMA teacher 防止崩塌<Cite n={4} />。LLM-JEPA 则用**天然成对的两个完整视图**，不做掩码，也不使用 EMA teacher；它的预测器与编码器共享 LLM 权重<Cite n={[1,4]} />。
+
+两者最大的差别在视图构造：视频的视图可以靠时空掩码自动生成，语言的视图目前必须依赖数据本身的结构<Cite n={[1,4]} />。这也是 LLM-JEPA 更偏「任务特定微调」、而 V-JEPA 2 更偏「通用预训练」的原因。
+
+### 7.2 与 LeJEPA：一个管分布，一个管对齐
+
+[LeJEPA](/papers/lejepa) 的核心是 **SIGReg**：把表征分布约束到各向同性高斯，从目标函数层面消除对 stop-gradient、EMA、teacher-student 的依赖，并给出线性探针下的理论依据<Cite n={5} />。LLM-JEPA 完全没有分布约束，它只要求成对视图在余弦度量下靠近<Cite n={1} />。
+
+这两种目标并不矛盾，但关注点不同<Cite n={[1,5]} />：
+
+- LeJEPA 关心**整个表征分布的形状**，目的是让任意下游线性探针都稳定；
+- LLM-JEPA 关心**成对视图之间的对应关系**，目的是让「自然语言 → 代码」的映射更线性、更可预测。
+
+一个自然的后续问题是：如果把 SIGReg 加到 LLM-JEPA 的 embedding 上，能不能在保持视图对齐的同时获得更好的全局几何？论文没有做这个实验，LeJEPA 也没有在语言模型上验证，因此这只是一个开放方向，不是既有结论<Cite n={[1,5]} />。
+
+### 7.3 与 SADL：LLM-JEPA 没有回答的崩塌问题
+
+[SADL](/papers/sadl) 处理的是 JEPA 训练动力学里的一个细节：即使 projector 输出被正则得很好，编码器表征仍可能被跨输入共享的分量主导；SADL 在编码器侧比较「projector 需要的差异」与「编码器实际提供的差异」，在供给不足时加约束<Cite n={6} />。
+
+LLM-JEPA 没有报告任何崩塌指标，也没有使用 SADL 这类编码器侧约束。它依赖余弦归一化与 NTP 项，但 $\ell_2$ 版本的失败说明这个目标并不稳健<Cite n={[1,6]} />。如果未来要把 $\lambda$ 放大、把 LLM-JEPA 推到更大规模预训练，SADL 或 LeJEPA 的约束可能是必要的补充；这同样只是我们的判断，论文没有做相关实验<Cite n={[1,5,6]} />。
+
+## 八、FAQ
+
+**Q1：LLM-JEPA 是一个新的预训练目标吗？**
+
+不完全是。论文把它定位为**可同时用于微调与预训练的辅助目标**，但实验重心在微调；预训练只做了小规模探索，离替代 NTP 还很远<Cite n={1} />。
+
+**Q2：它和普通对比学习（SimCSE、InfoNCE）有什么区别？**
+
+SimCSE 这类方法主要产出句子 embedding，通常不保留生成能力；LLM-JEPA 把 JEPA 项接在 NTP 旁边，生成能力仍然是第一位<Cite n={[1,8]} />。消融里 InfoNCE 只拿到 34.40%，也说明「换个对比损失」并不能复现 LLM-JEPA 的效果<Cite n={[1,9]} />。
+
+**Q3：为什么用余弦而不是 MSE？**
+
+MSE 其实也能到 70.64%，与余弦的 71.46% 很接近；真正的分水岭是 $\ell_2$ 距离只有 2.22%。论文没有细究原因，但从结果看，**归一化**比「用哪种距离」更关键<Cite n={1} />。
+
+**Q4：需要什么样的数据才能用？**
+
+需要同一知识的两个非平凡视图。论文用的是自然语言/正则、自然语言/SQL、问题/答案、上下文/续写、释义对等<Cite n={1} />。如果数据没有这种结构，目前没有通用的构造方法<Cite n={1} />。
+
+**Q5：推理会变慢吗？**
+
+不会。额外的 JEPA 前向只发生在训练时；推理阶段仍然只做普通自回归生成<Cite n={1} />。
+
+**Q6：能不能直接拿去预训练一个通用大模型？**
+
+目前不能。论文的预训练实验规模很小，且依赖特定视图；作者把大规模预训练列为未来工作<Cite n={1} />。
+
+## 小结
+
+- LLM-JEPA 在标准 next-token 交叉熵之外增加一项 JEPA 损失：把 Text 与 Code 视为同一知识的两个视图，用共享权重的预测器在 embedding 空间做余弦对齐<Cite n={1} />；
+- 实现上用块对角因果掩码让两个视图互不可见，把「NTP + 两个视图编码」的三次前向压到两次；预测器复用 LLM 权重，通过 `[PRED]` token 实现<Cite n={1} />；
+- 控制实验表明 NTP 不会隐式最小化 JEPA 损失，加入 JEPA 也不损害 NTP；JEPA 项把 Text→Code 的映射压到更窄、更接近线性的子空间<Cite n={1} />；
+- 在四个模型家族、四个数据集上，LLM-JEPA 带来统计显著的微调提升；Llama-3.2-1B 在 NL-RX-SYNTH 上从 57.29% 到 71.46%，LoRA rank 512 追平全量微调；预训练与推理模型上也有初步正向结果<Cite n={[1,10]} />；
+- 它的边界同样清楚：需要天然两视图、训练算力翻倍、超参数难调、预训练规模很小，而且没有正面处理表征崩塌；它更像是「JEPA 进入语言模型的第一步」，而不是终局方案<Cite n={[1,5,6]} />。
+
+## 参考资料
+
+<References>
+1. Huang, H., LeCun, Y., Balestriero, R. (2025). *LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures*. arXiv: [2509.14252](https://arxiv.org/abs/2509.14252). —— 主论文：目标函数、块对角因果掩码、跨模型/数据集实验、消融、loss dropout 与局限。
+2. LeCun, Y. (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview. [openreview.net/forum?id=BZ5a1r-kVsf](https://openreview.net/forum?id=BZ5a1r-kVsf). —— JEPA 的总体构想：在表征空间预测不同视图或未来状态。
+3. Assran, M. et al. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA：图像上的掩码表征预测，LLM-JEPA 的视觉源头之一。
+4. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 视频 JEPA 的掩码去噪、stop-gradient 与 EMA teacher，见站内 [V-JEPA 2 精读](/papers/v-jepa-2)。
+5. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— SIGReg 与各向同性高斯目标，代表 JEPA 的目标函数理论路线，见站内 [LeJEPA 精读](/papers/lejepa)。
+6. Sun, J., Feng, Y., Liu, M. et al. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596). —— 从编码器侧处理 JEPA 表征崩塌，见站内 [SADL 精读](/papers/sadl)。
+7. Balestriero, R., LeCun, Y. (2024). *Learning by Reconstruction Produces Uninformative Features For Perception*. arXiv: [2402.11337](https://arxiv.org/abs/2402.11337). —— 重建式目标在感知任务上会学到无信息特征，是 LLM-JEPA 动机的重要依据。
+8. Gao, T., Yao, X., Chen, D. (2021). *SimCSE: Simple Contrastive Learning of Sentence Embeddings*. arXiv: [2104.08821](https://arxiv.org/abs/2104.08821). —— 对比式句子嵌入的代表工作，LLM-JEPA 在背景中与之区分。
+9. van den Oord, A., Li, Y., Vinyals, O. (2018). *Representation Learning with Contrastive Predictive Coding*. arXiv: [1807.03748](https://arxiv.org/abs/1807.03748). —— InfoNCE 的来源，LLM-JEPA 消融中的对比损失基线。
+10. Hu, E. J. et al. (2021). *LoRA: Low-Rank Adaptation of Large Language Models*. arXiv: [2106.09685](https://arxiv.org/abs/2106.09685). —— LLM-JEPA 的 LoRA 微调实验基于这一参数高效方法。
+</References>

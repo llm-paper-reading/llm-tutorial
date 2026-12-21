@@ -1,0 +1,301 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# V-JEPA：用特征预测学习视频表征
+
+这篇论文的 arXiv 官方标题是 **Revisiting Feature Prediction for Learning Visual Representations from Video**，社区通常称它为 **V-JEPA**（Video Joint-Embedding Predictive Architecture）<Cite n={1} />。需要说明的是，arXiv 上并不存在 “V-JEPA: Latent video prediction for visual representation learning” 这个标题，本文以官方标题为准。
+
+它回答一个很克制的问题：**如果只做特征预测，不用预训练图像编码器、不用文本、不用负样本、不做像素重建，视频自监督能走多远**<Cite n={1} />？答案比预期好：
+
+- ViT-H/16384 在 **Kinetics-400 81.9**、**Something-Something-v2 72.2** 上取得冻结评估的领先结果<Cite n={1} />；
+- ImageNet-1K 达到 **77.4**（单层 attentive probe），两层 probe 可到 **77.9**<Cite n={1} />；
+- 预训练只处理约 **2.1 亿–2.7 亿**个视频样本、训练 **9 万次**迭代，论文称比此前方法少约一个数量级，比 OpenCLIP 少两个数量级<Cite n={1} />；
+- 在只有 5% 标签的 Kinetics-400 上仍有 **68.2** top-1，明显高于 VideoMAE 的 62.3 与 MVD 的 62.6<Cite n={1} />。
+
+这篇精读按「动机—方法—配方—与 I-JEPA 的关系—实验—消融—局限—后续关系」展开，重点解释为什么在表征空间预测比重建像素更适合视频，以及这套看似简单的配方为什么需要 EMA、stop-gradient 与多块掩码共同成立<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig1-results.svg" alt="V-JEPA 与其他视频、图像模型的冻结评估对比：横轴为 Kinetics-400，纵轴为 Something-Something-v2；V-JEPA ViT-L/16 与 ViT-H/16 位于右上角，运动理解显著优于 DINOv2、OpenCLIP、I-JEPA 等图像模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 与其他视频、图像模型的冻结评估对比：横轴为 Kinetics-400，纵轴为 Something-Something-v2；V-JEPA ViT-L/16 与 ViT-H/16 位于右上角，运动理解显著优于 DINOv2、OpenCLIP、I-JEPA 等图像模型</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、动机：像素重建与特征预测的分岔
+
+视频自监督的主流做法是**掩码像素重建**：遮住视频的一部分，让模型把缺失的像素补回来。MAE 在图像上验证了这条路线<Cite n={5} />，VideoMAE 把它扩展到视频，通过高掩码率迫使模型学习时空结构<Cite n={6} />。问题在于，像素空间里充满不可预测的细节：树叶怎么抖动、水面怎么反光、相机噪声如何分布。模型必须分配容量去拟合这些细节，而这些细节对下游分类、检测与规划几乎没有价值<Cite n={1} />。
+
+另一条路线是**在表征空间预测**。JEPA 的构想是：给定输入 $x$ 的表征，预测另一个输入 $y$ 的表征，而不是预测 $y$ 的像素<Cite n={3} />。I-JEPA 已经在图像上证明，掩码表征预测可以学出可迁移的视觉特征<Cite n={2} />；data2vec 则在语音、视觉与语言上使用 contextualized target，说明「预测另一视角的表示」是一种跨模态可用的自监督形式<Cite n={4} />。V-JEPA 要做的，是把这条路线完整地落到视频上，并检验它能否作为**独立的、不依赖其他监督来源的目标函数**<Cite n={1} />。
+
+论文把动机压成一句实验性问题：在 Transformer、掩码建模、query-based pooling、JEPA 与更大规模数据都已成熟的今天，**feature prediction 作为视频自监督的独立目标，效果到底如何**<Cite n={1} />？
+
+## 二、方法：在潜空间做掩码预测
+
+### 2.1 目标函数
+
+V-JEPA 沿用 JEPA 的双编码器结构<Cite n={1} />：
+
+- **x-encoder** $E_\theta(\cdot)$：只看到视频中未被遮住的部分 $x$；
+- **predictor** $P_\phi(\cdot)$：接收 x-encoder 的输出与一组可学习的 mask token，预测被遮住区域 $y$ 的表征；
+- **y-encoder** $E_{\bar\theta}(\cdot)$：处理完整视频，提供预测目标；它的权重 $\bar\theta$ 是 x-encoder 权重的指数滑动平均（EMA）。
+
+训练目标为
+
+$$
+\min_{\theta,\phi}\ \left\|P_\phi\left(E_\theta(x),\Delta_y\right)-\operatorname{sg}\left(E_{\bar\theta}(y)\right)\right\|_1,
+$$
+
+其中 $\Delta_y$ 告诉 predictor 被遮住时空块的位置，$\operatorname{sg}(\cdot)$ 表示 stop-gradient。损失只在被遮住的 token 上计算<Cite n={1} />。
+
+如果直接让 predictor 回归同一个编码器的输出，网络会找到平凡解：把所有输入映射成同一个常数，预测误差为零，表征却没有信息。V-JEPA 用三件套阻止这种崩塌<Cite n={1} />：
+
+1. **stop-gradient**：目标侧不回传梯度，x-encoder 不能通过「把目标拉向预测」来作弊；
+2. **EMA target encoder**：目标编码器缓慢跟随，给 predictor 一个相对稳定的回归目标；
+3. **非对称 predictor**：predictor 很窄，表达能力有限，不能独自把任意输入映射到任意目标。
+
+这套组合来自 BYOL 式的自蒸馏思路，I-JEPA 已经在图像上验证过它的有效性<Cite n={[1,2]} />。V-JEPA 的改动是把损失换成 **L1**；论文说它比 I-JEPA 使用的平滑 L1 更稳定<Cite n={[1,2]} />。
+
+### 2.2 为什么 L1 能防崩塌：一个中位数视角
+
+论文给了一个简短的理论解释<Cite n={1} />。忽略条件变量 $\Delta_y$、只考虑一维表征，令 $Y=E_{\bar\theta}(y)$。在 L1 损失下，最优 predictor 是条件中位数：
+
+$$
+P^\star(E_\theta(x))=\arg\min_P\ \left\|P(E_\theta(x))-Y\right\|_1=\operatorname{median}\left(Y\mid E_\theta(x)\right).
+$$
+
+把最优 predictor 代回损失并对编码器求梯度，得到
+
+$$
+\nabla_\theta\ \mathbb{E}\left\|P^\star(E_\theta(x))-Y\right\|_1
+=\nabla_\theta\ \operatorname{MAD}\left(Y\mid E_\theta(x)\right),
+$$
+
+其中 $\operatorname{MAD}$ 是条件中位数绝对偏差。直觉是：**如果 predictor 已经最优，编码器要继续降低损失，就只能让目标在给定 $x$ 的条件下更集中**，也就是把更多与 $x$ 相关的视频信息编码进表征<Cite n={1} />。EMA 的作用是让 predictor 收敛得比编码器快、始终接近最优，从而把这个「信息压缩」压力传回编码器<Cite n={1} />。
+
+这是一个启发式论证，不是收敛保证；论文也没有声称它构成完整证明。它解释的是「为什么这套组合可能有效」，而不是「为什么一定不崩塌」。
+
+### 2.3 多块时空掩码
+
+视频的时空冗余远高于图像：相邻帧几乎一样，遮住一个小块很容易从邻近像素补出来。V-JEPA 的掩码策略针对这一点设计<Cite n={1} />：
+
+- 从视频中采样若干**空间连续块**，并把这些块沿**整个时间维度**重复，形成贯穿所有帧的时空管；
+- **short-range**：8 个随机块，每块覆盖单帧面积的 15%；
+- **long-range**：2 个随机块，每块覆盖单帧面积的 70%；
+- 块的宽高比在 $(0.75,1.5)$ 内随机；
+- 两种掩码取并集后，平均掩码率约 **90%**。
+
+因为遮住的是贯穿时间的大块，模型不能靠相邻帧的局部插值完成任务，必须理解物体与运动<Cite n={1} />。V-JEPA 还使用 **multi-mask**：每个视频片段同时采样 short-range 与 long-range 两个掩码，x-encoder 与 predictor 各前向两次，但 y-encoder 只前向一次，从而摊销目标计算成本<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig3-architecture.svg" alt="V-JEPA 训练流程：视频被展平成时空 token 序列；x-encoder 只处理未遮住的 token，predictor 拼接可学习 mask token 后预测被遮住区域，目标由 EMA y-encoder 在完整视频上计算，损失为 L1 并停止梯度" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 训练流程：视频被展平成时空 token 序列；x-encoder 只处理未遮住的 token，predictor 拼接可学习 mask token 后预测被遮住区域，目标由 EMA y-encoder 在完整视频上计算，损失为 L1 并停止梯度</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 3</span>
+  </figcaption>
+</figure>
+
+### 2.4 网络与输入
+
+编码器是标准 ViT。视频被切成 $2\times16\times16$（T×H×W）的 tubelet：时间上覆盖 2 帧、空间上 16×16 像素，再展平成 1D token 序列<Cite n={1} />。默认输入是 16 帧、时间步长 4，空间分辨率 224；ViT-H/16384 使用 384 分辨率<Cite n={1} />。predictor 是一个**窄 Transformer**：12 层、嵌入维度 384，头数与主干保持一致，输入是 x-encoder 输出加带位置编码的 mask token<Cite n={1} />。V-JEPA 预训练不使用 `[cls]` token<Cite n={1} />。
+
+## 三、训练配方：小数据、短日程、强评估协议
+
+**数据**：论文把 HowTo100M、Kinetics-400/600/700 与 Something-Something-v2 合并，去掉与验证集重叠的部分，得到约 **200 万**视频，称为 **VideoMix2M**<Cite n={1} />。这是一个刻意克制选择：不引入互联网级私有视频，也不使用图像数据。
+
+**优化**：三个模型都训练 **90,000 次迭代**，ViT-L/16 与 ViT-H/16 的 batch size 为 3072，ViT-H/16384 为 2400<Cite n={1} />。学习率从 $2\times10^{-4}$ warmup 到 $6.25\times10^{-4}$，再余弦衰减到 $10^{-6}$；weight decay 从 0.04 线性升到 0.4；EMA momentum 从 0.998 升到 1.0<Cite n={1} />。一个容易忽略的细节是：所有调度都按 112,500 次迭代计算，但实际只训 90,000 次，等于把最后 25% 的激进调整截掉；论文说这样反而更好<Cite n={1} />。
+
+**评估**：冻结 backbone 后，V-JEPA 不用平均池化，而是训练一个 **attentive probe**：一个可学习 query token 对 token 序列做 cross-attention，输出经残差、两层 MLP 与 LayerNorm 后接线性分类器<Cite n={1} />。原因是 V-JEPA 的损失没有归一化约束，编码器输出不保证线性可分<Cite n={1} />。这个选择对数字影响极大，后文会专门讨论。
+
+## 四、与 I-JEPA 的关系：不是简单加一个时间维
+
+V-JEPA 与 I-JEPA 共享同一套 JEPA 语言：x-encoder、predictor、EMA y-encoder、stop-gradient、掩码表征回归<Cite n={[1,2]} />。差别主要在四处：
+
+| 维度 | I-JEPA | V-JEPA |
+|---|---|---|
+| 输入 | 单张图像 | 16 帧视频片段 |
+| 掩码 | 图像块掩码 | 贯穿时间维的 3D 多块掩码 |
+| 损失 | 平滑 L1 | L1（论文称更稳定） |
+| 预训练数据 | ImageNet-22K 图像 | VideoMix2M 视频 |
+
+最关键的区别是掩码的**时间结构**。图像里遮住一块，模型还能从周围纹理推断；视频里如果只遮单帧的块，模型可以直接抄相邻帧。V-JEPA 把空间块沿整个时间维复制，强制模型在「看不到整个物体、也看不到它的时间延续」的条件下预测表征，任务才真正需要运动与物体级理解<Cite n={1} />。
+
+这也解释了为什么 V-JEPA 在运动理解上大幅领先 I-JEPA：Table 6 中 I-JEPA ViT-H/16 的 SSv2 只有 **50.0**，V-JEPA ViT-H/16384 达到 **72.2**；但在 ImageNet-1K 上，I-JEPA 为 **84.4**，V-JEPA 为 **77.4**<Cite n={1} />。前者说明视频预训练带来了图像预训练学不到的运动概念，后者说明只用视频、且数据多样性有限时，静态外观识别仍有差距<Cite n={1} />。
+
+## 五、实验：冻结评估下的运动与外观
+
+论文的评估分成三类任务<Cite n={1} />：
+
+- **外观理解**：Kinetics-400 动作分类，很多类别可以靠物体出现与否判断；
+- **运动理解**：Something-Something-v2，类别与物体外观解耦，必须理解细粒度动作<Cite n={10} />；
+- **时空定位**：AVA 动作检测；
+- **图像任务**：ImageNet-1K、Places205、iNaturalist 2021。
+
+### 5.1 特征预测 vs 像素预测
+
+在完全相同的数据、架构与训练日程下，只把损失从像素 MSE 换成特征 L1，ViT-L/16 的结果如下<Cite n={1} />：
+
+| 目标 | K400 冻结 | SSv2 冻结 | IN1K 冻结 | K400 微调 |
+|---|---:|---:|---:|---:|
+| 像素重建 | 68.6 | 66.0 | 73.3 | 85.4 |
+| 特征预测 | **73.7** | **66.2** | **74.8** | **85.6** |
+
+K400 提升 **+5.1**、IN1K 提升 **+1.5**，但 SSv2 只提升 **+0.2**，微调只提升 **+0.2**<Cite n={1} />。论文的表述是「一致的提升」，从这张表看，提升主要集中在冻结评估的外观任务上，运动任务的收益并没有想象中大。这是理解 V-JEPA 时应该保留的一个细节。
+
+### 5.2 与像素重建方法对比
+
+在 ViT-L/16 或相近规模的 Hiera-L 上，V-JEPA 用更少的样本取得冻结评估领先<Cite n={1} />：
+
+| 方法 | 架构 | 预训练样本 | 迭代 | K400 | SSv2 | AVA | IN1K | Places205 | iNat21 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| OmniMAE | ViT-L/16 | 2400M | 1170K | 65.6 | 60.6 | 14.4 | **75.1** | 59.8 | 66.1 |
+| VideoMAE | ViT-L/16 | 410M | 400K | 77.8 | 65.5 | 21.6 | 71.1 | 59.3 | 64.6 |
+| Hiera | Hiera-L | 770M | 1500K | 75.5 | 64.2 | 15.8 | 68.9 | 58.5 | 56.9 |
+| **V-JEPA** | **ViT-L/16** | **270M** | **90K** | **80.8** | **69.5** | **25.6** | 74.8 | **60.3** | **67.8** |
+
+V-JEPA 在除 ImageNet 外的所有任务上领先；ImageNet 略低于直接在图像上训练的 OmniMAE（74.8 对 75.1）<Cite n={1} />。微调协议下，V-JEPA ViT-L/16 的 K400 为 85.6、SSv2 为 75.1；在 Table 5 的像素重建基线中最好，SSv2 与 Hiera-L 的 75.1 持平<Cite n={1} />。
+
+### 5.3 与 SOTA 图像/视频模型对比
+
+Table 6 把 V-JEPA 放到更大的模型堆里<Cite n={1} />：
+
+| 方法 | 架构 | 参数量 | 数据 | K400 | SSv2 | AVA | IN1K | Places205 | iNat21 |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| I-JEPA | ViT-H/16 | 630M | IN22K | 79.7 | 50.0 | 19.8 | **84.4** | 66.5 | 85.7 |
+| OpenCLIP | ViT-G/14 | 1800M | LAION | 81.8 | 34.8 | 23.2 | **85.3** | **70.2** | 83.6 |
+| DINOv2 | ViT-g/14 | 1100M | LVD-142M | **83.4** | 50.6 | **24.3** | **86.2** | 68.4 | **88.8** |
+| VideoMAE | ViT-H/16 | 630M | K400 | 79.8 | 66.2 | 20.7 | 72.3 | 59.1 | 65.5 |
+| VideoMAEv2 | ViT-g/14 | 1100M | Un.Hybrid | 71.2 | 61.2 | 12.9 | 71.4 | 60.6 | 68.3 |
+| Hiera | Hiera-H | 670M | K400 | 77.0 | 64.7 | 17.5 | 71.4 | 59.5 | 61.7 |
+| V-JEPA | ViT-H/16 | 630M | VideoMix2M | 82.0 | 71.4 | **25.8** | 75.9 | 61.7 | 67.9 |
+| V-JEPA | ViT-H/16384 | 630M | VideoMix2M | 81.9 | **72.2** | 25.0 | 77.4 | 62.8 | 72.6 |
+
+相对此前公开的视频模型，ViT-H/16 在 SSv2 高约 **+5**、K400 高约 **+2**、AVA 高约 **+5**；相对图像模型，SSv2 的优势超过 **+21**<Cite n={1} />。这说明视频预训练确实带来了静态图像学不到的运动概念；但在 K400 与 ImageNet 这类外观任务上，图像模型仍然很强，V-JEPA 只是把差距缩小<Cite n={1} />。
+
+这里有一个必须说明的数字口径问题：**摘要写 ImageNet-1K 77.9，Table 6 写 77.4**。正文解释，77.4 是单层 attentive probe，换成两层 attentive probe 可到 77.9<Cite n={1} />。本文表格采用 Table 6 的 77.4，正文提到摘要时保留 77.9，避免把两个协议混成一个数。
+
+## 六、效率与标签效率
+
+V-JEPA 最有说服力的部分可能不是绝对精度，而是**达到同等精度所需的样本与时间**<Cite n={1} />：
+
+- V-JEPA ViT-H/16384 预训练只处理约 **2.1 亿**个样本，VideoMAEv2 为 **16 亿**，DINOv2 为 **19 亿**，OpenCLIP 为 **390 亿**<Cite n={1} />；
+- 训练迭代为 **90K**，VideoMAE 为 400K、OmniMAE 为 1170K、Hiera 为 1500K<Cite n={1} />；
+- 论文在单 GPU、batch size 10 的条件下测量 wallclock，并线性外推到全局 batch 2400，结论是 V-JEPA 比大型像素预测模型快约 **2 倍**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig4-efficiency.svg" alt="Something-Something-v2 端到端微调精度随预训练样本数的变化：V-JEPA ViT-L/16 在约 2.5 亿样本处达到 75 以上，VideoMAE ViT-L/16 在约 4 亿样本处约 74.3，OmniMAE ViT-L/16 在约 24 亿样本处约 74.2，Hiera-L 在约 7.7 亿样本处约 75.1" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Something-Something-v2 端到端微调精度随预训练样本数的变化：V-JEPA ViT-L/16 在约 2.5 亿样本处达到 75 以上，VideoMAE ViT-L/16 在约 4 亿样本处约 74.3，OmniMAE ViT-L/16 在约 24 亿样本处约 74.2，Hiera-L 在约 7.7 亿样本处约 75.1</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 4</span>
+  </figcaption>
+</figure>
+
+需要保留论文自己的限定：wallclock 测量使用官方代码与单 GPU，batch size 只有 10，且基线的高 SSv2 精度实际上是在更小 batch、更长日程下取得的；这个 2 倍速结论是外推估计，不是严格受控的吞吐 benchmark<Cite n={1} />。
+
+**标签效率**更干净。固定冻结 backbone，只改变 attentive probe 可用的标签比例，V-JEPA 的优势随标签减少而扩大<Cite n={1} />：
+
+| 方法 | K400 5% | K400 10% | K400 50% | SSv2 5% | SSv2 10% | SSv2 50% |
+|---|---:|---:|---:|---:|---:|---:|
+| MVD ViT-L/16 | 62.6 | 68.3 | 77.2 | 42.9 | 49.5 | 61.0 |
+| VideoMAE ViT-H/16 | 62.3 | 68.5 | 78.2 | 41.4 | 48.1 | 60.5 |
+| VideoMAEv2 ViT-g/14 | 37.0 | 48.8 | 67.8 | 28.0 | 37.3 | 54.0 |
+| V-JEPA ViT-H/16 | 67.0 | 72.1 | 80.2 | 51.9 | 57.5 | 67.3 |
+| **V-JEPA ViT-H/16384** | **68.2** | **72.8** | **80.6** | **54.0** | **59.3** | **67.9** |
+
+把 K400 标签从约 287 个/类降到 29 个/类，V-JEPA 只掉约 **12 点**，VideoMAEv2 掉 **30 点**、VideoMAE 掉 **15.9 点**、MVD 掉 **14.6 点**；SSv2 上 V-JEPA 掉 **13.9 点**<Cite n={1} />。这与「特征预测学到的表征更接近语义、而非拟合像素细节」的解释一致，但论文没有做因果验证，只能视为相关性证据。
+
+## 七、消融：什么在起作用
+
+**特征空间 vs 像素空间**：见 5.1，特征预测在冻结评估上稳定更好，但 SSv2 与微调收益很小<Cite n={1} />。
+
+**数据分布**：固定 90K 迭代与 batch size，平均性能随数据量单调上升，但每个任务的最佳数据子集不同：ViT-L/16 的 SSv2 最佳是 K710+SSv2，K400 最佳是只用 K710，IN1K 最佳是 K710+HT；平均最佳是 VideoMix2M<Cite n={1} />。这说明「更大的混合数据」提升的是平均泛化，而不是每个单任务的上限。
+
+**池化方式**：单中心视图下，平均池化 vs attentive probe，ViT-L/16 在 K400 从 **56.7** 提到 **73.7**，SSv2 从 **50.1** 提到 **66.2**，约 **+17 / +16** 点<Cite n={1} />。这个差距比大多数方法改进都大，提醒我们冻结评估的分数高度依赖 probe 的表达能力。
+
+**掩码策略**：在 K710+SSv2 上训练 ViT-L/16，比较三种掩码<Cite n={1} />：
+
+| 掩码 | K400 | SSv2 | IN1K |
+|---|---:|---:|---:|
+| random-tube[0.9] | 51.5 | 46.4 | 55.6 |
+| causal multi-block[6] | 61.3 | 49.8 | 66.9 |
+| causal multi-block[12] | 71.9 | 63.6 | 72.2 |
+| **multi-block** | **72.9** | **67.4** | **72.8** |
+
+随机遮 90% 的管状区域几乎学不到语义特征；只让模型看前 6 帧、预测其余部分也不够；必须遮住贯穿整个时间维的多块区域，并允许模型从完整时间范围取上下文，效果才最好<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig8-masking.svg" alt="V-JEPA 的掩码策略消融：左图改变每个视频采样的掩码数量，2 个掩码优于 1 个或 3 个；中图固定 90% 掩码率改变每张掩码的块数，8 块最好；右图改变空间与时间掩码率，空间 90%、时间 100% 时 Kinetics-400 线性探针精度最高" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 的掩码策略消融：左图改变每个视频采样的掩码数量，2 个掩码优于 1 个或 3 个；中图固定 90% 掩码率改变每张掩码的块数，8 块最好；右图改变空间与时间掩码率，空间 90%、时间 100% 时 Kinetics-400 线性探针精度最高</span>
+    <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 8</span>
+  </figcaption>
+</figure>
+
+附录的 26 组掩码实验进一步确认：掩码率太低会让任务变得平凡，空间与时间掩码率都必须保持在高位；在固定 90% 掩码率下，用多个小块比用一个大块更好；每个视频采样两个不同尺度的掩码，比只采样一个更好<Cite n={1} />。这些结论共同支撑了 2.3 节的设计。
+
+## 八、局限与批判
+
+论文没有单列的 Limitations 小节，以下区分「论文明确承认」与「笔者根据数据做的判断」。
+
+1. **数据多样性不足（论文承认）**：论文直言视频预训练数据「太受限、缺少互联网级图像数据的视觉多样性」，并把构建多样化的公开视频数据集列为未来工作<Cite n={1} />。这直接体现在 ImageNet 上：V-JEPA 77.4 仍低于图像模型 DINOv2 的 86.2<Cite n={[1,9]} />。
+2. **冻结评估依赖 attentive probe（论文数据支持，笔者判断）**：V-JEPA ViT-L/16 的线性 probe 在 K400 只有 56.7、SSv2 只有 50.1，换成 attentive probe 后变成 80.8 与 69.5<Cite n={1} />。如果一个基线只报线性 probe、另一个报 attentive probe，横向比较会严重失真。跨论文比较时必须核对评估协议。
+3. **微调优势有限（论文数据支持）**：ViT-L 组里 V-JEPA 的 K400 微调 85.6、SSv2 75.1，相对 VideoMAE 的 85.4/74.3 只有小幅领先，SSv2 与 Hiera-L 持平<Cite n={1} />。特征预测的主要收益在冻结表征质量与标签效率，而不是端到端微调上限。
+4. **像素细节被主动丢弃（方法固有）**：在表征空间预测意味着模型可以忽略不可预测的高频细节<Cite n={1} />。这对分类是优点，但对需要精确外观、纹理或小物体定位的任务可能是缺点；论文没有系统评估这类任务。
+5. **效率结论是外推（论文自己限定）**：2 倍 wallclock 加速来自单 GPU、batch 10 的测量与线性外推，且基线精度取自不同 batch 与日程，不能当作严格吞吐结论<Cite n={1} />。
+6. **规模与目标仍然有限（笔者判断）**：最大模型只有 630M 参数、预训练数据 200 万视频、训练 90K 迭代；没有动作条件、没有语言条件、没有多步预测，因此它还不是一个可用于规划的世界模型。把表征接到动作与规划，是后续 V-JEPA 2 的工作<Cite n={7} />。
+7. **数字口径需要逐条核对（笔者判断）**：摘要的 77.9 与 Table 6 的 77.4、正文对 iNaturalist 增益的概述与表格差值并不完全一致；引用时应优先回到具体表格与协议，而不是复述摘要。
+
+## 九、与 V-JEPA 2、LeJEPA 的关系
+
+**V-JEPA 2** 是本篇的直接续作：数据从 200 万视频扩到约 2200 万视频、模型从 630M 扩到 1B、训练从 90K 迭代扩到 252K，并把绝对 sincos 位置编码换成 3D-RoPE；随后用 62 小时机器人视频做动作条件后训练，接到 MPC 规划<Cite n={7} />。可以把它理解为「V-JEPA 的表征学习配方 + 规模 + 动作条件世界模型」。站内已有 [V-JEPA 2 精读](/papers/v-jepa-2)，其中报告的前代 V-JEPA SSv2 为 74.3，高于本文的 72.2；这更可能是评估 harness 与 probe 协议不同导致的，不宜直接当作模型改进<Cite n={7} />。
+
+**LeJEPA** 则从另一个方向质疑这套配方：V-JEPA 依赖 EMA、stop-gradient 与额外的窄 predictor 来防崩塌，这些机制有效但缺少理论保证；LeJEPA 用 SIGReg 把表征约束到各向同性高斯，试图去掉大部分启发式，并给出可证明的最优性论证<Cite n={8} />。站内 [LeJEPA 精读](/papers/lejepa) 详细展开了这条路线。两者的关系不是替代，而是同一问题「如何防止 JEPA 崩塌」的两种答案：V-JEPA 用非对称结构与动量目标，LeJEPA 用分布正则。
+
+把三者放在一条线上看：I-JEPA 证明图像上的掩码表征预测可行<Cite n={2} />，V-JEPA 证明它在视频上可以作为独立目标，并给出效率与标签优势<Cite n={1} />，V-JEPA 2 把它推到 1B 参数与机器人规划<Cite n={7} />，LeJEPA 则尝试给整条路线补上理论地基<Cite n={8} />。
+
+## 十、FAQ
+
+**V-JEPA 是视频生成模型吗？**
+不是。它预测的是被遮住区域的**表征**，不生成像素<Cite n={1} />。论文为了可视化，额外训练一个条件扩散 decoder 把预测表征映射回像素，但 decoder 不属于 V-JEPA，也不能访问未遮住的上下文<Cite n={1} />。
+
+**为什么用 L1 而不是 L2？**
+论文说 L1 训练更稳定<Cite n={1} />。从理论上看，L1 的最优 predictor 是条件中位数，对离群目标更鲁棒；L2 的最优解是条件均值，容易被极端值拉动。论文只给了 L1 的中位数分析，没有做 L1/L2 的系统消融。
+
+**为什么冻结评估要用 attentive probe？**
+因为 V-JEPA 的损失没有归一化表征，编码器输出不保证线性可分<Cite n={1} />。attentive probe 用一个可学习 query 做 cross-attention，相当于让下游任务自己学习如何池化 token；它带来的提升在 K400 上约 17 点，远大于大多数方法改进<Cite n={1} />。
+
+**V-JEPA 与 VideoMAE 的核心区别是什么？**
+VideoMAE 在像素空间重建被遮住的 patch<Cite n={6} />；V-JEPA 在表征空间回归 EMA target encoder 的输出<Cite n={1} />。前者必须建模所有像素细节，后者可以丢弃不可预测的细节；代价是 V-JEPA 需要额外的 target encoder、predictor 与防崩塌机制。
+
+**V-JEPA 能直接用于机器人吗？**
+不能。初代 V-JEPA 只学视觉表征，没有动作输入，也没有预测「动作会如何改变未来」<Cite n={1} />。机器人规划需要动作条件预测与 rollout，这是 V-JEPA 2-AC 才加入的能力<Cite n={7} />。
+
+**论文标题里为什么没有 “V-JEPA”？**
+官方标题是 *Revisiting Feature Prediction for Learning Visual Representations from Video*，V-JEPA 是论文中提出的方法名，也是社区惯用名<Cite n={1} />。检索时用 arXiv 编号 2404.08471 最稳妥。
+
+## 小结
+
+- V-JEPA 把掩码建模从像素搬到表征空间：x-encoder 只看可见 token，predictor 预测被遮住时空块，目标由 EMA y-encoder 提供，L1 损失配合 stop-gradient 防崩塌<Cite n={1} />；
+- 关键设计是贯穿时间维的多块掩码（平均 90% 掩码率）与 multi-mask，它迫使模型理解物体与运动，而不是抄相邻帧<Cite n={1} />；
+- 在 200 万视频上只训 90K 迭代，ViT-H/16384 冻结评估达到 K400 81.9、SSv2 72.2、IN1K 77.4（两层 probe 77.9），样本效率比像素重建方法高一个数量级<Cite n={1} />；
+- 特征预测的优势主要体现在冻结表征质量与少标签场景；端到端微调收益较小，ImageNet 仍低于图像模型，数据多样性是明确瓶颈<Cite n={1} />；
+- 它承接 I-JEPA 的图像 JEPA，开启 V-JEPA 2 的规模化与机器人规划，也成为 LeJEPA 等后续工作反思防崩塌机制的起点<Cite n={[2,7,8]} />。
+
+## 参考资料
+
+<References>
+1. Bardes, A., Garrido, Q., Ponce, J., Chen, X., Rabbat, M., LeCun, Y., Assran, M., Ballas, N. (2024). *Revisiting Feature Prediction for Learning Visual Representations from Video*. arXiv: [2404.08471](https://arxiv.org/abs/2404.08471). —— 主论文：V-JEPA 目标、VideoMix2M、多块掩码、冻结评估、消融与 Figures 1/3/4/8。
+2. Assran, M., Duval, Q., Misra, I., Bojanowski, P., Vincent, P., Rabbat, M., LeCun, Y., Ballas, N. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. CVPR 2023. arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA 与图像掩码表征预测，V-JEPA 的直接前身。
+3. LeCun, Y. (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview. [openreview.net/forum?id=BZ5a1r-kVsf](https://openreview.net/forum?id=BZ5a1r-kVsf). —— JEPA 的总体构想与表征空间预测。
+4. Baevski, A., Hsu, W.-N., Xu, Q., Babu, A., Gu, J., Auli, M. (2022). *data2vec: A General Framework for Self-supervised Learning in Speech, Vision and Language*. arXiv: [2202.03555](https://arxiv.org/abs/2202.03555). —— contextualized target 与跨模态特征预测。
+5. He, K., Chen, X., Xie, S., Li, Y., Dollár, P., Girshick, R. (2021). *Masked Autoencoders Are Scalable Vision Learners*. arXiv: [2111.06377](https://arxiv.org/abs/2111.06377). —— 像素空间掩码重建的代表工作。
+6. Tong, Z., Song, Y., Wang, J., Wang, L. (2022). *VideoMAE: Masked Autoencoders are Data-Efficient Learners for Self-Supervised Video Pre-Training*. NeurIPS 2022. arXiv: [2203.12602](https://arxiv.org/abs/2203.12602). —— 视频像素重建基线。
+7. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— V-JEPA 的规模化续作、动作条件后训练与机器人规划。
+8. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— 用 SIGReg 替代 EMA/stop-gradient 等防崩塌启发式。
+9. Oquab, M. et al. (2023). *DINOv2: Learning Robust Visual Features without Supervision*. arXiv: [2304.07193](https://arxiv.org/abs/2304.07193). —— 冻结评估下的强图像模型基线。
+10. Goyal, R. et al. (2017). *The “Something Something” Video Database for Learning and Evaluating Visual Common Sense*. ICCV 2017. arXiv: [1706.04261](https://arxiv.org/abs/1706.04261). —— SSv2 数据集与运动理解评估。
+</References>

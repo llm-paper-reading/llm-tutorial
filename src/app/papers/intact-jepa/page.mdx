@@ -1,0 +1,277 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# INTACT：把意图到动作的学习做成无搜索世界模型
+
+目标条件控制（goal-conditioned control）通常要解一个**逆问题**：给定目标，采样很多候选动作，用世界模型预测每个动作的后果，再搜索哪条动作序列能到达目标。这个过程慢、贵，而且每次部署都要重新算<Cite n={[1,2]} />。
+
+**INTACT（INtent-To-ACTion）** 换了一个思路：**把逆问题放进世界模型训练里**。它在无奖励、带动作标签的轨迹上学习一个可执行的「意图空间」，让「局部转移」和「未来目标」共享同一个 intent-to-action 算子。部署时，直接把目标映射成动作计划，**不需要在线搜索**<Cite n={1} />。
+
+这篇精读按「动机—方法—部署—实验—边界」展开，重点回答三个问题：两种意图为什么能在同一个算子下对齐、Direct 模式省掉的到底是什么计算、以及 60% 的真实机器人成功率说明了什么<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-training.png" alt="INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图，局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证/世界模型 rollout" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图——局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证 / 世界模型 rollout</span>
+    <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 一、动机：在线搜索贵在哪里
+
+在潜空间世界模型（latent world model）里，控制通常分两步<Cite n={[2,3]} />：
+
+1. **前向模型**：学习 $z_{t+1}=F(z_t,a_t)$，预测动作如何改变世界；
+2. **规划器**：在部署时采样动作序列，用 $F$ 预测结果，再挑出最接近目标的序列。
+
+第二步是成本的来源。CEM（cross-entropy method）和 MPPI 都从通用动作分布出发，反复「采样—rollout—打分—重拟合」，直到分布收缩到可行动作附近<Cite n={6} />。PlaNet 用这样的潜空间规划从像素学习控制，DreamerV3 进一步把想象 rollout 用于策略学习<Cite n={[2,3]} />；到了 JEPA 世界模型，DINO-WM 在冻结的预训练特征上规划，LeWM 则端到端训练编码器与预测器<Cite n={[4,5]} />。它们的共同点是：**模型学会了「给定动作会怎样」，但没有学会「给定目标该做什么」**。
+
+INTACT 的观察是：这条逆映射其实藏在离线轨迹里。每一条带动作标签的转移都同时给出「状态往哪里动」和「哪个动作造成了它」。如果能在训练时把这种对应关系显式学出来，部署时就不必再从零搜索<Cite n={1} />。
+
+## 二、问题设置：8 帧窗口与 7/7 监督
+
+设域 $\tau$ 的离线数据为像素—动作轨迹 $D_\tau=\{(\mathbf{o}_{i,s}^\tau,\mathbf{u}_{i,s}^\tau)\}$。INTACT 把 $B=5$ 个原始控制拼成一个动作块：
+
+$$
+\mathbf{a}_s=[\mathbf{u}_{Bs};\ldots;\mathbf{u}_{Bs+B-1}],
+\qquad
+z_s=E_\theta(o_s)\in\mathbb{R}^{d}.
+$$
+
+训练使用 8 帧片段 $z_{t:t+T}$，其中 $T=7$。每个片段提供全部 7 个相邻的 Forward 目标；在每一步 $j\in\{0,\ldots,T-1\}$，同一个演示动作块同时监督一次局部调用和一次固定终点的目标调用，终点取 $z_g=z_{t+T}$。论文称之为 **7/7 协议**：两种动作目标都用到全部 7 个转移<Cite n={1} />。
+
+Forward 预测器最多使用 $N=3$ 的历史。记 $n_j=\min\{N,j+1\}$，则
+
+$$
+\hat z_{t+j+1}=F_{\phi^\tau}\left(z_{t+j-n_j+1:t+j},\,A_{\omega^\tau}(a_{t+j-n_j+1:t+j})\right),
+$$
+
+$$
+\mathcal{L}^{\tau}_{\text{world}}
+=\frac{1}{T}\sum_{j=0}^{T-1}\mathbb{E}\left[\|\hat z_{t+j+1}-z_{t+j+1}\|_2^2/d\right]
++\lambda_{\text{sig}}\mathcal{R}^{\tau}_{\text{SIG}}.
+$$
+
+前两个转移只能用 1 个、2 个可用的潜状态—动作对，之后固定用最近 3 个；缺失历史既不重复也不填充。SIGReg 项把潜表征拉向各向同性高斯，避免表征崩塌，这一正则来自 LeJEPA 路线<Cite n={[1,7]} />。
+
+## 三、两种意图，一个算子
+
+INTACT 为每个演示动作配两种**意图**<Cite n={1} />：
+
+- **局部转移意图（local, attached）**：$m_t^{\text{local},k}=z_{t+1}^k-z_t^k$，表示「这一步动作让潜状态移动了多少」，与动作直接绑定；
+- **未来目标意图（goal, detached）**：$m_t^{\text{goal},k}=\operatorname{sg}(z_g^k)-z_t^k$，表示「从当前状态到未来目标的方向」，其中 $\operatorname{sg}$ 停止梯度，避免目标表征被动作预测拉偏。
+
+它们共享一个**非线性 intent-to-action 算子** $G_\eta^\tau$，同时拟合两种条件似然：
+
+$$
+\mathcal{L}^{\tau}_{\text{I2A}}
+=\lambda_{\text{inv}}\mathbb{E}\left[-\log p_\eta^\tau(a_s\mid z_s,m_s^{\text{local}},a_s^-)\right]
++\lambda_{\text{goal}}\mathbb{E}\left[-\log p_\eta^\tau(a_s\mid z_s,m_s^{\text{goal}},a_s^-)\right].
+$$
+
+算子的输入语法完全相同：
+
+$$
+x_s(m)=[z_s;\,m;\,z_s\odot m;\,A_{\omega^\tau}(a_s^-)],
+\qquad
+(\mu_s(m),\ell_s(m))=G_\eta^\tau(x_s(m)),
+$$
+
+$$
+p_\eta^\tau(a_s\mid z_s,m,a_s^-)=\mathcal{N}\left(a_s;\mu_s(m),\operatorname{diag}(\sigma_s^2(m))\right),
+\qquad
+\sigma_s(m)=\exp(\operatorname{clip}(\ell_s(m),-5,2)).
+$$
+
+其中 $z_s\odot m$ 是状态—意图交互项：同样的位移，在不同接触、姿态或障碍状态下可能对应不同动作；没有这一项，算子只能学一个与状态无关的位移映射<Cite n={1} />。
+
+### 3.1 为什么可以共享：动作等价，而非终点重合
+
+论文定义了**动作等价**：在状态 $z$ 下，若两个终点 $y,y'$ 诱导的专家动作分布相同，即 $p_E^\star(\cdot\mid z,y)=p_E^\star(\cdot\mid z,y')$，则称 $y\sim_z y'$。等价的终点不必在潜空间里重合——例如两个相距很远的目标，在穿过门口之前可能要求同一个第一步动作<Cite n={1} />。
+
+这解释了「同构（isomorphic）」的含义：两次调用共享输入图、参数和动作值域，但端点坐标可以不同。局部调用提供**物理 grounded** 的一步后继，目标调用提供**部署时可用**的未来终点；共享参数把局部逆监督学到的动作结构迁移到目标条件控制<Cite n={1} />。
+
+论文还给了两个可识别性命题：只用局部监督，无法约束局部支撑之外的目标条件（Proposition 1）；当局部与目标两个支撑都被覆盖，配对似然的最优解会在两个支撑上同时恢复专家动作律（Proposition 2）<Cite n={1} />。换句话说，**局部项负责塑造表征，目标项负责定义部署接口**，缺一不可。
+
+### 3.2 梯度路由：谁更新谁
+
+两种调用虽然共享算子，但端点梯度被有意区别对待<Cite n={1} />：
+
+| 调用 | 更新的模块 | 不更新 |
+|---|---|---|
+| 局部 | $z_s$、物理后继 $z_{s+1}$、动作嵌入、共享算子 | — |
+| 目标 | $z_s$、动作嵌入、共享算子 | 终点目标编码 $z_g$（被 stop-gradient） |
+| 世界损失 | 编码器、动作嵌入、Forward 栈 | — |
+
+目标终点若也接收梯度，算子可能把目标表征拉向「容易预测动作」的方向，而不是保留目标本身的信息；停止梯度是把「请求」与「监督」隔开的关键<Cite n={1} />。
+
+### 3.3 多任务训练：共享编码器，任务特定头
+
+四任务模型共享 ViT 编码器和两层 projector，每个任务保留自己的 Forward 预测器、动作嵌入、预测投影和动作算子；每个算子在本任务的局部/目标调用之间共享，但不跨域共享<Cite n={1} />。同步一步处理每个任务各 256 个片段，共享梯度按任务数平均：
+
+$$
+g_{\text{shared}}=\frac{1}{|\mathcal{T}|}\sum_{\tau\in\mathcal{T}}\nabla_\theta\mathcal{L}^{\tau}_{\text{single}},
+\qquad
+g_{\text{head}}^\tau=\nabla_{\psi^\tau}\mathcal{L}^{\tau}_{\text{single}}.
+$$
+
+短任务的数据加载器会循环，保证每次更新都包含四个任务。联合模型里 SIGReg 权重取 $\lambda_{\text{sig}}=0.03$；所有 scaled-dot-product attention 使用确定性数学后端，关闭 flash、memory-efficient 与 cuDNN 内核，以保证可复现<Cite n={1} />。
+
+## 四、部署：Direct 与可选的局部验证
+
+训练完成后，INTACT 有两种部署方式<Cite n={1} />。
+
+**Direct（无搜索）**：编码当前帧与目标帧得到 $z_t,z_g$，构造 $H=5$ 个动作块。第一步直接用观测到的 $z_t$ 计算目标位移 $m_k=z_g-\tilde z_k$，送进算子取均值 $\bar a_k=\mu_\eta^\tau(\tilde z_k,m_k,a_k^-)$；之后用 Forward 预测下一个潜状态，继续递推。第一个动作块在任何 Forward 调用之前就产生，因此预测状态只影响后续块<Cite n={1} />。
+
+**Guarded A（可选局部验证）**：把 Direct 计划当作先验，在其附近采 128 个候选、迭代 3 次、初始标准差 $\sigma_0=0.25$，共 **384 个候选槽位**；每轮保留 Direct 参考与历史最优，最后在「参考 + 扰动 + 重打分均值」中取全局最优。相比之下，CEM 基线是 $300\times30=9{,}000$ 个候选<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./intact-fig3-deployment.svg" alt="LeWM 与 INTACT 的部署对比：LeWM 对冻结 rollout 做目标代价搜索；INTACT Direct 模式直接把目标意图与动作历史映射成计划，执行前缀后重新编码并重规划；Guarded A 可选地加入局部 CEM 验证" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">LeWM 与 INTACT 的部署对比：LeWM 对冻结 rollout 做目标代价搜索；INTACT Direct 模式直接把目标意图与动作历史映射成计划，执行前缀后重新编码并重规划；Guarded A 可选地加入局部 CEM 验证</span>
+    <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 3</span>
+  </figcaption>
+</figure>
+
+Direct 模式每次规划只需 3.9–4.8 ms（任务特定模型），而 actor-on CEM 需要 1.48 s；规划侧延迟约降到 **1/300**。Guarded A 的 384 候选把延迟抬到 203 ms，仍比 9,000 候选的 CEM 低一个数量级<Cite n={1} />。
+
+## 五、实验设置：四个视觉控制任务
+
+论文沿用 LeWM 的官方任务接口与成功判定，评测四个任务<Cite n={1} />：
+
+| 任务 | 类型 | 主要挑战 |
+|---|---|---|
+| PushT | 二维推块 | 接触与长程推挤 |
+| OGBench Cube | 机械臂抓取/移动方块 | 精确末端控制 |
+| DMC Reacher | 机械臂到达 | 关节空间与视觉映射 |
+| TwoRoom | 两房间导航 | 跨房间长程路径 |
+
+部署时控制器只接收当前 RGB 观测和固定 RGB 目标图，仿真器状态仅用于成功判定与诊断，不进入控制器<Cite n={1} />。
+
+**任务特定模型**：ViT-Tiny/14、224×224 RGB、从零训练；两层 projector（hidden 2048、BatchNorm、$d=192$）；Forward 为 6 层因果 Transformer、16 头、头维 64、历史长度 3；动作算子为 3 层 MLP、宽度 1024、LayerNorm/GELU。主干与共享动作算子分别有 **18.03M** 与 **2.91M** 可训练参数<Cite n={1} />。
+
+训练只跑 **1 个 epoch**（LeWM 公布预算的 1/10），batch size 256，AdamW 学习率 $5\times10^{-4}$，权重衰减 $10^{-3}$，梯度裁剪 1.0；损失权重为 forward 1.0、$\lambda_{\text{inv}}=0.1$、$\lambda_{\text{goal}}=0.05$。每个 checkpoint 用 3 个评测种子、每个种子 100 个 episode，共 300 个 episode，再对 3 个训练种子报告均值与样本标准差<Cite n={1} />。
+
+## 六、主结果：Direct 追平甚至超过搜索
+
+先看论文 Table I 的对照。Published 行保留各自的训练与评测协议，INTACT 行使用同一套任务特定单 epoch checkpoint，因此跨协议数字不能直接排名，但可以看出量级<Cite n={1} />：
+
+| 方法 | 训练轮数 | PushT | Cube | Reacher | TwoRoom | Macro |
+|---|---:|---:|---:|---:|---:|---:|
+| PLDM | 5 | 78.0 | 65.0 | 78.0 | 97.0 | 79.50 |
+| DINO-WM | 100 | 74.0 | 86.0 | 79.0 | 100.0 | 84.75 |
+| LeWM | 10 | 96.0 | 74.0 | 86.0 | 87.0 | 85.75 |
+| Fast-LeWM + SC | 10 | 98.0 | 82.0 | 90.0 | 98.0 | 92.00 |
+| Qantara | 10 | 90.1 | 93.7 | 80.9 | 100.0 | 91.18 |
+| GC-IDM | 50 | 84.7 | 99.3 | 100.0 | 100.0 | 96.00 |
+| **INTACT-Direct** | **1** | **87.44** | **100.00** | **97.33** | **97.67** | **95.61** |
+| **INTACT-Guarded A** | **1** | **91.56** | **99.67** | **97.56** | **97.56** | **96.58** |
+
+Direct 无搜索在四个任务上取得 **95.61%** 宏平均成功率；Guarded A 用 384 个候选升到 **96.58%**。论文特别指出，Direct 比 actor-on CEM 高 1.00 个宏平均点，而训练轮数只有 LeWM 的 1/10<Cite n={1} />。
+
+| 推理方式 | 调度 | 候选数 | 延迟 (ms) | Macro SR (%) |
+|---|---|---:|---:|---:|
+| Pure CEM | 300×30 | 9,000 | 1,650 | 80.86 |
+| Actor-on CEM | 300×30 | 9,000 | 1,480 | 94.61 |
+| Direct | — | 0 | 3.9–4.8 | 95.61 |
+| Guarded A | 128×3 | 384 | 203 | 96.58 |
+
+Pure CEM 关闭动作算子，只测编码器—Forward 栈，宏平均 80.86%；Actor-on CEM 用 Direct 计划初始化同样的 9,000 候选，达到 94.61%。Direct 把「候选生成 + 终端代价 + 分布重拟合」整段省掉，只保留 actor/Forward 递推<Cite n={1} />。
+
+### 6.1 表征诊断：动作结构与成功率强相关
+
+论文用两组离线诊断检查「学到的潜空间是否真的编码了动作」<Cite n={1} />：
+
+- **Actor-disabled Pure CEM 30×10**：LeWM、local-only、goal-only、INTACT 分别为 57.22%、60.56%、62.22%、64.89%；
+- **冻结动作探针 $R^2$**：分别为 0.707、0.773、0.757、0.788；
+- 在 15 个 INTACT checkpoint 上，逐点动作 $R^2$、线性 CKA、15 近邻动作重叠 $O^{15}$、SRS 与 Direct 成功率的 Pearson 相关分别为 **0.983、0.988、0.968、0.940**。
+
+<figure className="my-6">
+  <img src="./intact-fig4-diagnostics.svg" alt="共享编码器 E5 checkpoint 的控制与动作可读性诊断：四组模型的 Pure CEM 30×10 成功率（红）与冻结动作探针 R²×100（蓝）；INTACT 在两项读数上都最高，说明动作结构与控制成功率同向" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">共享编码器 E5 checkpoint 的控制与动作可读性诊断：四组模型的 Pure CEM 30×10 成功率（红）与冻结动作探针 R²×100（蓝）；INTACT 在两项读数上都最高，说明动作结构与控制成功率同向</span>
+    <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 4</span>
+  </figcaption>
+</figure>
+
+这些指标是训练后的诊断，不进入优化目标；它们支持一个较弱的结论：**动作对齐与几何结构确实随训练改善，并与控制成功率同向**，但不能证明因果<Cite n={1} />。
+
+## 七、消融：共享构造为什么重要
+
+**意图消融**（共享编码器、5 epochs、各自原生推理）<Cite n={1} />：
+
+| 目标 | PushT | Cube | Reacher | TwoRoom | Macro |
+|---|---:|---:|---:|---:|---:|
+| 仅局部意图 | 36.11 | 67.56 | 90.56 | 78.56 | 68.19 |
+| 仅目标意图 | 81.78 | 100.00 | 88.67 | 69.22 | 84.92 |
+| 完整 INTACT | 86.11 | 100.00 | 97.22 | 81.56 | **91.22** |
+
+只用局部意图时，Direct 在 PushT 上几乎失效——局部逆映射没有见过「目标条件」这个输入；只用目标意图则丢掉物理后继提供的 grounded 监督。两者共享一个算子后，四任务宏平均升到 91.22%，相对仅目标意图在 PushT/Reacher/TwoRoom 上分别加 4.33/8.56/12.33 点<Cite n={1} />。
+
+**参数共享消融**（PushT、单 epoch、匹配参数量与推理协议）<Cite n={1} />：
+
+| 动作算子 | 参数量 (M) | Direct SR (%) | Δ SR (pp) |
+|---|---:|---:|---:|
+| 完全共享 | 2.913 | 87.56 | 0.00 |
+| 共享主干、两个头 | 2.914 | 84.11 | −3.44 |
+| 独立、匹配容量 | 2.912 | 85.00 | −2.56 |
+| 独立、2× 容量 | 5.827 | 84.56 | −3.00 |
+
+完全共享比匹配的双头与独立算子高 2.56–3.44 点，而且 2× 容量的独立算子也没有追回来，说明收益不能只用参数量解释<Cite n={1} />。
+
+**局部验证并非总是有用**。任务特定模型上，Guarded A 把 95.61% 抬到 96.58%；但共享编码器模型上，Guarded A 反而从 91.22% 降到 90.53%<Cite n={1} />。这符合「验证是可选部署项」的定位：计划本身越准，局部搜索越可能引入分布外扰动。
+
+**执行前缀**也有权衡。PushT 上 $R_{\text{exec}}=1/2/5$ 的 Direct 成功率分别为 89.11%、89.22%、87.44%：执行 5 个块减少重规划频率，但比只执行 1 个块低 1.67 点<Cite n={1} />。
+
+## 八、真实机器人：60% 的零样本迁移
+
+论文在 16,000 个仿真 episode 上训练（与 LeWM 的 Cube 预算对齐），然后把 INTACT 直接部署到 AgileX Piper 双臂平台，不做真实世界微调<Cite n={1} />。任务 **ClickBell** 要求机械臂视觉对准并按下铃铛：
+
+- 银色铃铛：11/20 成功（55%）；
+- 蓝色铃铛：13/20 成功（65%）；
+- 合计：**24/40 = 60%**；
+- 同一真实机器人协议下，LeWM 的成功率接近 0；
+- 部署端每次推理约 15–16 ms（RTX 5060），构成接近实时的闭环。
+
+<figure className="my-6">
+  <img src="./intact-fig8-clickbell.png" alt="ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景</span>
+    <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 8</span>
+  </figcaption>
+</figure>
+
+论文的解释是：LeWM 的多步开环决策会累积误差，而 ClickBell 没有清晰的任务特定 horizon；INTACT 执行一个动作块后重新编码、闭环重规划，Direct 模式又不需要固定 horizon 或终端代价，因此更适合这类真实接触任务<Cite n={1} />。不过 60% 仍是「有意义的零样本迁移」，离稳定部署还有距离。
+
+## 九、边界与批判
+
+1. **依赖动作标签轨迹**：训练数据必须带动作，纯视频数据不能直接使用；这与 V-JEPA 2 那类无动作预训练路线形成互补，但也限制了数据规模<Cite n={[1,8]} />。
+2. **任务仍是结构化视觉控制**：PushT、Cube、Reacher、TwoRoom 都是相对受控的模拟任务，开放世界、多物体、长程任务的泛化未验证<Cite n={1} />。
+3. **真实机器人只覆盖一个任务**：ClickBell 的 60% 来自 40 次试验，场景、物体和初始条件都有限；论文也承认没有真实世界微调<Cite n={1} />。
+4. **验证仍有成本**：Direct 省掉搜索，但 Guarded A 仍要 384 次候选评估与世界模型 rollout；在共享模型上它甚至降低了平均成功率<Cite n={1} />。
+5. **高斯均值会平均掉多模态动作**：当同一状态下专家有多个不兼容动作时，对角高斯的均值可能落在两个动作之间；Forward 误差也会影响后续块<Cite n={1} />。
+6. **假设已知域索引与任务特定模块**：四任务共享编码器，但推理时仍需知道任务索引；自动任务推断、恢复轨迹、更长 horizon 都留作未来工作<Cite n={1} />。
+
+## 小结
+
+- INTACT 把目标条件控制的逆问题放进世界模型训练：局部转移意图 + 未来目标意图，共享一个 intent-to-action 算子<Cite n={1} />；
+- 局部意图提供物理 grounded 的一步监督，目标意图提供部署时可用的终点接口；动作等价允许两个端点不重合，但诱导相同的动作律<Cite n={1} />；
+- Direct 模式直接从目标生成动作计划，不需要在线搜索；四个视觉控制任务 95.61% 宏平均成功率，规划延迟约为 CEM 的 1/300；加 384 候选局部验证到 96.58%<Cite n={1} />；
+- 消融显示共享构造比单意图、双头或独立算子都更好；真实机器人零样本 60%，但任务范围、动作标签依赖与验证成本仍是明确边界<Cite n={1} />。
+
+## 参考资料
+
+<References>
+1. Sun, J., Geng, Q., Du, J., Xu, H. et al. (2026). *INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models*. arXiv: [2607.26056](https://arxiv.org/abs/2607.26056). —— 主论文：意图空间、共享 intent-to-action 算子、Direct / Guarded A、四个视觉控制任务、真实机器人结果与 Figures 2/3/4/8。
+2. Hafner, D. et al. (2019). *Learning Latent Dynamics for Planning from Pixels*. ICML 2019. arXiv: [1811.04551](https://arxiv.org/abs/1811.04551). —— PlaNet 与潜空间世界模型中的在线规划背景。
+3. Hafner, D., Pasukonis, J., Ba, J., Lillicrap, T. (2025). *Mastering Diverse Domains through World Models*. Nature 640, 647–653. arXiv: [2301.04104](https://arxiv.org/abs/2301.04104). —— DreamerV3 与潜空间世界模型的控制范式。
+4. Maes, L., Le Lidec, Q., Scieur, D., LeCun, Y., Balestriero, R. (2026). *LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels*. arXiv: [2603.19312](https://arxiv.org/abs/2603.19312). —— LeWM 基线：端到端 JEPA 世界模型与在线 CEM 规划。
+5. Zhou, G., Pan, H., LeCun, Y., Pinto, L. (2025). *DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning*. ICML 2025. arXiv: [2411.04983](https://arxiv.org/abs/2411.04983). —— 冻结预训练视觉特征上的世界模型规划。
+6. de Boer, P.-T., Kroese, D. P., Mannor, S., Rubinstein, R. Y. (2005). *A Tutorial on the Cross-Entropy Method*. Annals of Operations Research 134(1), 19–67. —— CEM 的采样—重拟合机制，支撑在线搜索成本分析。
+7. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— INTACT 使用的 SIGReg 各向同性高斯正则及其理论来源。
+8. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 无动作视频预训练 + 少量机器人数据后训练的对照路线，见站内 [V-JEPA 2 精读](/papers/v-jepa-2)。
+</References>

@@ -1,0 +1,231 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Llama 4：MoE、多模态与超长上下文
+
+2025 年 4 月 5 日，Meta 发布 Llama 4 herd。和 Llama 3 的 dense 路线不同<Cite n={4} />，Llama 4 全面转向 **Mixture-of-Experts（MoE）**，并把 **early fusion 多模态**与**超长上下文**作为核心卖点<Cite n={1} />。它一次给出三个型号：可单卡部署的 Scout、作为产品主力的 Maverick，以及仍在训练、只作为教师的 Behemoth。
+
+读这篇之前要先说明资料边界：**Meta 没有发布可引用的技术报告，arXiv 上也没有对应论文条目**；公开的一手材料只有官方博客、Hugging Face 模型卡与 Llama 4 Community License。因此本文能核对的是规格、架构描述、训练流程与官方自报分数，**无法核对层数、路由损失、数据配比、消融实验等论文级细节**。这也是 Llama 4 与同期 DeepSeek、Qwen 系列精读最大的差别。
+
+> 📌 前置：dense 路线与 Llama 3 的训练配方见 [Llama 3](/papers/llama3)；MoE 基础见 [Mixtral](/papers/mixtral) 与 [DeepSeek-V3](/papers/deepseek-v3)；多模态架构可对照 [Qwen2.5-VL](/papers/qwen2-5-vl)。
+
+## 一、三款模型：规格与定位
+
+官方给出的三个型号如下<Cite n={[1,2,3]} />：
+
+| 型号 | 总参数 / 激活 | 专家数 | 上下文 | 预训练 token | 部署 |
+|---|---:|---:|---:|---:|---|
+| **Scout** | 109B / 17B | 16 | 10M | 约 40T | BF16 权重，INT4 量化可单张 H100 |
+| **Maverick** | 400B / 17B | 128 | 1M | 约 22T | BF16 / FP8，FP8 可单台 H100 DGX host |
+| **Behemoth** | 近 2T / 288B | 16 | — | — | 仍在训练，未发布，仅作教师 |
+
+三个型号的共同点是**激活参数远小于总参数**：Scout 与 Maverick 都只激活 17B，但总参数相差近 4 倍。对推理来说，显存要装下总参数，算力主要按激活参数计；这正是 MoE 用容量换成本的基本账<Cite n={1} />。
+
+Behemoth 的定位需要单独强调：它是**教师模型**，官方明确说仍在训练，没有发布权重，也不面向部署<Cite n={1} />。因此「Behemoth 超过 GPT-4.5」是官方在特定 STEM benchmark 上的自报结果，不能当作一个可复现的已发布模型结论。
+
+## 二、架构：交替 dense / MoE + 共享专家
+
+### 2.1 不是「全部 MoE」，而是交替堆叠
+
+Llama 4 的骨干采用**交替的 dense 与 MoE 层**，官方给出的理由是推理效率：dense 层负责稳定的通用变换，MoE 层负责用更大的专家池扩容<Cite n={1} />。官方没有公开具体的层数、交替间隔与每层专家配置，只说明 Maverick 的 MoE 层使用 **128 个 routed experts + 1 个 shared expert**，Scout 为 **16 个 experts**；Scout 是否也配 shared expert，官方没有逐项说明，本文不把它当作已确认事实<Cite n={1} />。
+
+在 Maverick 的公开描述里，每个 token 的 FFN 计算走两路：一路进入 shared expert，另一路被 router 送到 **一个** routed expert<Cite n={1} />。也就是说，routed 部分是 top-1 路由，实际激活的专家是「1 个共享 + 1 个路由」。共享专家承担跨 token 的通用模式，路由专家承担特化容量；这一设计在 DeepSeekMoE 中被系统化，Llama 4 的公开描述与它相似，但 Meta 没有披露路由损失、负载均衡与专家并行细节<Cite n={[1,5]} />。
+
+<figure className="my-6">
+  <img src="./fig-1-moe-architecture.png" alt="Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层（图中以 16 个 routed experts 示意，Maverick 为 128 个）</span>
+    <span className="figure-caption-source">图源：Meta AI, <em>The Llama 4 herd</em> 官方博客（2025-04-05）架构图</span>
+  </figcaption>
+</figure>
+
+### 2.2 显存与算力的粗账
+
+MoE 的部署约束可以用参数量直接估算。下面只按权重字节数计算，不含 KV cache、激活值与框架开销：
+
+<CodeRunner defaultCode={String.raw`
+models = {
+    "Scout":  dict(total=109, active=17, experts=16, formats=["BF16", "INT4"]),
+    "Maverick": dict(total=400, active=17, experts=128, formats=["BF16", "FP8"]),
+    "Behemoth": dict(total=2000, active=288, experts=16, formats=["BF16", "FP8"]),
+}
+bytes_per_param = {"BF16": 2, "FP8": 1, "INT4": 0.5}
+
+print(f"{'模型':10s} {'总参':>6s} {'激活':>6s} {'专家':>5s}  权重显存")
+for name, m in models.items():
+    print(f"{name:10s} {m['total']:5d}B {m['active']:5d}B {m['experts']:5d}  ", end="")
+    print("  ".join(f"{q}:{m['total']*bytes_per_param[q]:6.1f}GB" for q in m["formats"]))
+
+print()
+print("要点：总参决定显存下限，激活参数更接近单 token 算力；")
+print("      FP8/INT4 把 Maverick / Scout 压进单机，但精度与内核支持要单独验证。")
+`} />
+
+按这个粗账，Scout 的 109B 权重在 INT4 下约 55GB，才可能放进单张 80GB H100；Maverick 的 400B 权重在 FP8 下约 400GB，需要一台 8×H100 的 DGX host。官方模型卡也明确：Scout 以 BF16 发布、支持 on-the-fly INT4 量化；Maverick 同时提供 BF16 与 FP8，FP8 版本可放进单台 H100 DGX host<Cite n={[2,3]} />。
+
+## 三、原生多模态：early fusion 到底融合在哪
+
+Llama 4 的「原生多模态」指 **early fusion**：图像与视频帧 token 在输入阶段就与文本 token 进入同一个 Transformer 骨干，而不是在后期用 adapter 把视觉特征接到语言模型上<Cite n={1} />。官方称这让模型可以用大量无标注的文本、图像与视频联合预训练，视觉编码器基于 MetaCLIP，但**单独训练，并与一个冻结的 Llama 对齐**，以便视觉特征适配语言模型<Cite n={1} />。
+
+这与「后期拼接」的差别不只是工程位置，而是训练目标：early fusion 让视觉 token 参与语言建模的同一套下一 token 预测，跨模态关联在预训练阶段就被迫建立；代价是视觉 token 占用上下文预算，位置编码、图像分辨率与视频帧采样都要与长上下文一起设计<Cite n={1} />。
+
+图片数量口径有两个版本，需要并排看：
+
+- 官方博客称模型在预训练中见过最多 **48 张图像**，后训练中测试到 **8 张**仍有良好结果<Cite n={1} />；
+- Maverick 模型卡则写「图像理解测试到 **5 张输入图像**」，超过这个范围由开发者自行做风险缓解与额外测试<Cite n={2} />。
+
+两者不一定是矛盾：博客说的是训练与实验能力，模型卡说的是官方验证过的部署边界。工程上应以模型卡为准，**不要把「预训练见过 48 张」当成「生产环境可安全处理 48 张」**。
+
+## 四、长上下文：iRoPE 与 10M 窗口
+
+### 4.1 iRoPE：交错注意力 + 推理期温度缩放
+
+Scout 支持 **10M 上下文**，Maverick 支持 **1M**。官方把长上下文设计概括为 **iRoPE**<Cite n={1} />：
+
+- **i = interleaved**：部分注意力层不加位置编码（no positional embeddings），与使用 RoPE 的层交错堆叠；
+- **RoPE**：多数层仍使用旋转位置编码，承担常规的相对位置信息；
+- **推理期温度缩放**：在推理时调整注意力温度，增强长度泛化；
+- **mid-training 扩展**：Scout 的预训练与后训练都用 256K 上下文，再靠长度泛化推到 10M<Cite n={1} />。
+
+「i」也被官方解释为对 **infinite context** 的长期目标<Cite n={1} />。这里的机制直觉是：纯 RoPE 在远超训练长度时会退化，而不带位置编码的层提供了一条不依赖绝对位置的全局通路；两者交错，让模型在长序列上既保留局部顺序，又保留全局可达性。官方没有公开交错比例、无位置编码层的具体位置与注意力掩码细节，因此这仍是**机制描述，不是可复现的配方**。
+
+### 4.2 10M 的证据是什么
+
+官方给出的长上下文证据主要有两类：文本「大海捞针」检索，以及在 **1000 万 token 代码**上累计负对数似然（NLL）随序列位置的变化<Cite n={1} />。后者展示的是：随着位置从 $10^1$ 推进到 $10^7$，累计平均 NLL 持续下降并逐渐趋平，说明模型在极长序列上仍在利用后文信息，而不是在某个长度后彻底失忆。
+
+<figure className="my-6">
+  <img src="./fig-2-10m-nll.png" alt="Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力</span>
+    <span className="figure-caption-source">图源：Meta AI, <em>The Llama 4 herd</em> 官方博客（2025-04-05）</span>
+  </figcaption>
+</figure>
+
+这张图能说明「模型在 10M 序列上仍有可用的语言建模信号」，但不能直接推出「10M 上下文里的任意事实都能被可靠检索」。NLL 是平均指标，几处关键信息的丢失会被大量常规 token 稀释；真实长文档任务还需要 needle、多跳、跨文档指代等评测。官方博客只给了定性描述与这张曲线，没有给完整的 10M 长上下文 benchmark 表<Cite n={1} />。
+
+## 五、训练：预训练、中训练、后训练
+
+### 5.1 预训练：30T+ 多模态混合与 FP8
+
+官方披露的预训练要点<Cite n={1} />：
+
+- **数据规模**：整体数据混合超过 **30T token**，是 Llama 3 预训练混合的两倍以上，包含文本、图像与视频；
+- **多语言**：预训练覆盖 **200 种语言**，其中 100 多种语言各有超过 10 亿 token，整体多语言 token 是 Llama 3 的 10 倍；
+- **精度与吞吐**：使用 FP8 训练；训练 Behemoth 时使用 **32K GPUs**，达到 **390 TFLOPs/GPU**；
+- **超参迁移**：提出 **MetaP**，用于可靠设置逐层学习率与初始化尺度，并让这些超参在 batch size、宽度、深度与训练 token 数变化时保持可迁移<Cite n={1} />。
+
+这里有一个口径差异值得记录：博客说「整体数据混合超过 30T token」，模型卡却给出 Scout 约 **40T**、Maverick 约 **22T** 的预训练 token 数<Cite n={[1,2,3]} />。合理但未经官方确认的解释是：30T 指去重后的数据混合池，40T/22T 指单模型实际训练的 token 数（含重复 epoch 或多模态 token）。在官方解释之前，**不应把这三个数字直接相加或互相替代**。
+
+### 5.2 中训练：把 256K 拉成 10M
+
+mid-training 阶段主要做长上下文扩展：用专门构造的长文档数据继续训练，把 Scout 的上下文从常规长度推到 256K，再依靠 iRoPE 与推理期温度缩放做长度泛化，最终支持 10M<Cite n={1} />。这一步不是简单改 RoPE base，而是数据、位置编码与推理策略的联合调整；官方没有公开长上下文数据的配比与采样策略。
+
+### 5.3 后训练：轻量 SFT → 在线 RL → 轻量 DPO
+
+Llama 4 的后训练流程是<Cite n={1} />：
+
+1. **轻量 SFT**：用 Llama 模型作为 judge，去掉超过 **50%** 被标记为「简单」的数据，只在更难的数据上做轻量监督微调；
+2. **在线 RL**：先用 pass@k 与难度分析挑困难 prompt，再持续用当前模型筛选、保留中等至困难样本，形成「训练—筛选—再训练」的在线循环；
+3. **轻量 DPO**：处理回复质量的边角案例，在智能与对话体验之间做最后平衡。
+
+官方特别提到一个反直觉发现：**SFT 与 DPO 都会过度约束模型**，限制在线 RL 阶段的探索，尤其在推理、代码与数学上导致次优准确率；因此他们选择「轻量 SFT + 大规模在线 RL + 轻量 DPO」，而不是把 SFT/DPO 做重<Cite n={1} />。Behemoth 的后训练更激进：SFT 数据剪掉 **95%**，再配合大规模 RL 与动态过滤零优势 prompt<Cite n={1} />。
+
+### 5.4 协同蒸馏与异步 RL
+
+Behemoth 作为教师，通过 **codistillation** 把能力迁移到 Scout 与 Maverick。官方描述了两个工程点<Cite n={1} />：
+
+- **动态加权的蒸馏损失**：在训练中动态调整软目标与硬目标的权重；
+- **摊销教师前向**：在学生预训练阶段顺带计算蒸馏目标，避免为大部分训练数据重复跑教师前向；只有新增数据才单独跑 Behemoth 生成目标。
+
+RL 侧则重写为**完全异步的在线 RL 框架**，把不同模型分配到不同 GPU、按计算速度动态平衡资源，官方称相对旧框架带来约 **10 倍**的训练效率提升<Cite n={1} />。这延续了 2025 年后训练的共同趋势：当训练对象变成完整多模态轨迹，瓶颈从单个 loss 转到环境吞吐、样本新鲜度与资源调度。
+
+<figure className="my-6">
+  <img src="./fig-3-training-pipeline.svg" alt="Llama 4 训练流水线示意：预训练阶段将文本、图像与视频经 early fusion 送入交替 dense/MoE 主干；中训练阶段做 256K 长上下文扩展与长度泛化；后训练阶段依次为轻量 SFT、在线 RL 与轻量 DPO；Behemoth 教师通过 codistillation 向学生模型提供软硬目标" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Llama 4 训练流水线示意：预训练阶段将文本、图像与视频经 early fusion 送入交替 dense/MoE 主干；中训练阶段做 256K 长上下文扩展与长度泛化；后训练阶段依次为轻量 SFT、在线 RL 与轻量 DPO；Behemoth 教师通过 codistillation 向学生模型提供软硬目标</span>
+    <span className="figure-caption-source">图源：本站根据 Meta AI 官方博客与 Llama 4 模型卡绘制</span>
+  </figcaption>
+</figure>
+
+## 六、官方 benchmark：数字与口径
+
+Maverick 与 Scout 的代表性官方结果如下（MMLU 为预训练模型 5-shot，其余为 instruction-tuned 模型 0-shot）<Cite n={[2,3]} />：
+
+| Benchmark | Scout | Maverick | 说明 |
+|---|---:|---:|---|
+| MMLU | 79.6 | 85.5 | 预训练模型，5-shot |
+| MMLU-Pro | 74.3 | 80.5 | 0-shot |
+| GPQA Diamond | 57.2 | 69.8 | 0-shot |
+| LiveCodeBench | 32.8 | 43.4 | 2024-10 至 2025-02 题目 |
+| MMMU | 69.4 | 73.4 | 图像推理 |
+| MathVista | 70.7 | 73.7 | 图像数学 |
+| ChartQA | 88.8 | 90.0 | 图表理解 |
+| DocVQA（test） | 94.4 | 94.4 | 文档理解 |
+| MGSM | 90.6 | 92.3 | 多语言数学 |
+| MTOB（half book） | 42.2 / 36.6 | 54.0 / 46.4 | 英→Kgv / Kgv→英 |
+
+Behemoth 的官方自报结果则是另一组<Cite n={1} />：
+
+| Benchmark | Behemoth | 对照 |
+|---|---:|---|
+| MATH-500 | 95.0 | Claude Sonnet 3.7 82.2，Gemini 2.0 Pro 91.8 |
+| MMLU-Pro | 82.2 | Gemini 2.0 Pro 79.1 |
+| GPQA Diamond | 73.7 | Claude Sonnet 3.7 68.0，GPT-4.5 71.4 |
+| MMMU | 76.1 | Claude Sonnet 3.7 71.8，GPT-4.5 74.4 |
+| Multilingual MMLU | 85.8 | Claude Sonnet 3.7 83.2，GPT-4.5 85.1 |
+
+读这些表要注意三个口径<Cite n={[1,2,3]} />：
+
+1. **Llama 结果统一 0-shot、temperature 0、不做多数投票或并行 test-time compute**；GPQA 与 LiveCodeBench 这类高方差 benchmark 取多次生成平均；
+2. **非 Llama 对照来自各自最高自报结果**，只纳入可通过 API 或开放权重复现、且为非 thinking 模式的模型；这不是独立第三方横评；
+3. **Behemoth 仍在训练**，其数字是内部训练结果，不是已发布权重的可复现结果。
+
+官方博客还提到 Maverick 的**实验性 chat 版本**在 LMArena 上取得 **1417 ELO**<Cite n={1} />。关键词是「实验性 chat 版本」：它与公开发布的 Maverick 不是同一个 serving 配置，因此不能把这个 ELO 直接当作开源权重的排名。
+
+## 七、部署约束与工程账
+
+Llama 4 的部署故事可以概括为「**总参决定能不能装下，激活参数决定跑得多贵**」：
+
+- **Scout**：109B 总参，BF16 约 218GB；官方支持 on-the-fly INT4，把权重压到约 55GB，才可能单张 H100 运行<Cite n={[2,3]} />；
+- **Maverick**：400B 总参，BF16 约 800GB；FP8 约 400GB，官方称可放进单台 H100 DGX host<Cite n={2} />；
+- **Behemoth**：近 2T 总参，即使 FP8 也约 2TB，官方未发布、未给部署方案，只作为教师<Cite n={1} />。
+
+MoE 还带来两个系统问题。第一是**专家并行**：总参数分布在各 expert 上，一张卡装不下时需要把 expert 分片，跨卡 all-to-all 通信会成为瓶颈；第二是**长上下文 KV cache**：10M token 的 KV 随上下文线性增长，远不是权重显存能覆盖的量级，实际服务必须依赖分片、量化、稀疏或上下文缓存。官方只承诺模型能力，**没有承诺任何 provider 都能提供 10M**；工程上应把「模型支持长度」与「服务可用长度」分开评估<Cite n={1} />。
+
+许可证也属于部署约束。Scout 与 Maverick 使用 **Llama 4 Community License**，允许商业使用，但包含用户规模、再分发与可接受使用等条款<Cite n={6} />。把权重放进产品前，需要单独核对许可证，而不是只看「open weights」。
+
+## 八、争议与局限
+
+1. **没有技术报告，架构不可复现**：层数、dense/MoE 交替比例、路由损失、负载均衡、数据配比、长上下文数据配方都没有公开；外界只能复述官方描述，无法做论文级复核<Cite n={1} />；
+2. **benchmark 全部自报**：评测 harness、prompt、system prompt 与采样参数都会影响分数；非 Llama 对照又是各自最高自报值，横向比较的可比性有限<Cite n={[1,2]} />；
+3. **10M 上下文缺少完整证据**：官方给的是 needle 检索与 10M 代码 NLL 曲线，没有多跳、跨文档、长程一致性等系统评测；「支持 10M」不等于「在 10M 上可靠工作」<Cite n={1} />；
+4. **关键数字口径不一致**：博客的 30T+ 数据混合与模型卡的 40T/22T 训练 token 需要官方解释；图像数量也有 8 张与 5 张两个版本<Cite n={[1,2,3]} />；
+5. **Behemoth 无法验证**：教师模型未发布、仍在训练，所有「超过 GPT-4.5 / Claude Sonnet 3.7」的说法都是内部自报，蒸馏收益也缺少消融<Cite n={1} />；
+6. **安全与偏见仍是自报**：官方称争议话题拒答率从 7% 降到 2% 以下、不平衡拒答低于 1%，但这些是 Meta 自己的评测；early fusion 让图像、视频与文本共享攻击面，真实部署仍需 Llama Guard、Prompt Guard 等系统级防护<Cite n={1} />；
+7. **LMArena 分数不等于发布模型**：1417 ELO 来自实验性 chat 版本，不能直接外推到开放权重<Cite n={1} />。
+
+## 小结
+
+- Llama 4 是 Meta 首个 MoE 系列：Scout 109B/17B、16 专家、10M 上下文；Maverick 400B/17B、128 专家、1M 上下文；Behemoth 近 2T/288B 激活，仅作教师<Cite n={[1,2,3]} />；
+- 架构是交替 dense/MoE；Maverick 的每个 token 经 shared expert 与一个 routed expert；early fusion 让视觉 token 进入同一骨干，iRoPE 用交错无位置编码层与推理期温度缩放做长度泛化<Cite n={1} />；
+- 训练分预训练、中训练、后训练三段；后训练是轻量 SFT → 在线 RL → 轻量 DPO，Behemoth 通过 codistillation 提供软硬目标<Cite n={1} />；
+- 官方 benchmark 显示 Maverick 在同规模多模态模型中很强，但全部为自报、0-shot、无多数投票，且非 Llama 对照取自各自最高自报值<Cite n={2} />；
+- 部署上，Scout 靠 INT4 进单卡，Maverick 靠 FP8 进单机，Behemoth 不发布；10M 是模型能力，不是服务承诺<Cite n={[1,2]} />；
+- 最大局限是缺少技术报告：架构、路由、数据与消融都不可复现，「接近 GPT-4o / 超过 GPT-4.5」需要独立评测才能确认。
+
+Llama 4 的意义可能不在某一项分数，而在于它把「开放权重」与「前沿 MoE + 原生多模态 + 超长上下文」放在同一次发布里。但它也暴露了开放权重路线的一个新问题：**权重开放不等于方法开放**。当官方只给博客与模型卡时，社区能复现推理，却很难复现能力来源；这会长期影响对这类模型的独立评估。
+
+## 参考资料
+
+<References>
+1. Meta AI (2025). *The Llama 4 herd: The beginning of a new era of natively multimodal AI innovation*. 官方博客，2025-04-05. [ai.meta.com/blog/llama-4-multimodal-intelligence](https://ai.meta.com/blog/llama-4-multimodal-intelligence/). —— Scout / Maverick / Behemoth 规格、MoE 结构、early fusion、iRoPE、预训练 / 中训练 / 后训练、蒸馏与官方 benchmark。
+2. Meta AI (2025). *Llama 4 Maverick model card*. [huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct](https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct). —— Maverick 的参数、上下文、训练 token、量化、benchmark 与部署约束。
+3. Meta AI (2025). *Llama 4 Scout model card*. [huggingface.co/meta-llama/Llama-4-Scout-17B-16E-Instruct](https://huggingface.co/meta-llama/Llama-4-Scout-17B-16E-Instruct). —— Scout 的参数、10M 上下文、训练 token、INT4 量化与 benchmark。
+4. Grattafiori, A. et al. (2024). *The Llama 3 Herd of Models*. arXiv: [2407.21783](https://arxiv.org/abs/2407.21783). —— Llama 3 的 dense 架构、训练数据与后训练流程，Llama 4 的主要对照。
+5. Dai, D. et al. (2024). *DeepSeekMoE: Towards Ultimate Expert Specialization in Mixture-of-Experts Language Models*. arXiv: [2401.06066](https://arxiv.org/abs/2401.06066). —— 共享专家与细粒度专家拆分的系统化设计，用于理解 Llama 4 的 shared + routed expert 结构。
+6. Meta AI (2025). *Llama 4 Community License Agreement*. [github.com/meta-llama/llama-models/blob/main/models/llama4/LICENSE](https://github.com/meta-llama/llama-models/blob/main/models/llama4/LICENSE). —— Llama 4 的许可证、商业使用与再分发条款。
+</References>

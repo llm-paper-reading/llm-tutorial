@@ -1,0 +1,297 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Harness²：开放世界里的递归 agent harness
+
+Agent 的能力不只取决于模型，还取决于它的 **execution harness**：提示词、工具、控制流、上下文管理、验证方式。用论文的等式说，Agent = Model + Harness；模型权重冻结，harness 是围绕模型、让它能作为自主 agent 行动的那层系统<Cite n={1} />。
+
+递归自我改进（recursive self-improvement, RSI）想把「改 harness」本身自动化：系统对自身做持久修改，而这些修改又会影响后续改进如何生成、评估与保留<Cite n={[1,8]} />。但把 RSI 放进开放世界，会撞上两个连在一起的问题<Cite n={1} />：
+
+1. **没有 ground-truth verifier**：任务在设计 harness 时往往没见过，测试时又不断出现新任务；执行轨迹、输出、代理信号都不等于正确性。
+2. **改进过程本身不积累**：为一个任务定制的 harness 很难迁移到下一个任务；直接继承高度定制的 harness，又会把噪声带进后续递归。
+
+Harness² 的答案是两层递归：**任务级 recursion** 在当前任务内改 execution harness；**harness 级 recursion** 把「怎么改 harness」的经验沉淀成 improvement harness，用于未来任务<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-3-pipeline.png" alt="Harness² 流程：任务级 recursion 由 Agent Executor、Harness Editor、候选探测（invariant/domain harness）与 Harness Composer 组成；harness 级 recursion 由 Experience Reflector 反思并更新 Improvement Harness" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Harness² 流程：任务级 recursion 由 Agent Executor、Harness Editor、候选探测（invariant / domain harness）与 Harness Composer 组成；harness 级 recursion 由 Experience Reflector 反思并更新 Improvement Harness</span>
+    <span className="figure-caption-source">图源：Xu et al., <em>Harness^2: Recursive Agent Harnessing for an Open World</em>（arXiv:2610.14224）Figure 3</span>
+  </figcaption>
+</figure>
+
+## 一、问题背景：harness 进化卡在哪里
+
+早期 harness 优化大多是**离线**的：在固定训练任务、单元测试或验证集上搜索候选组件，部署前选出最好的一套<Cite n={3,5} />。Meta-Harness 是代表：它在训练 split 上迭代候选 harness，用验证反馈接受或拒绝，再把最优 harness 原样部署<Cite n={3} />。AHE 则把 harness 拆成可编辑文件，用可观测性驱动的自动演化来改代码 agent 的 harness<Cite n={5} />。
+
+离线方法的共同局限是：**部署时遇到的任务分布，可能不在训练集里**。于是一条线转向在线：为当前任务临时改 harness（Harness Scaling），或把成功的 harness 带到后续任务批次（TTHE）；ReasoningBank 则不改 harness，只从过往轨迹里检索策略记忆<Cite n={[1,4,6]} />。
+
+但这些在线方法仍有缺口<Cite n={1} />：
+
+- **只改 execution harness，不改「改进机制」**：每次任务都从同一套编辑策略出发，任务之间的经验没有变成「更会改 harness」的能力。
+- **依赖代理信号或成对判断**：没有 verifier 时，只能用输出比较、模型判断、执行代理来猜好坏；这些信号容易被执行随机性和模型共享偏差误导。
+- **任务级过拟合**：为当前任务写死的规则、脚本、skill，换个任务就可能变成负资产。
+
+Harness² 的出发点因此不是「再设计一套更强的 harness」，而是让**改进过程本身成为学习对象**：任务内改 execution harness，任务间改 improvement harness<Cite n={1} />。
+
+## 二、形式化：8 个可编辑组件与任务流
+
+设模型 $M$ 的参数冻结。一个 harness $H=(c_1,\dots,c_K)$ 由 $K$ 个可编辑组件构成，与 $M$ 组合成 agent $A(\cdot;M,H)$，不改变模型权重<Cite n={1} />。Harness² 沿用 AHE 的文件级分解并扩展一个组件，取 $K=8$<Cite n={[1,5]} />：
+
+| 组 | 组件 | 激活时机 | 作用 |
+|---|---|---|---|
+| 上下文构建 | C1 System prompt | 每次调用 | 人设与顶层流程 |
+| 上下文构建 | C2 Guardrails | 每次调用 | 跨任务、跨工具的硬约束 |
+| 上下文构建 | C3 Memory | 每次调用 | 跨任务持久的领域事实 |
+| 上下文构建 | C6 Skills | 调用 skill 时 | 按需加载的专门流程与脚本 |
+| 工具接口 | C4 Tool guidance | 每次调用 | 何时、如何使用现有工具 |
+| 工具接口 | C7 Scripts | 通过 bash 运行 | 确定性的新能力，避免逐 token 推理 |
+| 编排 | C5 Subagents | task 工具 | 独立上下文中的委派 worker |
+| 中间件 | C8 Plugin | 工具循环内 | 在工具调用前后强制执行行为 |
+
+每个组件都是运行时里的一个文件，所以一次编辑就是一次 diff；C5 是唯一增加推理上下文的组件，C8 则在模型裁量之外强制执行行为<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-components.svg" alt="Harness² 的八个 harness 组件：C1 系统提示、C2 护栏、C3 记忆、C6 技能属于上下文构建；C4 工具指导、C7 脚本属于工具接口；C5 子 agent 属于编排；C8 插件属于中间件，在工具循环内挂接每次调用" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Harness² 的八个 harness 组件：C1 系统提示、C2 护栏、C3 记忆、C6 技能属于上下文构建；C4 工具指导、C7 脚本属于工具接口；C5 子 agent 属于编排；C8 插件属于中间件，在工具循环内挂接每次调用</span>
+    <span className="figure-caption-source">图源：Xu et al., <em>Harness^2: Recursive Agent Harnessing for an Open World</em>（arXiv:2610.14224）Figure 2</span>
+  </figcaption>
+</figure>
+
+任务是一个流 $q_1,\dots,q_N$：没有 ground-truth 答案，也没有带标签的验证反馈；每个任务都从公共的初始 harness $H_0$ 出发，允许在有限预算内重复执行当前任务，但不能回放已完成的任务<Cite n={1} />。这比「一次性优化」更接近真实部署：请求逐条到达，未来请求不可见，已完成任务不重跑。
+
+在这个设定下，论文给出递归 agent harnessing 的定义：**任务级 recursion 用生成的 harness 与执行证据改进当前 execution harness；harness 级 recursion 用被采纳的 harness 与改进经验更新 improvement harness，指导后续改进**<Cite n={1} />。前者是被改进的系统，后者是改进机制本身。
+
+## 三、任务级 recursion：Propose–Probe–Compose
+
+没有 verifier，怎么判断一次 harness 编辑是好是坏？Harness² 不问「哪个输出正确」，而问「这组编辑是否改变了我们想改变的行为」。一个对比步骤写成<Cite n={1} />：
+
+$$
+(H', e', \xi)=\Phi(q_t,H,E;R_t)
+$$
+
+其中 $e=(\tau,y)$ 是执行记录（轨迹 $\tau$ 与交付物 $y$），$E$ 是任务内可用的执行与改进历史，$R_t$ 是当前 improvement harness，$\xi$ 记录参考执行、候选 harness、探测结果、组合决策与后继执行<Cite n={1} />。
+
+### 3.1 Propose：invariant 与 domain 两类候选
+
+先跑一次参考执行 $e_0\sim A(q_t;M,H)$。它只揭示 harness 当前**怎么行为**，不告诉你交付物是否正确<Cite n={1} />。然后编辑当前 harness 的组件文件，提出两个候选<Cite n={1} />：
+
+- **invariant harness**：针对跨领域复发的 agentic 缺陷，例如规划、工具使用、上下文管理、委派；
+- **domain harness**：针对当前领域或环境的知识、流程与约束。
+
+候选可以复用或改编 improvement library 里的组件，但任务特定事实必须用当前任务的证据核对<Cite n={1} />。这一点很关键：库提供的是可复用的「做法」，不是可以直接套用的「答案」。
+
+### 3.2 Probe：在匹配条件下看行为对比
+
+每个候选都在**相同的模型与环境配置**下执行同一任务，再把它的轨迹与交付物和参考执行对比，得到 behavioral contrast<Cite n={1} />。这个对比回答的是：编辑是否缓解了目标缺陷、行为是否没变、还是引入了回归。
+
+论文明确承认对比信号的边界：执行有随机性，模型又有共享偏差，所以对比**不能验证任务正确性**，只能为后续组合提供证据<Cite n={1} />。这也是 Harness² 与「用 verifier 选最优」方法的根本区别。
+
+### 3.3 Compose：选择性合并，而不是投票
+
+Composer 读取参考执行、候选 harness、它们相对当前 harness 的 diff，以及任务内全部执行证据，形成后继 $H'$<Cite n={1} />。组合是选择性的：可以合并有支持的改动、修正冲突、采纳某一个候选，或保留当前 harness；每个决定都要绑定一个具体观察，而不是假定的分数增益<Cite n={1} />。
+
+组合出的 harness 会再执行一次得到 $e'$，所有决定与证据写入 $\xi$。因此一个对比步骤返回的不是「一个分数」，而是**一个已执行的 harness 及其改进依据**<Cite n={1} />。
+
+### 3.4 并行 recursion 与顺序 recursion
+
+在这个基本步骤上，论文给出两种任务级递归<Cite n={1} />：
+
+| 形式 | 做法 | 预算 $k$ 的含义 |
+|---|---|---|
+| Parallel recursion | 收集 $k$ 次参考执行；独立提出 $k$ 个 invariant 与 $k$ 个 domain 候选；$k$ 个组合 session 各自看到完整候选池，独立组合并执行 | 宽度：一次 population update 的候选数 |
+| Sequential recursion | 从 $H^{(0)}=H_0$ 开始，链式执行 $k$ 个对比步骤，每一步都带上一步的 harness 与累计证据 | 深度：连续修订的步数 |
+
+并行形式的组合写成 $H'_j=\mathrm{Compose}_j(q_t,H,\mathcal{B},\mathcal{P};R_t)$，其中 $\mathcal{B}$ 是参考执行、$\mathcal{P}$ 是候选 harness 与执行记录的池子；每个 session 都可以选择、合并或修正有支持的编辑<Cite n={1} />。顺序形式则把 $\xi^{(r)}$ 追加进历史，让后续步骤能保留、修正或回滚前面的改动，借用了迭代自反馈的基本结构<Cite n={[1,7]} />。
+
+当 $k>1$ 时，最后还有一个 agentic selector：它比较匿名化的交付物与任务请求、源材料，只能选择已有输出，不能看输出对应的 harness，也不能合成新内容。被选中的 harness 记为 $H_t^\star$，星号表示「被采纳」，不等于「已验证最优」<Cite n={1} />。$k=1$ 时两种形式都退化为基本对比步骤，跳过 selector。
+
+## 四、Harness 级 recursion：把改进经验做成 harness
+
+任务级 recursion 结束后，系统拿到一份完整改进记录 $D_t$：参考执行、候选 harness 与探测、组合决策、最终选择。Harness² 在这一步做第二层递归<Cite n={1} />：
+
+1. **Reflect**：Experience Reflector 复盘这次改进，提炼「哪些改动解决了什么缺陷、在什么条件下、带来什么后果」。只有被执行对比支持的 lesson 才会保留；仅仅选中一个输出，不足以证明可迁移。
+2. **Update**：把被采纳的 harness $H_t^\star$ 与有支持的 lesson 写进 harness improvement library，形式化为 $R_{t+1}=\mathrm{Update}(R_t,H_t^\star,D_t)$<Cite n={1} />。
+3. **Reuse**：下一个任务仍从 $H_0$ 出发，但由更新后的 $R_{t+1}$ 指导 Propose、Probe、Compose；旧组件是**选择性复用或改编**，不是自动继承<Cite n={1} />。
+
+库的每个条目包含一个可执行 harness 与一份 `EXPERIENCE.md`，记录适用情境、经验与支撑证据；索引让后续 session 按需查看相关条目<Cite n={1} />。模型权重、阶段指令与决策规则都保持不变，只有库在演化<Cite n={1} />。
+
+这解释了两层递归的分工：任务级 recursion 产生「这次怎么改」的答案，harness 级 recursion 产生「以后怎么改」的能力。论文的关键主张是，后者不是前者的自动副产品，必须显式反思与沉淀<Cite n={1} />。
+
+## 五、实验设置：三个专业 benchmark、四种配置
+
+论文在三个不同专业领域的 benchmark 上评测<Cite n={1} />：
+
+| Benchmark | 任务规模 | 评测集 | 评分方式 |
+|---|---|---|---|
+| WorkBuddy-Bench | Code 80 / Web 70 / Office 50 | 按类别对半切，测试集 40/35/25 | 确定性检查 + LLM/VLM judge 的复合 verifier |
+| JobBench | 65 个职业任务 | 冻结 31/34 split，测试 34 个 | Claude Opus 4.8 按加权 rubric 评分 |
+| LAB（Harvey Legal Agent Benchmark） | 1,251 个法律任务，24 个执业领域 | 100 个 held-out 测试任务 | Claude Sonnet 4.6 按 per-task criteria 评分，报告 Partial pass rate |
+
+WorkBuddy-Bench 覆盖 Code、Web、Office 三个域，任务在 benchmark 容器中运行，每次 rollout 都是全新容器；JobBench 面向端到端职业任务，执行时间长；LAB 是法律工作 benchmark，没有可执行检查，只能靠 judge 按标准打分<Cite n={1} />。所有方法都把测试任务当作一条流处理，从空库或空记忆开始；每个分数是三条独立流的均值，任务顺序打乱<Cite n={1} />。
+
+执行器是两个冻结模型：**Gemini 3.5 Flash** 与 **GLM-5**；初始 harness 是现成的 **OpenCode** 与 **Codex**，因此有四种 executor–harness 配置<Cite n={1} />。默认 harness editor 是 Claude Opus 4.8，在 OpenCode 下以 high reasoning effort 运行；所有配置使用同一个改进步骤。主表报告单步（$k=1$），`+ Recursion` 报告并行任务级 recursion 在 $k=5$ 时的增量<Cite n={1} />。
+
+对照基线覆盖三类<Cite n={1} />：
+
+- **Base harness**：初始 harness 原样运行；
+- **ReasoningBank**：harness 不变，从过往轨迹检索策略记忆<Cite n={4} />；
+- **Meta-Harness**：离线在训练 split 上搜索 harness，部署最优者<Cite n={3} />；
+- **Harness Scaling**：为每个测试实例花额外推理预算改 harness，但不跨实例携带状态<Cite n={6} />。
+
+实现上，每次 rollout 上限 200 个模型轮次、3,600 秒；WorkBuddy-Bench 使用其容器超时的两倍。editor/selector 的每个 session 都把证据作为工作目录里的文件接收，而不是内联进提示词；如果工作目录里出现 grader verdict、rubric 或分数，guard 会拒绝交付<Cite n={1} />。
+
+## 六、主结果：单步即可超过 base harness
+
+先看 WorkBuddy-Bench 的三域宏平均（Table 1 节选）<Cite n={1} />：
+
+| 模型 / 初始 harness | Base | ReasoningBank | Meta-Harness | Harness Scaling | Harness²（k=1） | + Recursion（k=5） |
+|---|---:|---:|---:|---:|---:|---:|
+| Gemini 3.5 Flash / OpenCode | 72.4 | 73.4 | 76.4 | 75.3 | **77.5** | 80.8（+3.3） |
+| Gemini 3.5 Flash / Codex | 74.5 | 72.5 | 73.3 | 73.8 | **77.5** | 80.4（+2.9） |
+| GLM-5 / OpenCode | 64.2 | 65.6 | 69.7 | 67.8 | **75.7** | 79.6（+3.9） |
+| GLM-5 / Codex | 64.4 | 64.1 | 74.2 | 62.9 | **75.3** | 78.3（+3.0） |
+
+单步提升在 GLM-5 / OpenCode 上达到 **+11.5 分**（64.2 → 75.7），是这张表上相对 base harness 的最大单步增益；四种配置下 Harness² 都超过所有基线<Cite n={1} />。并行 recursion 加到 $k=5$ 后，再增加 2.9–3.9 分<Cite n={1} />。
+
+JobBench 与 LAB 的模式类似<Cite n={1} />：
+
+| 模型 / 初始 harness | JobBench Base | JobBench Harness² | +Rec | LAB Base | LAB Harness² | +Rec |
+|---|---:|---:|---:|---:|---:|---:|
+| Gemini 3.5 Flash / OpenCode | 31.5 | **36.0** | 39.0 | 79.9 | **81.9** | 84.5 |
+| Gemini 3.5 Flash / Codex | 33.9 | **35.3** | 39.5 | 71.6 | 75.6 | 80.4 |
+| GLM-5 / OpenCode | 20.6 | **24.2** | 28.4 | 59.6 | **71.4** | 78.1 |
+| GLM-5 / Codex | 23.6 | **24.8** | 27.9 | 58.1 | **65.9** | 70.7 |
+
+单步最大增益分别是 JobBench 的 **+4.5 分**（31.5 → 36.0）与 LAB 的 **+11.8 pp**（59.6 → 71.4）<Cite n={1} />。$k=5$ 的并行 recursion 再增加 3.0–4.2 分（JobBench）与 2.6–6.7 pp（LAB）。注意 LAB 上并非全胜：Gemini 3.5 Flash / Codex 配置里 Meta-Harness 的 76.5 高于单步 Harness² 的 75.6，但加上 recursion 后 Harness² 到 80.4<Cite n={1} />。
+
+论文不以美元计成本，而以 #Steps 与最终交付前总 token 衡量执行量：单步后 WorkBuddy-Bench 平均步数从 25.4 降到 21.9（Gemini/OpenCode），JobBench 从 63.6 升到 69.3，LAB 从 29.0 升到 33.0；这与「更可靠不等于更少调用」一致，成本结论由 compute–performance 曲线给出<Cite n={1} />。
+
+论文还观察到一个对工程实践很重要的现象：**弱执行器受益更多**。WorkBuddy-Bench 与 LAB 上，GLM-5 的绝对增益大于 Gemini 3.5 Flash；单步后 GLM-5 在 WorkBuddy-Bench 上到 75.7（OpenCode）与 75.3（Codex），已经超过 Gemini 的 base 分数 72.4 与 74.5<Cite n={1} />。换句话说，一个较弱模型配上被改好的 harness，可以打赢一个较强模型配原始 harness。
+
+## 七、预算、成本与消融
+
+### 7.1 递归预算：k 增大，收益单调但成本上升
+
+在 WB-code 与 WB-office 上，并行与顺序 recursion 从 $k=1$ 到 $k=5$ 都单调提升<Cite n={1} />。并行形式在 Code 上从 76.5 升到 80.8，在 Office 上从 79.5 升到 83.4。对照的 ReasoningBank 与 Harness Scaling 在大预算下增益更小或不稳定：Harness Scaling 在两个域上都从 $k=2$ 到 $k=3$ 出现回退<Cite n={1} />。
+
+一个醒目的结果是：**Harness² 两种递归形式在 $k=2$ 时就超过所有对照基线在 $k=5$ 时的表现**<Cite n={1} />。这说明「把预算花在递归改 harness」比「把预算花在重复采样或单次改写」更有效。$k=5$ 时并行略高于顺序，但在 Code 上 $k=2$ 时顺序更高；两种形式各有适用区间。
+
+成本侧，论文把执行与改进的 token 都计入「最终交付前的总计算」<Cite n={1} />。在 JobBench 与 WorkBuddy-Bench 上，Harness² 的两种配置都落在经验 Pareto 前沿；Gemini 3.5 Flash / OpenCode 从 $k=1$ 到 $k=5$，JobBench 相对 base 的增益从 4.5 升到 7.5 分，WorkBuddy-Bench 从 5.1 升到 8.4 分。Meta-Harness 在 $k=5$ 时用了更多计算，但性能更低<Cite n={1} />。
+
+### 7.2 消融：库、作用域、组合都有贡献
+
+在 WorkBuddy-Bench 与 JobBench 上，以 Gemini 3.5 Flash / OpenCode、$k=1$ 为基准<Cite n={1} />：
+
+| 配置 | WorkBuddy-Bench | JobBench |
+|---|---:|---:|
+| Harness² | **77.5** | **36.0** |
+| w/o library | 74.4（−3.1） | 34.2（−1.8） |
+| w/o scoping | 74.6（−2.9） | 32.3（−3.7） |
+| w/o composition | 75.9（−1.6） | 34.1（−1.9） |
+
+- **去掉 library**：每个任务仍照常改进，但既不读也不写 improvement library，任务之间不共享经验；掉 3.1 / 1.8 分。
+- **去掉 scoping**：把 invariant 与 domain 两个 editor 换成两个通用 editor，候选数、证据与预算都相同，但不再按声明的作用域读轨迹；掉 2.9 / 3.7 分，说明「分工的视角」本身有价值。
+- **去掉 composition**：探测两个候选后直接选证据更强的一个，不尝试合并；掉 1.6 / 1.9 分，说明两个提案是「部件」而不是「备选」。
+
+在已经改进好的 harness 上再做组件消融（$k=5$，WorkBuddy-Bench）<Cite n={1} />：完整 80.8；去掉 prompt 相关组件 79.3（−1.5），去掉 skills 75.5（−5.3），去掉 scripts 77.1（−3.7）。skills 在 Code/Web 上损失最大（−3.6 / −6.9），scripts 在 Office 上损失最大（−7.4）。所有消融版本仍高于 base 72.4，说明收益来自多个组件组，但不是简单可加的。
+
+### 7.3 经验真的迁移了吗
+
+Harness 级 recursion 的价值，最直接体现在「不重新探测也能变好」<Cite n={1} />：
+
+- **直接改 base harness、不借助执行证据**：WB-code 从 73.4 掉到 63.2，WB-web 从 69.9 掉到 65.0，说明没有参考执行、候选探测与库的盲目编辑会伤性能。
+- **$k=1$ 积累的库**：把性能恢复到 base 水平。
+- **$k=5$ 积累的库**：在 Code / Web / Office 上分别带来 +0.9 / +4.4 / +5.1 分，且不需要额外探测。
+- **跨 benchmark 迁移**：JobBench 得到的库用于 WorkBuddy-Bench 的单步改进，分别 +0.6 / +0.5 / +2.9 分。
+- **Leave-one-out 复跑**：每个任务用自己的库条目排除后重跑，WorkBuddy-Bench 从 77.5 升到 79.4（+1.9），JobBench 从 36.0 升到 37.7（+1.7）。这是离线复用分析，不是在线增益估计。
+
+库里的复用方式也不是「整份复制」：修改文件中只有 2–10% 保留了条目至少一半的行，22–47% 能追溯到库条目；skills 与 scripts 大约占每个 benchmark 编辑量的一半<Cite n={1} />。多数情况是改编，而不是照搬。
+
+### 7.4 编辑者不必比执行者更强
+
+一个容易产生的误解是：只有更强的模型才能改好 harness。论文用同一个模型同时做 executor 与 editor（OpenCode，$k=2$）测试了五个模型，全部在三个 benchmark 上提升<Cite n={1} />。Claude Opus 5 在 WorkBuddy-Bench / JobBench / LAB 上分别 +3.3 / +5.5 / +3.0；GLM-5 在 LAB 上 +13.7<Cite n={1} />。
+
+跨模型迁移也成立但方差很大：为 Gemini 3.5 Flash 改好的 harness 不改动直接给 GLM-5，Code 上 +17.3（58.5 → 75.8）；给 Gemini 3.7 Flash 是 Code +0.3、Office +6.4；给 Claude Opus 4.8 是 +2.6 / +1.1<Cite n={1} />。这说明 harness 里的经验有可迁移成分，但收益强依赖执行器与领域。
+
+工具使用可靠性也有改善：单步改进后，WorkBuddy-Bench 的 tool error rate 从 0.8% 降到 0.5%，JobBench 从 14.4% 降到 9.1%，LAB 从 2.0% 降到 1.6%；调用次数在 WorkBuddy-Bench 下降 11%，在 JobBench 与 LAB 反而上升约 20%<Cite n={1} />。**更可靠不等于更少调用**，这是读 agent 效率数据时容易忽略的一点。
+
+## 八、失败案例：递归也会改坏
+
+论文没有只报成功。Figure 14 把九个低于参考的结果分成三类<Cite n={1} />：
+
+<figure className="my-6">
+  <img src="./fig-14-failures.svg" alt="Harness² 的失败案例：九个低于参考的结果按三类归因——盲选选中较弱候选、错误前提被编辑写死并在候选中传播、以及执行波动或 judge 故障等非 harness 因素" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Harness² 的失败案例：九个低于参考的结果按三类归因——盲选选中较弱候选、错误前提被编辑写死并在候选中传播、以及执行波动或 judge 故障等非 harness 因素</span>
+    <span className="figure-caption-source">图源：Xu et al., <em>Harness^2: Recursive Agent Harnessing for an Open World</em>（arXiv:2610.14224）Figure 14</span>
+  </figcaption>
+</figure>
+
+1. **Selector 选中了更弱的候选**：WB-code 的候选池里有 95、85、85、80、55 五个结果，selector 选了「最完整、最直白」的 55，实际有 9 个测试失败，96 → 55（−41）；WB-web 四个候选都是 100，selector 选了第五个，只过了一个静态检查项，100 → 70（−30）；LAB 上一个覆盖更全的候选因「所有发现都能对上」被选中，但 77 条标准里 57 条失败，54 → 26（−28）。这说明**匿名比较交付物**很容易把「覆盖度」误判成「精度」。
+2. **错误前提被写进编辑，并在候选中传播**：WB-code 的 header injection 任务里，编辑写下「key 必须保留原名，不能改成小写」，而 reference 恰恰要求小写，所有四个候选都继承这条规则，50 → 42（−8）；validator cache 任务里，编辑认为 `id()` 键的缓存足够，content keying 只是「加分项」，但它自己写的 checker 连续三次报 PASS，75 → 64（−11）；LAB 上一个 skill 把「不要建议申请额外 \$106,153」写成规则，而评分标准恰恰奖励申请，83 → 81（−2）。**editor 写的 checker 抓不到 editor 自己的假设**。
+3. **既不是编辑也不是选择的问题**：JobBench 的 web administrators 任务落在一个双峰评分项上，stock 五次运行是 36、36、36、24、24，均值被一次抽样拉高，31 → 24（−7）；WB-web 的 particle boundary 任务里，三次 judge session 在 21、59、12 轮后都没返回 verdict，未解析的 verdict 被记为失败，44 → 10（−34），但同样的 judge 故障也打中了三次 stock 运行；JobBench 的 court clerks 任务写了一个 PDF 填表 skill 并验证了 33/33 个写入值，但评分标准根本不读这些 PDF，16 → 8（−8），132 步里有 85 步花在这项无用功上。**编辑有效，但对评分标准无效**。
+
+这些失败直接对应论文提出的三个改进方向：selector 要更好平衡覆盖与精度；probe 要主动挑战候选共享的假设；重复执行要把「编辑效应」与「结果波动」区分开<Cite n={1} />。
+
+## 九、工程含义、适用边界与安全
+
+Harness² 的工程价值在于它是 **plug-and-play** 的：不改模型权重，只改文件级 harness；可以挂在 OpenCode、Codex 这类现成 harness 上；任务逐条到达，不需要重放历史<Cite n={1} />。对产品团队，这提供了一条「用测试时计算换 harness 适配」的路径，而不是为每个领域手写一套 harness。
+
+但它不是免费午餐，适用边界要讲清楚：
+
+1. **成本**：每次改进都要额外的参考执行、候选探测与 editor session；预算 $k$ 越大，推理成本越高。并行 session 能降延迟，但不能消除额外计算；论文只在有限预算范围内刻画权衡，没有给出普适最优分配<Cite n={1} />。
+2. **信号不是正确性**：没有 ground-truth 时，改进依赖行为对比与模型判断；执行随机性与共享模型偏差会让「看起来更好」不等于「真的更好」，也不保证迁移到下一个任务<Cite n={1} />。
+3. **库会膨胀**：当前 improvement library 只是一个带索引的简单库；条目变多后需要合并重叠组件、修订过时经验、按任务与证据做检索，否则会变吵<Cite n={1} />。
+4. **递归策略是预设的**：当前形式与预算由人预先指定；未来才考虑按任务难度、先验经验相关性自适应分配，或在新增探测收益很小时停止<Cite n={1} />。
+5. **安全边界**：editor 能改 guardrails、subagents、plugins，等于能改执行策略与强制行为。论文用 guard 阻止含 grader verdict/rubric/score 的工作目录进入 session，非法 tree 重试一次后回退到起始 tree<Cite n={1} />；但生产部署仍需要沙箱、权限、审计、回滚与对「自我修改」的审批，不能只依赖 prompt 约束。
+
+与 [Freehand](/papers/freehand) 对照，两者并不矛盾：Freehand 减少**静态预设**，把任务级决策交还模型；Harness² 让**动态改进**成为 harness 的一部分，用任务内探测与任务间经验弥补没有 verifier 的缺口<Cite n={[1,2]} />。一个说「少替模型决定」，一个说「让系统学会怎么改决定」，共同点是都不把 harness 当成一次性写死的脚手架。
+
+## 十、常见误解 FAQ
+
+**Q1：Harness² 是在训练模型吗？**
+
+不是。模型参数全程冻结，改的是文件级 harness：system prompt、guardrails、memory、skills、tool guidance、scripts、subagents、plugin<Cite n={1} />。它属于 test-time harness optimization，不是 weight update。
+
+**Q2：没有 ground-truth verifier，怎么知道改得对不对？**
+
+它不判断「对不对」，只判断「行为有没有按预期变化」。Propose 提出 invariant/domain 候选，Probe 在匹配条件下比较轨迹与交付物，Compose 依据 behavioral contrast 选择性合并<Cite n={1} />。这能提供改进证据，但不能建立正确性；论文在局限里明确承认这一点。
+
+**Q3：既然 $k$ 越大越好，直接把预算拉满就行？**
+
+在论文测试的 $k=1$ 到 $k=5$ 范围内，收益单调；但每次探测都要真实执行，成本随之上升，而且论文只刻画了有限预算区间<Cite n={1} />。更合理的做法是按任务难度与先验经验相关性自适应分配预算，这也是论文列出的未来方向。
+
+**Q4：Improvement library 就是把上一个任务的 harness 复制过来？**
+
+不是。下一任务仍从公共 $H_0$ 出发，库只通过 Propose 被**选择性复用或改编**；实测只有 2–10% 的修改文件保留条目至少一半的行，多数是改编<Cite n={1} />。库的核心是「可执行组件 + 为什么有效的经验」，不是一份越来越长的 harness 清单。
+
+**Q5：Editor 能不能随便改任何东西？**
+
+组件层面它能改八个文件，但这不等于无限制：session 拿不到 grader verdict、rubric 或分数；非法 tree 会重试一次，再失败就回退；selector 只能选已有输出，不能合成新内容<Cite n={1} />。生产环境还需要外部的沙箱、权限与回滚机制，尤其是当它能改 guardrails 与 plugin 时。
+
+## 小结
+
+- Harness² 把 harness 改进拆成两层：任务级 recursion 用 Propose–Probe–Compose 在没有 verifier 时改当前 execution harness；harness 级 recursion 用 Experience Reflector 把改进经验沉淀进 improvement harness<Cite n={1} />。
+- 任务级 recursion 可并行（$k$ 个候选与组合 session）或顺序（$k$ 个链式修订）；对比信号只提供行为证据，不验证正确性<Cite n={1} />。
+- 三个专业 benchmark、四种 executor–harness 配置：单步最大 +11.5（WorkBuddy）、+4.5（JobBench）、+11.8 pp（LAB）；$k=5$ 并行再增加 2.9–3.9 / 3.0–4.2 / 2.6–6.7<Cite n={1} />。
+- 库、作用域与组合三个组件都有独立贡献；$k=5$ 的库能在不额外探测的情况下迁移到新任务与新 benchmark<Cite n={1} />。
+- 代价是额外执行与 editor 成本、对比信号的不可靠、库膨胀与自我修改的安全边界；它适合「任务流持续到达、没有稳定 verifier、但可以承担测试时计算」的开放世界场景<Cite n={1} />。
+
+## 参考资料
+
+<References>
+1. Xu, R., Chen, Y., CuiZhu, Z. et al. (2026). *Harness^2: Recursive Agent Harnessing for an Open World*. arXiv: [2610.14224](https://arxiv.org/abs/2610.14224). —— 主论文：两层递归、Propose–Probe–Compose、8 个组件、三个 benchmark、消融与失败案例，支撑 Figure 2/3/14 与 Table 1/2/3/6。
+2. Zeng, Z., Zhao, Y., Tian, M. et al. (2026). *Freehand: The Bitter Lesson Comes to Agent Harnesses*. arXiv: [2612.02442](https://arxiv.org/abs/2612.02442). —— 「前沿模型上 harness 应少做静态预设」的对照路线。
+3. Lee, Y., Nair, R., Zhang, Q. et al. (2026). *Meta-Harness: End-to-End Optimization of Model Harnesses*. CoLM 2026, arXiv: [2603.28052](https://arxiv.org/abs/2603.28052). —— 离线 harness 搜索基线：在训练 split 上搜候选、部署最优者。
+4. Ouyang, S., Yan, J., Hsu, I.-H. et al. (2026). *ReasoningBank: Scaling Agent Self-Evolving with Reasoning Memory*. ICLR 2026, arXiv: [2509.25140](https://arxiv.org/abs/2509.25140). —— 检索式策略记忆基线，harness 本身不变。
+5. Lin, J., Liu, S., Pan, C. et al. (2026). *Agentic Harness Engineering: Observability-Driven Automatic Evolution of Coding-Agent Harnesses*. arXiv: [2604.25850](https://arxiv.org/abs/2604.25850). —— 文件级 harness 分解与自动演化的先行工作，Harness² 的 8 组件在其基础上扩展一个。
+6. Wang, Y., Zhu, H., Hu, Z. et al. (2026). *Rethinking the Evaluation of Harness Evolution for Agents*. COLM 2026 Workshop on Lifelong Agents, arXiv: [2607.12227](https://arxiv.org/abs/2607.12227). —— 逐实例 harness 修订基线（Harness Scaling）与 harness 进化评测口径。
+7. Madaan, A., Tandon, N., Gupta, P. et al. (2023). *Self-Refine: Iterative Refinement with Self-Feedback*. NeurIPS 2023, arXiv: [2303.17651](https://arxiv.org/abs/2303.17651). —— 顺序递归所借用的迭代自反馈框架。
+8. Duan, Y., Liu, Y., Tang, Z. et al. (2026). *The Last AI Built by Humans: Toward Genuine Recursive Self-Improvement*. arXiv: [2609.11873](https://arxiv.org/abs/2609.11873). —— 递归自我改进的定义与问题框架。
+</References>

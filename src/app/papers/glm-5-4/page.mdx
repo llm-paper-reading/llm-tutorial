@@ -1,0 +1,220 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# GLM-5.4：用循环深度换推理能力
+
+2026 年 11 月 23 日，Z.ai 发布 GLM-5.4，官方定位是 **Generalized Coding**：不只写软件，还要生成视频、搭游戏、做 3D 建模与机械设计<Cite n={1} />。它最重要的变化不是参数变大，而是结构变了：GLM-5.4 是 Z.ai 第一个基于 **Loop Transformer** 的旗舰模型——把 GLM-5 基座的一部分层**循环执行两次**，在不增加参数的情况下增加有效深度。官方称它能达到 **2T–3T 参数模型**的智能水平<Cite n={1} />。
+
+这是一个需要独立验证的强声明。GLM-5.4 目前只有官方博客与开发者文档，没有可引用的技术报告或 arXiv 论文，也没有完整的旗舰 benchmark 表；公开的定量证据主要是 **30B 同参数量消融**与若干定性案例。因此本文会把「官方声明」「架构图可读出的结构」「本站的判断」分开写，不把 2T–3T 当作既成事实。
+
+<figure className="my-6">
+  <img src="./fig-1-loop-architecture.png" alt="GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head</span>
+    <span className="figure-caption-source">图源：Z.ai, <em>GLM-5.4: Toward Generalized Coding with Our First Loop Transformer</em>（官方博客，2026-11-23）</span>
+  </figcaption>
+</figure>
+
+> 📌 前置：GLM-5 基座、DSA 与 slime 异步 RL 见 [GLM-5](/papers/glm-5)；GLM-4.5 的 ARC 路线见 [GLM-4.5](/papers/glm-45)；稀疏注意力背景见 [DeepSeek-V3.2](/papers/deepseek-v3-2) 与 [注意力机制](/papers/attention-transformer)。
+
+## 一、为什么是「循环」
+
+标准 Transformer 每层只跑一次。Loop Transformer 让一组**权重共享的层**跑多轮，反复精炼隐藏状态：参数不变，但计算深度变大<Cite n={[1,3]} />。这个想法不新——Universal Transformer 在 2018 年就提出过权重共享深度<Cite n={3} />，近年的 recurrent depth 工作也展示了小规模上的收益<Cite n={6} />。
+
+但官方明确指出了一个难点：**权重共享虽然提高参数效率，从零训练的循环模型在同等预训练算力预算下仍落后于非共享模型**<Cite n={1} />。GLM-5.4 的解法不是从零训练，而是把一个已经预训练好的 GLM-5 基座改造成循环结构，用继续训练获得深度收益<Cite n={[1,4]} />。这把问题从「循环结构能不能学会」改成了「已有表征能不能被循环精炼」——后者所需的算力小得多。
+
+官方给出的动机也很清楚：大规模软件工程、网络安全、3D 建模与物理控制都是**超长链推理**任务，模型要沿多步因果链保持全局逻辑一致；单纯堆参数、记数据解决不了这类问题，真正需要的是「更有效的计算」<Cite n={1} />。循环深度正是朝这个方向的一次结构实验。
+
+## 二、结构账：78 个唯一层，106 层等效深度
+
+GLM-5.4 把 GLM-5 的 **28 层循环两次**，在 **750B 规模**上做继续训练<Cite n={1} />。从架构图可以读出四段结构：
+
+| 段 | 层号 | 层数 | 说明 |
+|---|---|---:|---|
+| Prelude | L1–L26 | 26 | 常规 Transformer 层，建立初始表征 |
+| Loop Pass 1 | L27–L54 | 28 | 第一轮循环，写入全局上下文 |
+| Loop Pass 2 | L27–L54 | 28 | 复用同一组权重，精炼输出 |
+| Coda | L55–L78 | 24 | 退出循环后的收尾层 |
+
+因此模型有 **78 个唯一层**，但一次前向实际经过 **26 + 28 + 28 + 24 = 106 层等效计算**<Cite n={1} />。这就是「不增加参数、增加有效深度」的具体含义：参数量按 78 层计，计算量按 106 层计。
+
+需要区分两个数字：
+
+- **750B** 是官方给出的规模口径<Cite n={1} />；GLM-5 基座是 744B 总参 / 40B 激活<Cite n={4} />，但 GLM-5.4 的激活参数没有公开，不能直接沿用 40B；
+- **2T–3T** 是官方对「智能水平」的类比，不是 GLM-5.4 的实际参数量<Cite n={1} />。把 750B 的模型说成「2T–3T 参数级」，指的是能力对标，而不是权重数量。
+
+## 三、三个工程改动
+
+直接把中间层改成多轮循环会带来两个问题：激活值爆炸、KV cache 翻倍。GLM-5.4 用三个改动解决<Cite n={1} />。
+
+### 3.1 Gated Progressive Updates
+
+如果第二轮直接覆盖隐藏状态，激活范数会随迭代爆炸，下游层收到超出预期尺度的表征。GLM-5.4 给每一轮加**逐 token 的门控**，按比例把候选更新写回残差流<Cite n={1} />：
+
+$$
+x_{1}=x_{0}+\beta_{1}\odot\big(h_{1}-x_{0}\big),\qquad
+x_{2}=x_{1}+\beta_{2}\odot\big(h_{2}-x_{1}\big)
+$$
+
+其中 $h_{1},h_{2}$ 是两轮循环产生的候选更新，$\beta_{1},\beta_{2}$ 是逐 token 的门控系数。训练后门控形成了明确分工<Cite n={1} />：
+
+- **第一轮**：门控值小，主要建立全局上下文，保持数值稳定；
+- **第二轮**：门控打开，做完整更新，精炼输出；
+- **难 token**：第一轮写得更激进，让复杂预测从迭代中获益；简单 token 则更保守。
+
+这相当于把「循环次数」从固定超参变成了**按 token 难度分配计算预算**的雏形，虽然目前还只是两轮固定循环。
+
+### 3.2 Hybrid KV Cache
+
+如果每一轮都保留完整 KV，显存会随循环次数线性增长。GLM-5.4 的做法是「**全局共享 + 独立滑动窗口**」<Cite n={1} />：
+
+- 第二轮**复用第一轮选中的稀疏 KV**，不重复保存整份上下文；
+- 第二轮只为**新生成的 KV** 付一个滑动窗口的缓存；
+- 两条 KV 流可以在相同位置重叠，模型既能看第一轮的上下文表征，也能看第二轮更新后的局部表征。
+
+结果是：**多一轮循环的代价是一个滑动窗口，而不是一整份上下文缓存**<Cite n={1} />。在 1M 上下文下，这个差别决定了「循环」能不能部署。用一般公式表示，KV cache 大小近似为
+
+$$
+M_{\mathrm{KV}}\approx 2\cdot n_{\mathrm{layer}}\cdot n_{\mathrm{kv}}\cdot d_{\mathrm{head}}\cdot L\cdot b
+$$
+
+其中 $L$ 是上下文长度、$b$ 是每元素字节数。$L$ 到 1M 时，任何「每轮存一份」的方案都会把 $M_{\mathrm{KV}}$ 乘以循环次数；混合 KV 把增量压到滑动窗口，才有工程可行性。
+
+### 3.3 Sparse Attention Index Reuse
+
+GLM-5.4 的基座使用稀疏注意力。第二轮直接复用第一轮 indexer 产生的 **Top-K 索引**，索引开销为零；官方称这与每轮重新计算索引的效果几乎相同<Cite n={1} />。架构图里可以看到 `Per-Layer Cache` 保存 L27–L54 的 KV latent 与 Top-K（$k=2048$），第二轮通过 `Pass 1 Prefix` 与 `Pass 2 SWA KV` 两个 bank 读取<Cite n={1} />。
+
+这里有一个命名细节：架构图把稀疏注意力块标为 **DSA Block**，而博客正文只称「sparse attention」<Cite n={1} />。GLM-5 技术报告明确使用了 DeepSeek Sparse Attention（DSA）<Cite n={4} />，DSA 的来源是 DeepSeek-V3.2<Cite n={5} />。因此可以合理理解为 GLM-5.4 延续了这条稀疏注意力路线，但**不应把图上的每个实现细节都当作博客已确认的算法描述**。
+
+## 四、30B 同参数量消融：循环买到了什么
+
+官方没有直接给 750B 的完整 benchmark 表，而是先做了一套逐步验证：在 1B、4B、30B 与 750B 基座上依次验证 Loop 架构，然后在 **30B 模型**上做同参数量对照<Cite n={1} />。这个 30B 模型与 750B 基座「架构完全相同」，对照条件是：
+
+- 参数量相同；
+- 循环版只多约 **10%** 的总训练算力；
+- 评测在 **200K 长上下文 SFT** 之后、开启 thinking 模式<Cite n={1} />。
+
+结果如下（Improvement 为百分点差，Length Change 为平均输出 token 变化）<Cite n={1} />：
+
+| Benchmark | Baseline | + Loop | 提升 | 平均长度变化 |
+|---|---:|---:|---:|---:|
+| AIME25 | 19.17 | 30.42 | +11.3 | −635 token（−2%） |
+| GPQA-Diamond | 47.58 | 56.26 | +8.7 | −2,473 token（−11.7%） |
+| AA-LCR | 40.33 | 47.67 | +7.3 | −539 token（−9.7%） |
+| MMLU-Pro | 71.65 | 75.05 | +3.4 | −863 token（−14.9%） |
+| IFBench | 50.20 | 53.47 | +3.3 | −763 token（−13.0%） |
+
+<figure className="my-6">
+  <img src="./fig-2-30b-ablation.png" alt="30B 同参数量消融：Baseline 与 +Loop 在 AIME25、GPQA-Diamond、AA-LCR、MMLU-Pro、IFBench 上的分数对比，以及平均输出长度变化；循环版在五项基准上均提升，多数任务输出长度下降约 10%–15%" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">30B 同参数量消融：Baseline 与 +Loop 在 AIME25、GPQA-Diamond、AA-LCR、MMLU-Pro、IFBench 上的分数对比，以及平均输出长度变化；循环版在五项基准上均提升，多数任务输出长度下降约 10%–15%</span>
+    <span className="figure-caption-source">图源：Z.ai, <em>GLM-5.4: Toward Generalized Coding with Our First Loop Transformer</em>（官方博客，2026-11-23）</span>
+  </figcaption>
+</figure>
+
+官方从这组结果里读出两个结论<Cite n={1} />：
+
+1. **长链推理受益更大**：数学、科学推理与长上下文任务的提升最明显，这正是 Generalized Coding 的核心能力；
+2. **思考 token 变少**：GPQA-Diamond 与 MMLU-Pro 的平均输出长度下降 10%–14%，部分推理从显式输出 token 转移到了循环的隐式深度里。
+
+这正是循环结构最有吸引力的地方：它不是在输出端「多想几步」，而是在**同一组权重里多算几层**。但也要保留两点怀疑：30B 的结论不能自动外推到 750B；官方只公布了这一张消融表，没有给 loop 次数、门控初始化、KV 窗口大小等超参的敏感性分析。
+
+## 五、规格、速度与部署
+
+开发者文档给出的规格<Cite n={2} />：
+
+| 项目 | 数值 |
+|---|---|
+| 输入上下文 | 1M token |
+| 最大输出 | 128K token |
+| 输入模态 | 视频 / 图像 / 文本 / 文件 |
+| 输出模态 | 文本 |
+| 推理速度 | 低峰最高 200 tokens/s；高峰 70–80 tokens/s |
+
+官方推荐的调用参数是 `temperature: 1`、`top_p: 0.95`、`reasoning_effort: max`，`thinking.type` 仅支持 `enabled`，并建议 `thinking.clear_thinking: false`；流式请求同时开启 `stream` 与 `tool_stream`<Cite n={2} />。这说明 GLM-5.4 的默认使用姿势就是**长思考 + 工具流式输出**，与 Generalized Coding 的定位一致。
+
+速度方面，官方称在多轮 Loop 架构下达到 200 tokens/s（低峰）与 70–80 tokens/s（高峰），靠的是模型与推理基础设施的协同设计：在 KV cache 与稀疏索引之外，还在系统层融合核心 kernel，减少中间读写，消除循环放大的碎片化开销<Cite n={1} />。这也提醒读者：**循环结构的吞吐不是免费的**，它需要内核层面的配合；同样的模型换一个 serving 栈，速度可能完全不同。
+
+### 5.1 1M 上下文与 128K 输出的部署账
+
+规格表里的 1M 输入与 128K 输出，不能直接当成「默认工作点」。按官方吞吐做一个理论上限估算（不含 prefill、排队与网络）：
+
+- 生成 128K token，在 200 tokens/s 下至少需要 **640 秒（约 10.7 分钟）**；
+- 在 80 tokens/s 下约 **1,600 秒（约 26.7 分钟）**；
+- 在 70 tokens/s 下约 **1,829 秒（约 30.5 分钟）**。
+
+这还没算 1M 输入的 prefill 成本。也就是说，**「1M 输入 + 128K 输出」是一个能力上限，不是交互式默认配置**；真正可用的工作点取决于输入长度、输出预算与并发。上下文缓存能降低重复前缀的成本，但对每次都不相同的长文档没有帮助；Hybrid KV 降低的是循环带来的重复缓存，**KV 本身仍随上下文线性增长**。
+
+再叠加 marathon thinking：如果模型倾向输出更长的思考链，输出 token 会逼近上限，延迟与成本都会进一步放大。因此「200 tokens/s」是低峰、短输出的最好情况，不能直接外推为长任务体验。
+
+权重方面，官方表示会在完成必要的安全加固后**开源**，目前尚未发布；API 标记为「即将推出」，当前主要通过 Z.ai Chat、GLM Coding Plan 与 ZCode 使用<Cite n={[1,2]} />。GLM Coding Plan 用户的 GLM-5.4 周配额是 GLM-5.3 的 **1.5 倍**<Cite n={2} />。
+
+## 六、怎么读「2T–3T 参数级」
+
+官方的原话是「reaching intelligence levels comparable to 2T-3T parameter models」<Cite n={1} />。这句话至少有三层限制：
+
+1. **它是能力类比，不是参数账**：GLM-5.4 的实际规模是 750B 口径，激活参数未公开；「2T–3T」不能用于计算显存、算力或部署成本<Cite n={1} />；
+2. **缺少完整旗舰 benchmark 表**：博客只给了 30B 消融与定性案例（视频、游戏、3D、CAD），没有给 750B 在 AIME、GPQA、SWE-bench、Terminal-Bench 等旗舰基准上的系统对比<Cite n={1} />；
+3. **没有独立复现**：权重未开源、API 未正式开放，第三方无法验证「2T–3T」的对标结论<Cite n={[1,2]} />。
+
+官方自己还点出了一个明确局限：**marathon thinking**。模型可能陷入过长的思考循环；官方认为这种反思与自我修正能持续提升准确率，甚至「beyond its parameter count」，但代价是输出 token 与延迟<Cite n={1} />。在 `reasoning_effort: max` 的默认设置下，这个代价会被放大。对生产系统来说，「答得更对」与「答得更快/更便宜」需要单独做预算，而不能只看准确率。
+
+- 对评测者：报准确率时必须同时报平均输出 token 与延迟，否则「更强」可能只是「想得更久」<Cite n={1} />；
+- 对部署者：应把 `reasoning_effort` 与最大输出当作成本开关，按任务难度分层，而不是全局设为 max<Cite n={2} />。
+
+## 七、与 GLM-5、Universal Transformer 的关系
+
+GLM-5 是 744B 总参 / 40B 激活、28.5T token 预训练的 MoE 模型，使用 DSA 稀疏注意力与 slime 异步 RL，目标是从 Vibe Coding 走向 Agentic Engineering<Cite n={4} />。GLM-5.4 没有重新预训练一个循环模型，而是**在这个基座上做结构改造与继续训练**<Cite n={1} />。这条路线的好处是继承了 GLM-5 的语言、代码与工具能力；代价是循环结构受基座层组织方式的约束，可改造的空间不如从零设计大。
+
+与 Universal Transformer 相比，GLM-5.4 的差异主要在工程层<Cite n={[1,3]} />：
+
+| 维度 | Universal Transformer（2018） | GLM-5.4 |
+|---|---|---|
+| 训练方式 | 从零训练 | 预训练基座 + 继续训练 |
+| 循环范围 | 全体层可共享 | 中间 28 层循环两次 |
+| 激活稳定 | 依赖层归一化与残差 | 逐 token 门控渐进写入 |
+| KV 成本 | 每轮完整缓存 | 复用稀疏 KV + 独立滑动窗口 |
+| 索引成本 | 无稀疏索引 | 第二轮复用第一轮 Top-K |
+
+这张表也解释了为什么 GLM-5.4 更像一篇「系统论文」而不是「算法论文」：循环本身是旧想法，真正让它可部署的是门控、KV 与索引三项工程改动。缺了任何一项，循环要么数值不稳，要么显存翻倍，要么索引开销吃掉收益。
+
+这也是 GLM-5.4 最值得工程团队借鉴的地方：**任何增加深度的结构，都必须同时解决激活稳定、KV 与索引三笔账**。循环本身不是难点，难点是让循环在 1M 上下文与生产吞吐下仍然划算。
+
+## 八、局限与待验证
+
+1. **没有完整旗舰评测**：2T–3T 的能力对标缺少 750B 级别的系统 benchmark；30B 消融只能证明「同参数量下循环有效」，不能证明「750B 达到 2T–3T」<Cite n={1} />；
+2. **技术细节不可复现**：哪些层被循环、门控如何参数化、KV 窗口多大、索引复用如何实现，博客都只给了概念级描述；没有技术报告与消融附录<Cite n={1} />；
+3. **激活参数与部署成本不透明**：750B 是总参口径，激活参数未公开；1M 上下文下的真实显存、吞吐与单价无法从公开信息推算<Cite n={[1,2]} />；
+4. **marathon thinking 是结构性代价**：长思考提升准确率，但也拉长输出、增加延迟；官方把它列为局限，而不是可忽略的边角案例<Cite n={1} />；
+5. **1M 上下文的质量未验证**：文档给了 1M 输入与 128K 输出，但没有给长上下文检索、多跳、跨文档一致性的系统评测<Cite n={2} />；
+6. **权重与 API 尚未落地**：开源计划在安全加固之后，API 仍在「即将推出」；在权重发布与第三方复现之前，「2T–3T」应始终标注为官方声明<Cite n={[1,2]} />；
+7. **循环深度的收益可能饱和**：官方自己把「loop 次数与模型规模继续增长时收益如何变化」列为开放问题，并提到正在探索自适应计算，让难 token 动态获得更多迭代<Cite n={1} />；
+8. **安全与双用途风险**：Generalized Coding 覆盖视频、游戏、3D 与 CAD，能力越强，滥用面越大；官方只说会在安全加固后开源，没有给具体安全评测与访问控制细节<Cite n={1} />。
+
+这八条可以归成三类：**证据缺口**（缺完整旗舰评测、缺 1M 长上下文评测）、**复现缺口**（无技术报告、权重未发布、激活参数未公开）、**使用代价**（marathon thinking、吞吐随负载变化、循环收益可能饱和）。三者不会因为「2T–3T」这个标签而消失；相反，标签越强，越需要前两类证据来支撑。
+
+## 小结
+
+- GLM-5.4 是 Z.ai 首个 Loop Transformer 旗舰：把 GLM-5 的 28 层循环两次，78 个唯一层、106 层等效深度，750B 规模继续训练<Cite n={1} />；
+- 三个关键工程改动是门控渐进更新、混合 KV cache（共享稀疏 KV + 独立滑动窗口）与稀疏索引复用；它们分别解决激活稳定、显存与索引开销<Cite n={1} />；
+- 30B 同参数量消融在 AIME25、GPQA-Diamond、AA-LCR、MMLU-Pro、IFBench 上均有提升，且多数任务输出长度下降 10%–15%<Cite n={1} />；
+- 官方称可达到 2T–3T 参数级智能，但缺少完整旗舰 benchmark 与独立复现；750B 是规模口径，激活参数未公开<Cite n={[1,2]} />；
+- 规格为 1M 输入、128K 输出，低峰 200 tokens/s、高峰 70–80 tokens/s；权重计划在安全加固后开源，API 尚未正式开放<Cite n={[1,2]} />；
+- 已知局限是 marathon thinking 式的过长思考循环，以及循环深度收益是否会随规模饱和的开放问题<Cite n={1} />。
+
+GLM-5.4 值得关注的不是某一个分数，而是它把「循环深度」推上了 750B 旗舰，并认真处理了随之而来的三笔系统账。如果循环结构在大规模上成立，它提供了一条**不增加参数、只增加有效计算**的 scaling 路线；但在权重开源、第三方复现之前，「2T–3T 参数级」仍然是一个需要证据的声明，而不是一个可以直接写进选型报告的结论。
+
+## 参考资料
+
+<References>
+1. Z.ai (2026). *GLM-5.4: Toward Generalized Coding with Our First Loop Transformer*. 官方博客，2026-11-23. [z.ai/blog/glm-5.4](https://z.ai/blog/glm-5.4). —— Loop Transformer、Gated Progressive Updates、Hybrid KV Cache、Sparse Attention Index Reuse、30B 消融、速度、开源计划与 marathon thinking 局限。
+2. Z.ai (2026). *GLM-5.4 开发者文档*. [docs.z.ai/guides/llm/glm-5.4](https://docs.z.ai/guides/llm/glm-5.4). —— 1M 上下文、128K 最大输出、输入/输出模态、推荐参数、推理速度与 Coding Plan 配额。
+3. Dehghani, M. et al. (2018). *Universal Transformers*. arXiv: [1807.03819](https://arxiv.org/abs/1807.03819). —— 权重共享深度的早期提出，Loop Transformer 的思想来源之一。
+4. GLM-5-Team (2026). *GLM-5: from Vibe Coding to Agentic Engineering*. arXiv: [2602.15763](https://arxiv.org/abs/2602.15763). —— GLM-5.4 的基座模型、744B/40B 规模、DSA 稀疏注意力与预训练背景。
+5. DeepSeek-AI (2025). *DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models*. arXiv: [2512.02556](https://arxiv.org/abs/2512.02556). —— DSA 稀疏注意力的来源，用于理解 GLM-5.4 架构图中的 DSA Block 与 Top-K 索引。
+6. Geiping, J. et al. (2025). *Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach*. arXiv: [2502.05171](https://arxiv.org/abs/2502.05171). —— 循环深度 / recurrent depth 的近期工作，用于理解 GLM-5.4 所指的「小规模收益」背景。
+</References>

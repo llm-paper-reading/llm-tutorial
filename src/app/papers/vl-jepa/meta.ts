@@ -1,0 +1,30 @@
+import type { Paper } from "@/lib/papers";
+const paper = {
+  slug: "vl-jepa",
+  title: "VL-JEPA：在嵌入空间预测视觉-语言答案",
+  navTitle: "VL-JEPA",
+  paperTitle: "VL-JEPA: Joint Embedding Predictive Architecture for Vision-language",
+  desc: "把视觉-语言监督从 token 空间搬到连续嵌入空间：冻结 V-JEPA 2 视觉编码器，用 Llama-3.2 预测器在查询条件下预测目标文本嵌入；1.6B 参数在 8 个分类与 8 个检索数据集上超过 CLIP、SigLIP2、Perception Encoder，并用选择性解码把解码次数减少约 2.85 倍。",
+  motivation: "生成式 VLM 必须逐 token 拟合同一语义的多种合理表述，训练要为表层语言变体付出成本，流式推理还要等完整自回归解码才能暴露语义。VL-JEPA 的动机是把监督目标换成连续语义嵌入：只预测答案的表征，需要时再由轻量解码器读成文本。",
+  tags: ["多模态", "基础架构", "自监督学习", "视觉", "语言模型", "评测与基准"],
+  icon: "🧩",
+  authors: [
+    "Delong Chen",
+    "Mustafa Shukor",
+    "Théo Moutakanni",
+    "Willy Chung",
+    "Jade Yu",
+    "Tejaswi Kasarla",
+    "Yejin Bang",
+    "Allen Bolourchi",
+    "Yann LeCun",
+    "Pascale Fung",
+  ],
+  venue: "arXiv",
+  year: 2025,
+  publishedAt: "2025-12-11",
+  updatedAt: "2026-02-02",
+  arxivUrl: "https://arxiv.org/abs/2512.10942",
+  sourceUrl: "https://arxiv.org/pdf/2512.10942",
+} satisfies Paper;
+export default paper;

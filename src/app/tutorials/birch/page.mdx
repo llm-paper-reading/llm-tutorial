@@ -1,0 +1,170 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("birch");
+
+<SearchMeta section="tutorials" slug="birch" />
+
+# 🌿 BIRCH
+
+当数据大到无法一次性放进内存时，K-means 的「每轮扫全量数据」就变得昂贵，DBSCAN 的「两两距离矩阵」更是直接爆掉。**BIRCH（Balanced Iterative Reducing and Clustering using Hierarchies）** 走的是另一条路：**一遍扫描，把数据压成一棵 CF 树**，再用树上的微簇做全局聚类<Cite n={1} />。
+
+它不追求精确还原每个点，而是把「密集区域」概括成若干个**聚类特征（CF）**。你可以把它理解成「先做一次在线摘要，再在摘要上聚类」。
+
+## CF：用一个三元组概括一团点
+
+一个 CF 记录一团点的三个统计量：
+
+$$
+CF=(N,\ \vec{LS},\ SS),
+\qquad
+\vec{LS}=\sum_{i=1}^{N}\mathbf{x}_i,
+\qquad
+SS=\sum_{i=1}^{N}\lVert \mathbf{x}_i\rVert^2.
+$$
+
+- $N$：这团点有多少个；
+- $\vec{LS}$：线性求和，用来算均值；
+- $SS$：平方和，用来算方差 / 半径。
+
+有了这三个量，就能 O(1) 地合并两个 CF、算均值、算半径<Cite n={[1,2]} />：
+
+$$
+\mathbf{c}=\frac{\vec{LS}}{N},
+\qquad
+r=\sqrt{\frac{SS}{N}-\lVert \mathbf{c}\rVert^2}.
+$$
+
+$r$ 是这团点的**平均半径**，BIRCH 用它判断「一个新点还能不能塞进这个 CF」。
+
+## CF 树：一遍扫描长出来的摘要
+
+CF 树是一棵平衡树：
+
+- 每个叶节点存若干个 CF；
+- 每个内部节点存子节点的 CF 摘要；
+- 插入一个点时，从根往下找「最近的 CF」；
+- 如果把这个点加进去后，CF 的半径仍不超过阈值 $T$，就吸收；否则新建一个 CF；
+- 节点太满时分裂，保持树平衡。
+
+参数主要有三个<Cite n={[1,3]} />：
+
+| 参数 | 作用 |
+|---|---|
+| `threshold` | 一个 CF 允许的最大半径；越小，CF 越多、树越细 |
+| `branching_factor` | 每个节点最多放多少个 CF；影响树的宽度 |
+| `n_clusters` | 最后在 CF 上做全局聚类时，想要的簇数 |
+
+## 三个阶段
+
+BIRCH 的经典流程分三步<Cite n={[1,2]} />：
+
+1. **建树**：扫描一遍数据，把点插入 CF 树，形成一批微簇；
+2. **全局聚类**：把叶节点的 CF 当成加权点，再用 K-means / 层次聚类聚成 $K$ 簇；
+3. **精修（可选）**：把原始点重新分配到最近的簇中心，修正边界。
+
+`scikit-learn` 的 `Birch` 会在 `fit` 时完成建树和全局聚类；`subcluster_centers_` 是叶节点的 CF 中心，`labels_` 是每个原始点的最终标签<Cite n={3} />。
+
+## 亲手调 threshold
+
+下面的演示有三组点加少量噪声。拖动 `threshold`，观察 CF 微簇（虚线圆）和最终簇怎么变：
+
+<BIRCHViz />
+
+重点看：
+
+- **T 较小（0.3–0.4）**：CF 很多，每个圆只包住一小团点，树很细；
+- **T 适中（0.5）**：CF 数量明显下降，但三个主簇仍然分得开；
+- **T 过大（1.0 以上）**：不同簇的点可能被同一个 CF 概括，最终簇的边界开始失真。
+
+这就是 BIRCH 的核心权衡：**T 越小越精细、树越大；T 越大越省内存、但越容易把不同簇合并**。
+
+## 用 scikit-learn 实现
+
+`Birch` 的接口和普通聚类器一致，`subcluster_centers_` 可以查看叶节点的微簇：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+from sklearn.cluster import Birch
+from sklearn.datasets import make_blobs
+
+X, _ = make_blobs(n_samples=2000, centers=3, cluster_std=0.8, random_state=0)
+
+for t in [0.3, 0.5, 1.0]:
+    model = Birch(threshold=t, branching_factor=50, n_clusters=3)
+    labels = model.fit_predict(X)
+    print(
+        f"T={t}: CF 数={len(model.subcluster_centers_)}, "
+        f"每簇点数={np.bincount(labels).tolist()}"
+    )
+`} />
+
+输出里的 `CF 数` 就是叶节点微簇的数量。T 增大时，这个数字通常会下降；如果降得太厉害，三个主簇可能被合并。
+
+## 和其他方法对比
+
+| | K-means | MiniBatch K-means | BIRCH |
+|---|---|---|---|
+| 扫描次数 | 多轮 | 多轮小批量 | 通常一遍 |
+| 内存 | $O(nK)$ | 小 | 主要取决于 CF 树大小 |
+| 簇形状 | 球形 | 球形 | 球形 / 紧凑微簇 |
+| 对阈值敏感 | 否 | 否 | 是（threshold） |
+| 大数据 | 好 | 很好 | 很好 |
+| 典型场景 | 一般规模 | 在线 / 流式 | 内存受限、需要一遍扫描 |
+
+一句话选型：**数据能放下、追求简单 → K-means；流式 / 超大规模 → MiniBatch K-means 或 BIRCH；需要一遍扫描且能接受阈值调参 → BIRCH。**
+
+## 常见问题 FAQ
+
+**Q：threshold 怎么选？**
+它控制 CF 的最大半径：先看 `subcluster_centers_` 的数量和最终簇的稳定性，再在 0.3–1.0 附近扫几个值。T 太小会让树过大，T 太大会合并不同簇<Cite n={[1,3]} />。
+
+**Q：branching_factor 有什么用？**
+它控制每个节点能放多少 CF。越大，树越宽、越矮，内存占用也越大；一般用默认的 50 就够，数据特别大时再调<Cite n={3} />。
+
+**Q：BIRCH 需要预设 K 吗？**
+建树阶段不需要；最后的全局聚类需要 `n_clusters`。也可以把叶节点 CF 拿去做层次聚类或别的聚类，不一定要用 K-means。
+
+**Q：BIRCH 能发现任意形状的簇吗？**
+不能。CF 用均值和半径概括点，隐含「微簇是紧凑球形」的假设；长条、环形、密度差异大的簇不适合 BIRCH。这类数据优先考虑 DBSCAN / HDBSCAN / 谱聚类。
+
+**Q：BIRCH 对数据顺序敏感吗？**
+敏感。它是在线插入的，先到的点会影响 CF 的形成；不同顺序可能得到不同的微簇。实践里可以打乱顺序多跑几次，或先采样看看稳定性。
+
+## 典型应用
+
+- **超大规模数据预处理**：先把数据压成 CF，再在 CF 上做精确聚类。
+- **内存受限环境**：CF 树的大小远小于原始数据，适合嵌入式或流式场景。
+- **在线 / 增量聚类**：新点可以继续插入 CF 树，不必重跑全量。
+- **图像 / 传感器数据摘要**：把大量相似读数概括成少量微簇。
+
+## 动手作业
+
+1. **扫 threshold**：在交互演示里记录 T=0.3、0.5、0.8、1.2 时的 CF 数和最终簇。
+2. **改 branching_factor**：在代码里把它改成 10 和 100，观察 CF 数和运行时间。
+3. **换数据形状**：用 `make_moons` 生成两个月亮，比较 BIRCH 与 DBSCAN 的结果。
+4. **思考题**：为什么 BIRCH 的建树阶段只需要一遍扫描，而 K-means 需要多轮？
+
+## 小结
+
+- BIRCH 用 CF 三元组 $(N, LS, SS)$ 概括一团点，构建一棵平衡 CF 树。
+- 先建树得到微簇，再在微簇上做全局聚类；通常只需要一遍扫描，内存友好。
+- 关键是 `threshold`：小则精细但树大，大则省内存但容易合并不同簇。
+- 它假设微簇紧凑、近似球形；任意形状和密度差异大的数据优先用 DBSCAN / HDBSCAN。
+
+> 💡 下一篇可以接着看 [谱聚类](/tutorials/spectral-clustering)：BIRCH 在特征空间里把数据压成微簇，谱聚类则换到相似度图上切分，处理另一类非凸结构。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[Affinity Propagation](/tutorials/affinity-propagation)、[聚类算法全景](/tutorials/clustering-overview)。
+- **原始论文**：Zhang, Ramakrishnan & Livny (1996) —— BIRCH 的 SIGMOD 论文；1997 年的期刊版补充了更多应用与实验。
+- **官方文档**：scikit-learn `Birch`。
+
+## 参考资料
+
+<References>
+1. Zhang, T., Ramakrishnan, R., Livny, M. (1996). *BIRCH: An Efficient Data Clustering Method for Very Large Databases*. SIGMOD 1996, 103–114. [doi:10.1145/233269.233324](https://doi.org/10.1145/233269.233324) —— BIRCH 原始论文：CF 三元组、CF 树、插入与分裂、三阶段流程。
+2. Zhang, T., Ramakrishnan, R., Livny, M. (1997). *BIRCH: A New Data Clustering Algorithm and Its Applications*. Data Mining and Knowledge Discovery, 1(2), 141–182. [doi:10.1023/A:1009783824328](https://doi.org/10.1023/A:1009783824328) —— 期刊扩展版：更多实验、应用与复杂度讨论。
+3. scikit-learn developers. *sklearn.cluster.Birch*（API，1.10.0）。[API](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.Birch.html) —— `threshold`、`branching_factor`、`n_clusters`、`subcluster_centers_` 与 `labels_`。
+</References>

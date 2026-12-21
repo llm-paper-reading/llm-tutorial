@@ -1,0 +1,499 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# DAPO 与 GSPO：GRPO 的两个修正
+
+GRPO（Group Relative Policy Optimization）让 LLM 的 RL 后训练摆脱了 critic 网络：同一 prompt 采样一组回答，用组内相对奖励算优势<Cite n={3} />。这套做法在 DeepSeek-R1 的 RLVR 训练里被推到大规模，但也暴露出一批工程与算法问题：熵塌缩、全对/全错样本浪费梯度、长回答的 token 被短回答稀释、截断样本带来奖励噪声，以及 MoE 模型在 token 级重要性比下的路由抖动<Cite n={[1,2,5]} />。
+
+**DAPO** 与 **GSPO** 是两个有代表性的修正，但它们的切入点是不同的：
+
+- **DAPO** 保留 GRPO 的 token 级重要性比，从采样、裁剪、损失归约和长度奖励四个方面改造训练系统，用 Qwen2.5-32B 在 AIME 2024 上做到 **50 分**，并把算法、代码与数据集完整开源<Cite n={1} />；
+- **GSPO** 质疑 token 级重要性比本身，把重要性比、裁剪、奖励与优化统一到**序列级**，用序列似然比稳定 MoE RL，并用于 Qwen3 系列（站内精读见 [Qwen3](/papers/qwen3)）<Cite n={2} />。
+
+两者不是同一条技术路线的前后版本，而是对「GRPO 哪里坏了」给出的两种不同诊断：DAPO 认为坏在训练配方与损失归约，GSPO 认为坏在重要性采样的粒度<Cite n={[1,2]} />。
+
+> 📌 前置：站内已有 [GRPO 与 DeepSeek-R1](/papers/grpo-deepseek-r1) 精读，覆盖组相对优势、KL 估计器与 TRL/verl 源码；本篇默认读者熟悉 PPO 的 ratio-clipping 与 GRPO 的组采样。MoE 路由与稀疏激活的背景可参考 [DeepSeek-V3](/papers/deepseek-v3)。
+
+## 一、先把 GRPO 摆回桌面
+
+### 1.1 组相对优势：不要 critic，用一组回答当基线
+
+对同一道题 $q$，旧策略 $\pi_{\theta_{\text{old}}}$ 采样 $G$ 个回答 $\{o_i\}_{i=1}^{G}$，每个回答拿到一个结果奖励 $R_i$。GRPO 不训练价值网络，而是用组内标准化构造优势<Cite n={3} />：
+
+$$
+\hat A_{i,t}
+=
+\frac{R_i-\operatorname{mean}(\{R_i\}_{i=1}^{G})}
+{\operatorname{std}(\{R_i\}_{i=1}^{G})},
+\qquad
+\text{回答 } o_i \text{ 内所有 token 共享同一优势。}
+$$
+
+这个式子里没有可学习参数：均值与标准差都是当前组的统计量。它的代价是，优势只在「同题组内」有意义；如果一组回答全对或全错，标准差为 0，优势退化为 0，整组不提供梯度。这一点会在 DAPO 的 Dynamic Sampling 里被正面处理<Cite n={1} />。
+
+### 1.2 token 级重要性比与 clip
+
+GRPO 的目标函数沿用 PPO 的裁剪形状，只是把优势换成组内优势<Cite n={[3,4]} />：
+
+$$
+\mathcal{J}_{\text{GRPO}}(\theta)
+=
+\mathbb{E}_{q,\{o_i\}\sim\pi_{\theta_{\text{old}}}}
+\left[
+\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|o_i|}\sum_{t=1}^{|o_i|}
+\min\!\left(
+w_{i,t}(\theta)\hat A_{i,t},
+\;
+\operatorname{clip}\!\left(w_{i,t}(\theta),1-\epsilon,1+\epsilon\right)\hat A_{i,t}
+\right)
+\right],
+$$
+
+其中
+
+$$
+w_{i,t}(\theta)
+=
+\frac{\pi_\theta(o_{i,t}\mid q,o_{i,<t})}
+{\pi_{\theta_{\text{old}}}(o_{i,t}\mid q,o_{i,<t})}
+$$
+
+是 **token 级**重要性比。GRPO 还常加一个 KL 正则把策略拉回参考模型；DAPO 在长 CoT 场景下直接去掉了 KL 项，理由是推理模型的分布本就需要显著偏离初始模型<Cite n={1} />。
+
+### 1.3 三个被忽视的细节
+
+把 GRPO 原式拆开看，有三处会在长 CoT 训练里被放大：
+
+1. **损失归约是样本级**：先在每个回答内部对 token 求平均，再对不同回答求平均。这样每条回答权重相同，长回答里的单个 token 权重天然更小<Cite n={1} />；
+2. **上界裁剪对称**：$1+\epsilon$ 同时约束高概率 token 与低概率 token。对已经概率 0.9 的 token，上限是 1.08，几乎不构成约束；对概率 0.01 的探索 token，上限只有 0.012，反而被卡死<Cite n={1} />；
+3. **无区分度的组**：全对/全错的组优势为 0，但仍占 batch 名额，等效 batch 随训练推进不断缩小<Cite n={1} />。
+
+DAPO 的四个技术，正好对应这三处加上「截断样本的奖励噪声」。GSPO 则从更底层的地方动手：它认为 token 级重要性比在单样本条件下根本不满足重要性采样的前提<Cite n={2} />。
+
+## 二、DAPO：四个工程修正
+
+DAPO 的全称是 **Decoupled Clip and Dynamic sAmpling Policy Optimization**。它的目标函数可以写成<Cite n={1} />：
+
+$$
+\mathcal{J}_{\text{DAPO}}(\theta)
+=
+\mathbb{E}_{q,\{o_i\}\sim\pi_{\theta_{\text{old}}}}
+\left[
+\frac{1}{\sum_{i=1}^{G}|o_i|}
+\sum_{i=1}^{G}\sum_{t=1}^{|o_i|}
+\min\!\left(
+w_{i,t}(\theta)\hat A_{i,t},
+\;
+\operatorname{clip}\!\left(w_{i,t}(\theta),1-\epsilon_{\text{low}},1+\epsilon_{\text{high}}\right)\hat A_{i,t}
+\right)
+\right],
+$$
+
+$$
+\text{s.t.}\quad
+0<\left|\{o_i\mid \operatorname{is\_equivalent}(a,o_i)\}\right|<G.
+$$
+
+与 GRPO 相比，这个式子有三个显眼变化：分母从 $\frac{1}{G}\sum_i\frac{1}{|o_i|}$ 变成 $\frac{1}{\sum_i|o_i|}$，裁剪上下界拆成 $\epsilon_{\text{low}}$ 与 $\epsilon_{\text{high}}$，并加了一条「组内正确数不能是 0 或 $G$」的约束<Cite n={1} />。下面逐项拆。
+
+### 2.1 Clip-Higher：给探索 token 留出上界
+
+DAPO 作者在 naive GRPO 上先观察到了**熵塌缩**：策略熵随训练快速下降，同一组的回答越来越像，探索能力提前消失（论文 Figure 2b）<Cite n={1} />。他们的解释是上界裁剪在惩罚「低概率探索 token」：
+
+- 当 $\hat A_{i,t}>0$、$\epsilon=0.2$ 时，旧概率 0.01 的 token 最多升到 $0.01\times1.2=0.012$；
+- 旧概率 0.9 的 token 最多升到 $0.9\times1.2=1.08$，实际不受约束。
+
+也就是说，clip 对「 exploitation token」几乎不设限，却把「exploration token」的上升空间压得很窄。论文还统计了被上界裁掉的 token 的平均概率，发现普遍低于 0.2，说明被卡住的正是这些低概率探索项<Cite n={1} />。
+
+**Clip-Higher** 的做法是把上下界解耦：$\epsilon_{\text{low}}$ 保持 0.2，$\epsilon_{\text{high}}$ 提高到 0.28。提高上界给低概率 token 更多上升空间；下界不动，因为压低负优势 token 的概率到 0 会直接缩小采样空间<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-clip-higher.svg" alt="Clip-Higher 前后的训练对比：左图 AIME avg@32 随训练步数上升，带 Clip-Higher 的曲线更高；右图生成熵随训练变化，不带 Clip-Higher 的熵快速塌缩到接近 0，带 Clip-Higher 的熵维持在 0.4 左右并缓慢回升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Clip-Higher 前后的训练对比：左图 AIME avg@32 随训练步数上升，带 Clip-Higher 的曲线更高；右图生成熵随训练变化，不带 Clip-Higher 的熵快速塌缩到接近 0，带 Clip-Higher 的熵维持在 0.4 左右并缓慢回升</span>
+    <span className="figure-caption-source">图源：ByteDance Seed et al., <em>DAPO: An Open-Source LLM Reinforcement Learning System at Scale</em>（arXiv:2503.14476）Figure 2</span>
+  </figcaption>
+</figure>
+
+这张图是理解 DAPO 的入口：右图的熵曲线不是「越高越好」的装饰，而是探索能力的直接指标。没有 Clip-Higher 时，熵在约 500 步内从 0.7 跌到接近 0；有了它，熵在 0.4 附近震荡并缓慢上行，左图的 AIME 分数也随之更高<Cite n={1} />。论文在训练动态一节里把这一点总结为：熵需要维持在合适区间，过低失去探索，过高则出现胡言乱语与重复；**缓慢上升的熵**最有利于性能<Cite n={1} />。
+
+### 2.2 Dynamic Sampling：把零梯度组踢出 batch
+
+GRPO 的组内标准化有一个硬约束：全对或全错的组，优势全为 0，梯度也为 0。随着训练推进，模型越来越容易把简单题做全对，batch 里这类组越来越多，**有效 prompt 数**持续下降，梯度方差变大、信号变弱<Cite n={1} />。
+
+Dynamic Sampling 的做法很直接：对每个 batch 持续过采样，过滤掉正确数为 0 或 $G$ 的组，直到 batch 被「有区分度」的样本填满<Cite n={1} />。目标函数里的约束 $0<\text{正确数}<G$ 就是这件事的数学表达。
+
+一个容易被忽略的工程细节是：过滤会丢弃一部分 rollout，但不一定拖慢训练。论文的解释是，同步 RL 系统的生成长尾由最长样本主导，多采一些短样本的边际成本不高；实测中 Dynamic Sampling 反而因为所需训练步数更少而缩短了收敛时间<Cite n={1} />。不过它改变了每个 batch 的实际数据分布——被保留下来的都是「当前模型既不是全对也不是全错」的题，相当于一种自动课程学习。这个副作用在解读消融时很重要。
+
+### 2.3 Token-Level Policy Gradient Loss：让长回答的 token 不再被稀释
+
+原始 GRPO 的损失是**样本级**归约：每条回答先对 token 平均，再对回答平均。于是长度为 100 的回答与长度为 1000 的回答在总损失里权重相同，长回答里每个 token 的梯度被压到短回答的十分之一<Cite n={1} />。
+
+DAPO 改成 **token 级**归约：分母直接用整个 batch 的 token 总数 $\sum_i|o_i|$，每个 token 等权。这样带来两个效果<Cite n={1} />：
+
+- 高质量长回答里的推理模式能得到足够强的强化；
+- 低质量长回答里的胡言乱语、重复词也会被同等强度地惩罚，而不是因为「回答长、单 token 权重低」而逃过惩罚。
+
+论文特别指出，样本级损失不仅学不好长回答，还会让**熵与响应长度出现不健康的上涨**：模型发现「写得更长」可以稀释坏 token 的惩罚，于是倾向于冗长。改成 token 级后，长度增长更健康，训练也更稳定<Cite n={1} />。注意这里的「token 级」指的是**损失归约粒度**，DAPO 的重要性比仍然是 token 级的——这与 GSPO 的序列级重要性比是两件事。
+
+### 2.4 Overlong Reward Shaping：别让截断样本制造噪声
+
+RL 训练通常设最大生成长度，超过就截断。默认做法是给截断样本一个惩罚奖励，但论文指出这会引入**奖励噪声**：一个本来合理的推理过程，可能只因为太长就被判负，模型会困惑于「我的推理到底错在哪」<Cite n={1} />。
+
+DAPO 分两步处理：
+
+1. **Overlong Filtering**：先直接 mask 掉截断样本的损失，不让它们参与梯度。论文报告这一步显著稳定训练并提升性能<Cite n={1} />；
+2. **Soft Overlong Punishment**：再加一个长度感知的软惩罚。设期望最大长度为 $L_{\max}$、缓存区间为 $L_{\text{cache}}$，长度奖励为<Cite n={1} />：
+
+$$
+R_{\text{length}}(y)=
+\begin{cases}
+0, & |y|\le L_{\max}-L_{\text{cache}},\\
+\dfrac{(L_{\max}-L_{\text{cache}})-|y|}{L_{\text{cache}}},
+& L_{\max}-L_{\text{cache}}<|y|\le L_{\max},\\
+-1, & L_{\max}<|y|.
+\end{cases}
+$$
+
+这个分段函数的设计意图是：正常长度不惩罚；进入缓存区间后，越长惩罚越大，给模型一个「逐渐减速」的信号；真正超过上限则给固定惩罚。DAPO 的实验配置是 $L_{\max}=16{,}384$、$L_{\text{cache}}=4{,}096$，因此实际最大生成长度为 20,480 token<Cite n={1} />。
+
+### 2.5 数据集：把答案改写成整数
+
+DAPO 的另一个工程贡献是数据集 **DAPO-Math-17K**：17K 道数学题，每题配一个整数答案<Cite n={1} />。动机很实际——数学答案可能是表达式、公式、根式，规则判分要写一堆解析器，既容易出错又难维护。论文借鉴 AIME 的整数答案形式，用 LLM 把题目改写成「答案为整数」的版本。例如原答案形如 $a+c\sqrt{b}$，就改写题目要求输出 $a+b+c$<Cite n={1} />。
+
+这一步看似只是数据清洗，实际上决定了规则奖励的可靠性：答案越容易精确比对，奖励噪声越小，后面的 Dynamic Sampling 与长度整形才有意义。
+
+### 2.6 实验结果：从 30 分到 50 分的渐进表
+
+DAPO 的主实验用 Qwen2.5-32B base 模型，在 AIME 2024 上评测。训练超参数为：AdamW、恒定学习率 $1\times10^{-6}$、20 个 rollout step 的线性 warm-up；每个 prompt 采 16 个回答，prompt batch size 512，mini-batch 512（即每个 rollout step 做 16 次梯度更新）；评测重复 32 次报告 avg@32，温度 1.0、top-p 0.7<Cite n={1} />。
+
+论文 Table 1 给出的渐进结果非常清晰<Cite n={1} />：
+
+| 配置 | AIME 2024 avg@32 |
+|---|---|
+| DeepSeek-R1-Zero-Qwen-32B | 47 |
+| Naive GRPO | 30 |
+| + Overlong Filtering | 36 |
+| + Clip-Higher | 38 |
+| + Soft Overlong Punishment | 41 |
+| + Token-level Loss | 42 |
+| + Dynamic Sampling（完整 DAPO） | **50** |
+
+两个读法值得强调。第一，**naive GRPO 只有 30 分**，与 DeepSeek 报告的 47 分差距很大，说明「GRPO + 规则奖励」并不是复制 R1 的充分条件，训练配方才是关键<Cite n={[1,5]} />。第二，四项技术是**叠加**起效的：单看每一项只贡献 1–6 分，但组合起来把 30 推到 50，并在约一半训练步数内超过 47 分基线<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-aime.svg" alt="DAPO 在 Qwen2.5-32B 上的 AIME 2024 训练曲线：随着训练步数增加，avg@32、pass@32、cons@32 三条曲线上升，最终 avg@32 达到约 50 分，并在约一半训练步数处超过 DeepSeek-R1-Zero-Qwen-32B 的 47 分参考线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DAPO 在 Qwen2.5-32B 上的 AIME 2024 训练曲线：随着训练步数增加，avg@32、pass@32、cons@32 三条曲线上升，最终 avg@32 达到约 50 分，并在约一半训练步数处超过 DeepSeek-R1-Zero-Qwen-32B 的 47 分参考线</span>
+    <span className="figure-caption-source">图源：ByteDance Seed et al., <em>DAPO: An Open-Source LLM Reinforcement Learning System at Scale</em>（arXiv:2503.14476）Figure 1</span>
+  </figcaption>
+</figure>
+
+论文还报告了一个训练动态上的反直觉现象：**训练集奖励与验证集准确率相关性很弱**，奖励稳定上升不代表泛化变好，甚至可能是对训练集过拟合<Cite n={1} />。因此他们把响应长度、奖励、熵、平均生成概率放在一起监控，而不是只看 reward。这个经验对复现大规模 RL 很有价值：单看一条 reward 曲线，很容易把过拟合误判为进步。
+
+### 2.7 算法全景
+
+把上述技术合起来，DAPO 的一个训练 step 是<Cite n={1} />：
+
+1. 从数据分布采一个 batch，更新旧策略 $\pi_{\theta_{\text{old}}}\leftarrow\pi_\theta$；
+2. 每个 prompt 采 $G$ 个回答，用规则奖励打分；
+3. 过滤掉全对/全错的回答，把剩余样本放入 dynamic sampling buffer；
+4. buffer 未填满就继续采样；
+5. 对 buffer 内样本计算组内优势，做 $\mu$ 次梯度更新。
+
+这套流程的代价是系统复杂度：动态采样需要可变 batch 与 buffer 管理，token 级损失需要按总 token 数归一化，长度整形需要和截断逻辑对齐。DAPO 把这些都实现在 verl 框架上并开源，这也是它相对多数「只报结果」的 RL 工作最有价值的部分<Cite n={[1,7]} />。
+
+## 三、GSPO：把重要性比放到序列级
+
+### 3.1 诊断：token 级重要性比不满足重要性采样的前提
+
+GSPO 的出发点不是「GRPO 的某个超参数没调好」，而是「GRPO 的目标函数本身是 ill-posed」<Cite n={2} />。
+
+重要性采样的基本等式是：
+
+$$
+\mathbb{E}_{z\sim\pi_{\text{tar}}}[f(z)]
+=
+\mathbb{E}_{z\sim\pi_{\text{beh}}}
+\left[
+\frac{\pi_{\text{tar}}(z)}{\pi_{\text{beh}}(z)}f(z)
+\right].
+$$
+
+它要求从行为分布 $\pi_{\text{beh}}$ 中采**多个样本**，再用重要性权重去修正分布错配。GRPO 却在每个 token 位置只用**一个**采样 token $y_{i,t}\sim\pi_{\theta_{\text{old}}}(\cdot\mid x,y_{i,<t})$ 来估计 token 级比值 $\pi_\theta(y_{i,t}\mid\cdot)/\pi_{\theta_{\text{old}}}(y_{i,t}\mid\cdot)$。GSPO 认为，这个单样本比值并不能完成分布修正，反而把高方差噪声注入梯度；噪声随序列长度累积，再被 clip 放大，最终可能导致不可逆的模型崩溃<Cite n={2} />。
+
+论文还给了一个更直观的原则：**优化目标的单位应该与奖励的单位一致**。奖励是给整条回答的，那么重要性比与裁剪也应该在整条回答上做<Cite n={2} />。
+
+### 3.2 序列级重要性比与序列级裁剪
+
+GSPO 把重要性比定义为整条序列的似然比，并做长度归一化<Cite n={2} />；这一序列似然定义可追溯到 CLICK 的序列级对比学习<Cite n={8} />：
+
+$$
+\bar s_i(\theta)
+=
+\left(
+\frac{\pi_\theta(y_i\mid x)}
+{\pi_{\theta_{\text{old}}}(y_i\mid x)}
+\right)^{\frac{1}{|y_i|}}
+=
+\exp\!\left(
+\frac{1}{|y_i|}
+\sum_{t=1}^{|y_i|}
+\log
+\frac{\pi_\theta(y_{i,t}\mid x,y_{i,<t})}
+{\pi_{\theta_{\text{old}}}(y_{i,t}\mid x,y_{i,<t})}
+\right).
+$$
+
+指数上的 $1/|y_i|$ 不是装饰。若不归一化，序列似然比会随长度指数级波动：几个 token 的概率变化就能让整条序列的比值剧烈跳动，而且不同长度的回答需要不同的裁剪范围。长度归一化把比值压回统一数值区间，降低方差，也让一个裁剪区间可以通用于不同长度的回答<Cite n={2} />。
+
+GSPO 的目标函数因此变成<Cite n={2} />：
+
+$$
+\mathcal{J}_{\text{GSPO}}(\theta)
+=
+\mathbb{E}_{x,\{y_i\}\sim\pi_{\theta_{\text{old}}}}
+\left[
+\frac{1}{G}\sum_{i=1}^{G}
+\min\!\left(
+\bar s_i(\theta)\hat A_i,
+\;
+\operatorname{clip}\!\left(\bar s_i(\theta),1-\epsilon,1+\epsilon\right)\hat A_i
+\right)
+\right],
+$$
+
+其中 $\hat A_i$ 仍是组内标准化优势。整个回答共享一个比值、一个优势、一次裁剪；不再有 token 级的 $w_{i,t}$。
+
+### 3.3 梯度视角：GSPO 让一条回答内的 token 等权
+
+把 clip 暂时省略，GSPO 的梯度可以写成<Cite n={2} />：
+
+$$
+\nabla_\theta\mathcal{J}_{\text{GSPO}}
+=
+\mathbb{E}
+\left[
+\frac{1}{G}\sum_{i=1}^{G}
+\bar s_i(\theta)\hat A_i
+\cdot
+\nabla_\theta\log\bar s_i(\theta)
+\right]
+=
+\mathbb{E}
+\left[
+\frac{1}{G}\sum_{i=1}^{G}
+\left(\frac{\pi_\theta(y_i\mid x)}{\pi_{\theta_{\text{old}}}(y_i\mid x)}\right)^{\frac{1}{|y_i|}}
+\hat A_i
+\cdot
+\frac{1}{|y_i|}
+\sum_{t=1}^{|y_i|}
+\nabla_\theta\log\pi_\theta(y_{i,t}\mid x,y_{i,<t})
+\right].
+$$
+
+对比 GRPO 的梯度<Cite n={2} />：
+
+$$
+\nabla_\theta\mathcal{J}_{\text{GRPO}}
+=
+\mathbb{E}
+\left[
+\frac{1}{G}\sum_{i=1}^{G}
+\hat A_i
+\cdot
+\frac{1}{|y_i|}
+\sum_{t=1}^{|y_i|}
+\frac{\pi_\theta(y_{i,t}\mid x,y_{i,<t})}
+{\pi_{\theta_{\text{old}}}(y_{i,t}\mid x,y_{i,<t})}
+\nabla_\theta\log\pi_\theta(y_{i,t}\mid x,y_{i,<t})
+\right].
+$$
+
+差别只在 token 梯度的权重：GRPO 用每个 token 自己的比值 $w_{i,t}$ 加权，GSPO 用整条序列的比值 $\bar s_i$ 统一加权。GSPO 的解读是，GRPO 那些大小不一的 token 权重会随训练累积不可预测的影响；GSPO 把它们抹平，消除了这个不稳定源<Cite n={2} />。
+
+### 3.4 GSPO-token：需要 token 级优势时的兼容变体
+
+序列级优势对多轮 RL 不够细：同一轮对话里，不同 token 可能需要不同的信用分配。GSPO 因此给出一个 **GSPO-token** 变体<Cite n={2} />：
+
+$$
+\mathcal{J}_{\text{GSPO-token}}(\theta)
+=
+\mathbb{E}
+\left[
+\frac{1}{G}\sum_{i=1}^{G}\frac{1}{|y_i|}\sum_{t=1}^{|y_i|}
+\min\!\left(
+s_{i,t}(\theta)\hat A_{i,t},
+\;
+\operatorname{clip}\!\left(s_{i,t}(\theta),1-\epsilon,1+\epsilon\right)\hat A_{i,t}
+\right)
+\right],
+$$
+
+$$
+s_{i,t}(\theta)
+=
+\operatorname{sg}[\bar s_i(\theta)]
+\cdot
+\frac{\pi_\theta(y_{i,t}\mid x,y_{i,<t})}
+{\operatorname{sg}[\pi_\theta(y_{i,t}\mid x,y_{i,<t})]}.
+$$
+
+$\operatorname{sg}[\cdot]$ 是 stop-gradient（PyTorch 的 `detach`）。这个式子数值上等于 $\bar s_i(\theta)$，但允许给每个 token 配不同的 $\hat A_{i,t}$。当所有 token 共享同一优势时，GSPO-token 与 GSPO 的目标、裁剪条件与理论梯度完全一致<Cite n={2} />。它的意义是：序列级框架不必牺牲 token 级信用分配的灵活性，多轮场景可以按需切换。
+
+### 3.5 MoE 稳定性：为什么 GSPO 不再需要 Routing Replay
+
+MoE 模型的 RL 有一个 dense 模型没有的问题：稀疏激活的路由会随梯度更新变化。论文给出的数字是，在 48 层的 Qwen3-30B-A3B-Base 上，每次 RL 梯度更新后，同一个 rollout 样本在新旧策略下约有 **10% 的专家**被激活得不一样；模型越深越明显<Cite n={2} />。
+
+对 token 级重要性比来说，这是致命的：$w_{i,t}$ 的分子与分母可能来自不同的激活网络，比值剧烈波动，重要性采样失去意义。此前 Qwen 团队的做法是 **Routing Replay**——缓存 $\pi_{\theta_{\text{old}}}$ 激活的专家，在 $\pi_\theta$ 计算比值时强制复用同一套路由，让分子分母共享激活网络<Cite n={2} />。这能让 GRPO 在 MoE 上收敛，但会带来额外的显存与通信开销，也限制了 MoE 的实际容量<Cite n={2} />。
+
+GSPO 的解法是绕开 token 级似然：它只关心整条序列的似然 $\pi_\theta(y_i\mid x)$。MoE 模型的语言建模能力始终在，序列似然不会因为少量专家切换而剧烈跳动，因此 GSPO 可以按常规方式计算比值并稳定收敛，不需要 Routing Replay<Cite n={2} />。这是「粒度选择」带来的系统性收益：不是把路由抖动修得更好，而是让算法对路由抖动不敏感。
+
+### 3.6 实验：Qwen3-30B-A3B-Base 上的训练效率
+
+GSPO 的实验从一个 Qwen3-30B-A3B-Base 微调得到的 cold-start 模型出发，报告训练奖励曲线以及 AIME'24（32 次采样平均 Pass@1）、LiveCodeBench（202410–202502，8 次采样平均 Pass@1）和 CodeForces（Elo 评分）上的表现<Cite n={2} />。
+
+训练设置有两个关键数字<Cite n={2} />：
+
+- 每个 batch 的 rollout 数据被切成 **4 个 mini-batch** 做梯度更新，因此天然存在 off-policy 程度；
+- GSPO 的左右裁剪范围为 **3e-4 与 4e-4**，GRPO 的左右裁剪范围为 **0.2 与 0.27**。两者相差约三个数量级，原因是重要性比的定义不同：序列级长度归一化后的比值被压回接近 1 的统一数值区间，不能用 token 级比值的裁剪区间。
+
+<figure className="my-6">
+  <img src="./fig-3-gspo-curves.svg" alt="GSPO 与 GRPO 在 Qwen3-30B-A3B-Base 上的训练曲线对比：上图为训练奖励随训练算力的变化，GSPO 总体高于带 Routing Replay 的 GRPO；下三图分别为 AIME'24、LiveCodeBench 与 CodeForces，GSPO 在相同训练算力下达到更高分数" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GSPO 与 GRPO 在 Qwen3-30B-A3B-Base 上的训练曲线对比：上图为训练奖励随训练算力的变化，GSPO 总体高于带 Routing Replay 的 GRPO；下三图分别为 AIME'24、LiveCodeBench 与 CodeForces，GSPO 在相同训练算力下达到更高分数</span>
+    <span className="figure-caption-source">图源：Qwen Team, <em>Group Sequence Policy Optimization</em>（arXiv:2507.18071）Figure 1</span>
+  </figcaption>
+</figure>
+
+这张图的正确读法是「同等训练算力下的效率」：GSPO 不仅最终分数更高，达到同一分数所需的算力也更少。论文还强调，GSPO 可以随着训练算力增加、query set 定期更新、生成长度扩展而持续提升，没有出现 GRPO 那种中途崩溃<Cite n={2} />。
+
+### 3.7 一个反直觉观察：裁掉更多 token，反而更高效
+
+GSPO 与 GRPO 的另一个差异体现在**被裁剪 token 的比例**上。论文统计训练全程的平均裁剪比例，发现两者相差约两个数量级：GSPO 约 0.15，GRPO 约 0.0013；调整裁剪范围也不会改变这个量级差<Cite n={2} />。
+
+<figure className="my-6">
+  <img src="./fig-4-clipping-fraction.svg" alt="GSPO 与 GRPO 的平均 token 裁剪比例：GSPO 约 0.15，GRPO 约 0.0013，前者比后者高约两个数量级" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GSPO 与 GRPO 的平均 token 裁剪比例：GSPO 约 0.15，GRPO 约 0.0013，前者比后者高约两个数量级</span>
+    <span className="figure-caption-source">图源：Qwen Team, <em>Group Sequence Policy Optimization</em>（arXiv:2507.18071）Figure 2</span>
+  </figcaption>
+</figure>
+
+直觉上，裁掉更多 token 意味着用于梯度估计的样本更少，应该更慢。GSPO 的结果相反：它裁掉约 0.15 的 token，训练效率仍高于只裁 0.0013 的 GRPO。论文的解读是，GRPO 的 token 级梯度估计本身噪声大、样本利用效率低；GSPO 虽然丢掉了更多 token，但保留下来的序列级信号更可靠<Cite n={2} />。这个观察也是「裁剪比例不是越低越好」的直接证据——关键不是保留多少 token，而是保留的信号是否有效。
+
+### 3.8 基础设施收益：序列似然对精度差异更宽容
+
+GSPO 还有一个常被忽略的系统层收益。训练引擎（如 Megatron）与推理引擎（如 SGLang、vLLM）存在数值精度差异，实践中通常要用训练引擎重新计算旧策略的似然，以保证重要性比的分子分母一致<Cite n={2} />。
+
+GSPO 只用序列级似然而非 token 级似然，而序列级量对精度差异更宽容。因此它有可能直接使用推理引擎返回的似然做优化，省掉训练引擎的重算；这在 partial rollout、多轮 RL、训练-推理解耦的框架里尤其有价值<Cite n={2} />。这条收益不改变算法收敛性，但会实打实地影响大规模 RL 的系统吞吐。
+
+## 四、GRPO、DAPO、GSPO 的对比
+
+把三者的设计选择并排看，差异一目了然<Cite n={[1,2,3]} />：
+
+| 维度 | GRPO | DAPO | GSPO |
+|---|---|---|---|
+| 重要性比 | token 级 | token 级 | **序列级**（长度归一化） |
+| 裁剪 | 对称 $1\pm\epsilon$ | 上下界解耦 $\epsilon_{\text{low}},\epsilon_{\text{high}}$ | 序列级 $1\pm\epsilon$ |
+| 损失归约 | 样本级 | **token 级** | 序列级 |
+| 采样 | 全部组 | 过滤全对/全错 | 组内采样 |
+| 长度处理 | 无专门机制 | Overlong Reward Shaping | 长度归一化自然控制 |
+| KL 正则 | 通常保留 | 去掉 | 论文中省略（非重点） |
+| MoE 支持 | 需 Routing Replay | 未专门讨论 | 原生稳定，无需 Routing Replay |
+| 代表性证据 | DeepSeekMath / R1 | Qwen2.5-32B，AIME 50 | Qwen3-30B-A3B，训练效率与稳定性 |
+
+有三个概念必须分清，否则很容易把两篇论文混为一谈：
+
+1. **DAPO 的「token 级」是损失归约粒度**，它的重要性比仍是 token 级；GSPO 的「序列级」是重要性比、裁剪、奖励与优化的统一粒度<Cite n={[1,2]} />；
+2. **DAPO 没有否定 token 级重要性比**，它通过 Clip-Higher、Dynamic Sampling 与损失归约把 token 级训练调稳；GSPO 则直接否定 token 级比值的理论合法性<Cite n={[1,2]} />；
+3. **两者的实验底座不同**：DAPO 是 Qwen2.5-32B dense，GSPO 是 Qwen3-30B-A3B MoE，训练框架、数据与评测口径都不同，不能把 50 分与 GSPO 的曲线直接横向排名<Cite n={[1,2]} />。
+
+## 五、两种修正能否叠加？
+
+从算法维度看，DAPO 与 GSPO 有正交的部分，也有冲突的部分。
+
+**可以借鉴的部分**：
+
+- Dynamic Sampling 针对的是「零梯度组」，与重要性比的粒度无关；序列级 GSPO 同样会遇到全对/全错的组，过滤逻辑可以复用<Cite n={[1,2]} />；
+- Overlong Reward Shaping 是奖励层的长度整形，不依赖 token 级比值；序列级算法同样需要处理截断样本的奖励噪声<Cite n={[1,2]} />；
+- Clip-Higher 的动机是「给低概率探索 token 留空间」，在序列级裁剪下可以转化为「给低概率序列留空间」，但具体阈值需要重新标定，不能直接套用 0.2/0.28<Cite n={[1,2]} />。
+
+**存在张力的部分**：
+
+- DAPO 的 Token-Level Policy Gradient Loss 与 GSPO 的序列级优化在粒度上相反。把两者硬拼，需要决定「token 级损失归约」与「序列级重要性比」如何共存，论文没有给出这样的组合实验<Cite n={[1,2]} />；
+- 两者的裁剪区间相差三个数量级，DAPO 的 $\epsilon_{\text{high}}=0.28$ 与 GSPO 的 $4\times10^{-4}$ 不能混用；任何组合都需要重新做超参数搜索<Cite n={[1,2]} />。
+
+因此更稳妥的表述是：**DAPO 的采样与奖励工程可以作为 GSPO 的外围组件，但两者的核心优化粒度需要二选一**。目前公开论文中没有「DAPO + GSPO」的联合训练结果，任何关于叠加收益的说法都只能是推测。
+
+## 六、实验设置与消融：读数字时要带上的上下文
+
+### 6.1 DAPO 的消融逻辑
+
+DAPO 的 Table 1 是**渐进式消融**，不是「单独去掉某一项」的 factorial ablation。它从 naive GRPO 出发，按固定顺序逐项叠加：Overlong Filtering → Clip-Higher → Soft Overlong Punishment → Token-level Loss → Dynamic Sampling<Cite n={1} />。这种做法的好处是展示工程落地的顺序，坏处是每一项的增益依赖于前序配置，不能简单理解为「该项的独立贡献」。
+
+从数字上看，最大的单步增益来自 Dynamic Sampling（42→50，+8），其次是 Overlong Filtering（30→36，+6）。但论文明确说 Token-level Loss 的分数增益较小（41→42），主要价值是提升训练稳定性、让长度增长更健康<Cite n={1} />。这也提醒读者：**消融表里的分数变化不等于机制重要性**，稳定性与可复现性往往不体现在最终分上。
+
+### 6.2 GSPO 的对照设置
+
+GSPO 的对照更接近「同算力、同数据、同底座」的 A/B：同一个 cold-start 模型，GSPO 与 GRPO（带 Routing Replay）在相同训练算力下比较训练奖励与三个 benchmark<Cite n={2} />。它没有报告 AIME 的绝对分数表，而是用曲线展示「同等算力下的高度」；因此引用时应该保留「训练算力轴」这个前提，不能把曲线末端的读数当成固定步数下的分数。
+
+裁剪比例实验（Figure 2）则是一个独立的诊断：它不比较最终性能，而是比较训练全程被裁 token 的比例，用来支撑「GRPO 的 token 级梯度噪声大」这一机制判断<Cite n={2} />。这类机制性证据比单纯刷分更有解释力。
+
+### 6.3 长度、熵与有效 batch
+
+两篇论文都把**长度**与**熵**当作一等监控指标，但用法不同：
+
+- DAPO 用 Clip-Higher 把熵从塌缩边缘拉回来，用 Overlong Reward Shaping 抑制不健康的长尾，用 Token-level Loss 让长度增长与推理质量同步<Cite n={1} />；
+- GSPO 用长度归一化的序列比值，让不同长度回答共享同一裁剪区间；长度不再需要单独的奖励整形来「压住」<Cite n={2} />。
+
+**有效 batch** 的定义也不同。DAPO 的 Dynamic Sampling 让每个 batch 只保留有区分度的组，batch 的「名义大小」与「有效大小」分离；GSPO 没有动态过滤，但把 rollout batch 切成 4 个 mini-batch，off-policy 程度由切分决定<Cite n={[1,2]} />。比较两者的样本效率时，必须把这两套口径分开。
+
+## 七、局限与批判
+
+1. **DAPO 依赖大规模 RL 工程**：动态采样需要可变 batch 与 buffer，token 级损失需要按总 token 归一化，长度整形需要与截断逻辑严格对齐；这些都不是「改一行 loss」能复现的<Cite n={1} />；
+2. **Dynamic Sampling 改变了数据分布**：过滤掉全对/全错样本，相当于持续把训练集中在「当前模型能力边界」附近；这可能提升样本效率，也可能让模型在简单题与极难题上的覆盖变窄，论文没有系统评估这一副作用<Cite n={1} />；
+3. **Overlong Reward Shaping 的超参数敏感**：$L_{\max}$ 与 $L_{\text{cache}}$ 直接决定惩罚区间，$L_{\text{cache}}$ 过小会让模型突然撞墙，过大则惩罚信号过早出现；DAPO 的 16,384/4,096 是特定任务与模型规模下的选择<Cite n={1} />；
+4. **GSPO 的裁剪区间极窄**：3e-4 与 4e-4 比 GRPO 的 0.2/0.27 小约三个数量级，说明序列级比值对数值范围非常敏感；换模型、换长度、换精度都可能需要重新标定<Cite n={2} />；
+5. **序列级信用分配更粗**：把整条回答的 token 等权，意味着一个关键 token 的错误会被大量正确 token 稀释；GSPO-token 提供了 token 级优势的接口，但论文没有给出大规模多轮任务的完整验证<Cite n={2} />；
+6. **评测集中在可验证推理**：DAPO 只做数学，GSPO 集中在数学与代码；两者都没有回答开放式写作、偏好对齐、安全性等任务上是否同样有效<Cite n={[1,2]} />；
+7. **缺少同底座、同算力的正面对比**：DAPO 与 GSPO 的底座、规模、框架与评测口径都不同，现有证据不足以判断「哪个算法更好」，只能判断「各自在自己的设置下解决了什么问题」<Cite n={[1,2]} />。
+
+还有一个更根本的问题：两篇论文都在**修正 GRPO 的症状**，但没有改变「用可验证结果奖励做 RL」这一前提。奖励只覆盖最终答案，过程质量仍不可直接监督；模型可能学会冗长试探、格式化反思，甚至偶然撞对答案。DAPO 的 token 级损失与 GSPO 的序列级比值都只能让训练更稳，不能保证推理过程可靠<Cite n={[1,2,5]} />。
+
+## 八、实践上怎么选
+
+如果把两篇论文当作工程指南，可以按下面的顺序判断：
+
+1. **先确认瓶颈是「训练不稳」还是「样本效率低」**。如果熵快速塌缩、长度失控、全对/全错组占满 batch，优先考虑 DAPO 的 Clip-Higher、Dynamic Sampling 与长度整形<Cite n={1} />；
+2. **如果底座是 MoE，且 token 级比值抖动明显**，优先考虑 GSPO 的序列级比值，或至少把 Routing Replay 作为对照基线；GSPO 的卖点之一就是省掉这套复杂 workaround<Cite n={2} />；
+3. **如果训练-推理解耦、使用不同引擎**，GSPO 的序列似然对精度差异更宽容，可能省掉训练引擎重算<Cite n={2} />；
+4. **如果只想复现一个可用的长 CoT RL 配方**，DAPO 的开源完整度更高：算法、verl 实现、DAPO-Math-17K 数据集都可直接使用<Cite n={[1,7]} />；
+5. **不要直接把两套超参数混用**。裁剪区间、长度上限、采样数量都是与模型和任务绑定的，跨设置迁移需要重新做消融<Cite n={[1,2]} />。
+
+## 小结
+
+- **GRPO** 用组内标准化优势去掉 critic，但 token 级重要性比、样本级损失归约与对称裁剪在长 CoT 训练里会暴露熵塌缩、零梯度组、长回答稀释与长度噪声<Cite n={[1,2,3]} />；
+- **DAPO** 用 Clip-Higher、Dynamic Sampling、Token-Level Policy Gradient Loss 与 Overlong Reward Shaping 四项工程修正，把 Qwen2.5-32B 的 AIME 2024 从 naive GRPO 的 30 分推到 **50 分**，并在约一半训练步数内超过 47 分基线<Cite n={1} />；
+- **GSPO** 把重要性比从 token 级改成序列级，用长度归一化的序列似然比做裁剪与优化，稳定了 MoE RL、免去 Routing Replay，并用于 Qwen3 系列<Cite n={[2,6]} />；
+- 两者代表两条不同的修正路线：DAPO 修**训练配方与损失归约**，GSPO 修**重要性采样的粒度**；它们的实验底座与评测口径不同，不能直接横向排名<Cite n={[1,2]} />；
+- 共同局限是工程复杂度、超参数敏感、评测集中在可验证推理任务，以及结果奖励无法监督推理过程<Cite n={[1,2]} />。
+
+DAPO 与 GSPO 的真正价值，不在于「谁比谁高几分」，而在于它们把 GRPO 从一篇论文里的算法，推进成了**可复现、可诊断、可扩展的系统**：DAPO 给出了开源配方与渐进消融，GSPO 给出了一个更接近重要性采样原理的粒度选择。对于要做大规模 RL 的团队，这两篇论文应该放在一起读——一篇告诉你「哪些工程旋钮必须调」，另一篇告诉你「哪个数学前提可能一开始就错了」<Cite n={[1,2]} />。
+
+## 参考资料
+
+<References>
+1. ByteDance Seed, Tsinghua AIR, HKU, SIA-Lab (2025). *DAPO: An Open-Source LLM Reinforcement Learning System at Scale*. arXiv: [2503.14476](https://arxiv.org/abs/2503.14476). —— 主论文：GRPO 基线、四项技术、DAPO 目标函数、AIME 2024 50 分、渐进消融、训练超参数、DAPO-Math-17K 与 Figure 1/2。
+2. Qwen Team (2025). *Group Sequence Policy Optimization*. arXiv: [2507.18071](https://arxiv.org/abs/2507.18071). —— 序列级重要性比、长度归一化、序列级裁剪、梯度分析、GSPO-token、MoE 稳定性和 Qwen3 应用，以及 Figure 1/2。
+3. Shao, Z. et al. (2024). *DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models*. arXiv: [2402.03300](https://arxiv.org/abs/2402.03300). —— GRPO 的原始论文与组相对优势估计。
+4. Schulman, J. et al. (2017). *Proximal Policy Optimization Algorithms*. arXiv: [1707.06347](https://arxiv.org/abs/1707.06347). —— PPO 的 ratio-clipping 目标，GRPO 与 DAPO 的目标函数形状来源。
+5. DeepSeek-AI (2025). *DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning*. arXiv: [2501.12948](https://arxiv.org/abs/2501.12948). —— 长 CoT RLVR 背景、DeepSeek-R1-Zero-Qwen-32B 的 47 分参考结果与训练动态。
+6. Qwen Team (2025). *Qwen3 Technical Report*. arXiv: [2505.09388](https://arxiv.org/abs/2505.09388). —— Qwen3 系列模型与 GSPO 在 Qwen3 RL 训练中的应用背景。
+7. Sheng, G. et al. (2024). *HybridFlow: A Flexible and Efficient RLHF Framework*. arXiv: [2409.19256](https://arxiv.org/abs/2409.19256). —— verl 框架，DAPO 开源实现所基于的训练系统。
+8. Zheng, C., Ke, P., Zhang, Z., Huang, M. (2023). *Click: Controllable Text Generation with Sequence Likelihood Contrastive Learning*. Findings of ACL 2023. [ACL Anthology](https://aclanthology.org/2023.findings-acl.65/). —— GSPO 序列级重要性比所引用的序列似然定义来源。
+</References>

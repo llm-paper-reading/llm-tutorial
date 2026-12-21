@@ -1,0 +1,171 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("k-medoids");
+
+<SearchMeta section="tutorials" slug="k-medoids" />
+
+# 💠 K-medoids / PAM
+
+[K-means](/tutorials/kmeans-clustering) 用**均值**当簇中心。均值算起来快，但有两个硬伤：它可能落在样本点之外（一个没有数据的地方），而且一个远离群体的离群点就能把中心拽偏。
+
+**K-medoids** 换了一条思路：中心必须从**真实样本点**里选，这个被选中的点叫 **medoid**。于是中心永远「有数据撑着」，对离群点也更稳；代价是每次更新中心都要比较样本，计算量比 K-means 大<Cite n={1} />。
+
+## 目标：让每个点到最近 medoid 的距离和最小
+
+给定 $n$ 个样本、簇数 $K$，从样本中选 $K$ 个 medoid 组成集合 $M$，K-medoids 最小化：
+
+$$
+J(M)=\sum_{i=1}^{n}\min_{m\in M} d(x_i,m),
+$$
+
+其中 $d(\cdot,\cdot)$ 可以是欧氏距离、曼哈顿距离、余弦距离，甚至是一张预先算好的不相似度矩阵<Cite n={1} />。
+
+注意这里用的是**距离**，不是平方距离。这和 K-means 的簇内平方和不同：K-means 对远点惩罚更重，K-medoids 的目标函数对离群点没那么敏感。
+
+## PAM：在「换中心」上做局部搜索
+
+最经典的求解算法是 **PAM（Partitioning Around Medoids）**。它分成两步<Cite n={1} />：
+
+1. **BUILD**：先贪心地选出 $K$ 个初始 medoid（例如每次选让总代价下降最多的点）。
+2. **SWAP**：反复尝试「用一个非 medoid 替换一个 medoid」，如果总代价下降就接受，直到没有任何交换能改进。
+
+SWAP 的一轮要枚举 $K(n-K)$ 个候选交换，每个候选都要重算总代价，所以单轮约 $O(K(n-K)^2)$，整体通常是 $O(Kn^2)$ 量级。数据大时这就是瓶颈<Cite n={[1,2]} />。
+
+两个常见的加速/近似路线：
+
+- **CLARA**：从大数据里多次抽样，在样本上跑 PAM，再选最好的结果；
+- **CLARANS**：把「交换」变成随机搜索，不枚举所有候选；
+- **FasterPAM**：利用缓存和上界剪枝，把 PAM 的常数大幅降下来<Cite n={2} />。
+
+## 亲手对比 K-means 与 K-medoids
+
+下面的数据有三组点，外加四个明显离群点。切换方法、调整 K，观察中心位置和簇形状：
+
+<KMedoidsViz />
+
+把 K 设为 3 对比最明显：K-means 会把某个中心拉到下方的离群点上，甚至把它单独当成一个簇；K-medoids 的中心始终落在真实样本上，三个主簇更稳。这也解释了为什么 K-medoids 常被用在「中心必须有实际含义」的场景，比如选代表性客户、代表性文档、设施选址。
+
+## 用 NumPy 实现 PAM
+
+`scikit-learn` 目前没有内置的 `KMedoids`，但 PAM 的核心逻辑不长，可以直接用 NumPy 写：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+from sklearn.cluster import KMeans
+from sklearn.datasets import make_blobs
+
+X, _ = make_blobs(n_samples=60, centers=3, cluster_std=0.6, random_state=0)
+outliers = np.array([[0.0, 6.0], [10.0, 6.0], [5.0, -3.0]])
+X = np.vstack([X, outliers])
+
+D = np.linalg.norm(X[:, None, :] - X[None, :, :], axis=2)
+
+
+def pam(D, k, max_iter=30):
+    # 用 K-means 中心附近最近的样本初始化 medoids
+    km = KMeans(n_clusters=k, n_init=10, random_state=0).fit(X)
+    medoids = [int(np.argmin(np.linalg.norm(X - c, axis=1))) for c in km.cluster_centers_]
+
+    def cost(med):
+        return D[:, med].min(axis=1).sum()
+
+    for _ in range(max_iter):
+        best = cost(medoids)
+        best_swap = None
+        for mi in range(k):
+            for p in range(len(D)):
+                if p in medoids:
+                    continue
+                cand = medoids.copy()
+                cand[mi] = p
+                c = cost(cand)
+                if c < best - 1e-9:
+                    best = c
+                    best_swap = cand
+        if best_swap is None:
+            break
+        medoids = best_swap
+
+    labels = D[:, medoids].argmin(axis=1)
+    return medoids, labels, cost(medoids)
+
+
+medoids, labels, cost = pam(D, k=3)
+print("medoid 下标:", medoids)
+print("medoid 坐标:\\n", np.round(X[medoids], 2))
+print("每簇点数:", np.bincount(labels))
+print("总距离:", round(cost, 2))
+`} />
+
+把这段代码和 K-means 的结果放在一起看，最直观的差异就是：K-means 的中心可能是「空中」的一个坐标，K-medoids 的中心一定是数据里的某一行。
+
+## 和 K-means 对比
+
+| | K-means | K-medoids / PAM |
+|---|---|---|
+| 中心 | 簇内均值，可以不在样本上 | 真实样本点 |
+| 目标 | 簇内平方和 | 到最近 medoid 的距离和 |
+| 离群点 | 敏感，中心会被拽偏 | 更稳 |
+| 距离度量 | 通常欧氏 | 任意距离 / 不相似度矩阵 |
+| 复杂度 | 每轮 $O(nKd)$ | 每轮约 $O(K(n-K)^2)$ |
+| 大规模 | 很好 | 需要 CLARA / CLARANS / FasterPAM |
+| 典型场景 | 大样本、球形簇 | 抗噪、中心要有实际含义、非欧距离 |
+
+一句话选型：**只要簇中心是个坐标、数据又大 → K-means；中心必须是真实样本、或距离不是欧氏 → K-medoids。**
+
+## 常见问题 FAQ
+
+**Q：K-medoids 一定比 K-means 好吗？**
+不是。它的优势是抗离群点、支持任意距离、中心可解释；代价是慢。数据干净、规模大、用欧氏距离时，K-means 通常更划算<Cite n={[1,2]} />。
+
+**Q：K 怎么选？**
+和 K-means 一样，可以用肘部法则、轮廓系数，或直接用业务上「需要几个代表点」来定。K-medoids 的目标值是距离和，画肘部曲线时注意不要和 K-means 的 SSE 混在一起比较。
+
+**Q：PAM 的初始 medoid 怎么选？**
+随机选、farthest-first、或用 BUILD 的贪心策略都可以。不同初始化可能收敛到不同的局部最优，实践里常多跑几次取目标值最小的一次<Cite n={1} />；Park & Jun 也给出了一种更简单的启发式<Cite n={3} />。
+
+**Q：CLARA 和 CLARANS 是什么？**
+都是 PAM 的大数据近似：CLARA 多次抽样后在样本上跑 PAM；CLARANS 在交换时做随机搜索，不枚举全部候选<Cite n={2} />。数据大到 PAM 跑不动时再考虑。
+
+**Q：可以用余弦距离吗？**
+可以。K-medoids 只需要样本之间的不相似度，余弦距离、曼哈顿距离、编辑距离都能用；把距离矩阵传给算法即可。K-means 用余弦距离就不太自然，因为「均值」在余弦几何里没有同样的意义。
+
+## 典型应用
+
+- **代表性样本选择**：从用户、文档、商品里挑出 $K$ 个「典型代表」，中心必须是真实对象。
+- **抗噪聚类**：数据里离群点多，K-means 的中心会被拉走。
+- **非欧距离场景**：文本编辑距离、序列不相似度、推荐系统里的自定义距离。
+- **设施选址**：在候选地点里选 $K$ 个建站，目标是最小化用户到最近站点的距离和。
+
+## 动手作业
+
+1. **对比中心**：在交互演示里把 K 设为 3，记录 K-means 与 K-medoids 的中心位置，解释差异。
+2. **改距离**：把代码里的欧氏距离换成曼哈顿距离，观察 medoid 是否变化。
+3. **加离群点**：再手动加入几个更远的点，比较两种方法的目标值和簇分配。
+4. **思考题**：为什么 PAM 的 SWAP 不需要重新计算所有点对距离，但仍然比 K-means 慢？
+
+## 小结
+
+- K-medoids 用真实样本点当中心，目标是最小化「到最近 medoid 的距离和」。
+- PAM 通过 BUILD + SWAP 做局部搜索；单轮约 $O(K(n-K)^2)$，大数据用 CLARA / CLARANS / FasterPAM。
+- 优点是抗离群点、支持任意距离、中心可解释；缺点是大规模下比 K-means 慢。
+- 中心必须是真实对象、或距离不是欧氏时，优先考虑 K-medoids。
+
+> 💡 下一篇可以接着看 [Fuzzy C-means](/tutorials/fuzzy-c-means)：如果 K-medoids 解决的是「中心必须是真实点」，Fuzzy C-means 解决的是「一个点可以同时属于多个簇」。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[Fuzzy C-means](/tutorials/fuzzy-c-means)。
+- **经典教材**：Kaufman & Rousseeuw (1990) —— PAM、CLARA 与聚类分析的经典教材。
+- **加速算法**：Schubert & Rousseeuw (2021) —— FasterPAM 与 PAM 家族的系统加速。
+- **替代实现**：Park & Jun (2009) —— 一种更简单的 K-medoids 启发式。
+
+## 参考资料
+
+<References>
+1. Kaufman, L., Rousseeuw, P. J. (1990). *Finding Groups in Data: An Introduction to Cluster Analysis*. Wiley. [doi:10.1002/9780470316801](https://doi.org/10.1002/9780470316801) —— PAM、CLARA 与 K-medoids 的经典定义和算法。
+2. Schubert, E., Rousseeuw, P. J. (2021). *Fast and Eager k-Medoids Clustering: O(k) Runtime Improvement of the PAM, CLARA, and CLARANS Algorithms*. Information Systems, 101, 101804. [doi:10.1016/j.is.2021.101804](https://doi.org/10.1016/j.is.2021.101804) —— FasterPAM 及 PAM 家族的复杂度与加速。
+3. Park, H.-S., Jun, C.-H. (2009). *A Simple and Fast Algorithm for K-Medoids Clustering*. Expert Systems with Applications, 36(2), 3336–3341. [doi:10.1016/j.eswa.2008.01.039](https://doi.org/10.1016/j.eswa.2008.01.039) —— 一种更简单的 K-medoids 启发式实现。
+</References>

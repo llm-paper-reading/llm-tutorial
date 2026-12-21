@@ -1,0 +1,176 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("affinity-propagation");
+
+<SearchMeta section="tutorials" slug="affinity-propagation" />
+
+# 📡 Affinity Propagation
+
+K-means、GMM、DBSCAN 都或多或少要你先回答「分几群」或「密度阈值是多少」。**Affinity Propagation（AP，亲和传播）** 把这件事交给数据本身：让样本之间互相发消息，最后**自动选出一批代表点（exemplar）**，每个代表点带一群跟随者，簇数也随之确定<Cite n={1} />。
+
+它的思想很像「投票」：每个点既告诉别人「我有多想选你当代表」，也告诉别人「我有多适合当代表」。消息来回传几轮，稳定的代表点就浮现出来。
+
+## 相似度与 preference
+
+AP 的输入是一张相似度矩阵 $s(i,k)$，表示「点 $k$ 作为点 $i$ 的代表有多合适」。最常用的是负平方距离：
+
+$$
+s(i,k)=-\lVert \mathbf{x}_i-\mathbf{x}_k\rVert^2.
+$$
+
+对角线 $s(k,k)$ 叫 **preference**，表示点 $k$ 自己当代表的倾向。它直接控制簇数<Cite n={1} />：
+
+- preference 越高，越多的点愿意当代表，簇越多；
+- preference 越低，大家越倾向于投靠少数代表，簇越少；
+- 常见做法是把 preference 设成所有相似度的中位数（`scikit-learn` 的默认行为）<Cite n={3} />。
+
+## 两种消息：responsibility 与 availability
+
+AP 在每对点之间维护两个消息<Cite n={1} />：
+
+**Responsibility（吸引）** $r(i,k)$：在考虑其他候选代表之后，点 $k$ 作为点 $i$ 的代表有多合适。
+
+$$
+r(i,k)=s(i,k)-\max_{k'\ne k}\bigl\{a(i,k')+s(i,k')\bigr\}.
+$$
+
+**Availability（归属）** $a(i,k)$：点 $i$ 选择点 $k$ 当代表，从点 $k$ 的角度看有多「可接受」。
+
+$$
+a(i,k)=\min\left(0,\;r(k,k)+\sum_{i'\notin\{i,k\}}\max\bigl(0,r(i',k)\bigr)\right),\qquad i\ne k,
+$$
+
+$$
+a(k,k)=\sum_{i'\ne k}\max\bigl(0,r(i',k)\bigr).
+$$
+
+两个消息交替更新，并加入阻尼 $\lambda\in[0.5,1)$ 防止震荡：
+
+$$
+r_{\text{new}}=\lambda r_{\text{old}}+(1-\lambda)r_{\text{target}},
+\qquad
+a_{\text{new}}=\lambda a_{\text{old}}+(1-\lambda)a_{\text{target}}.
+$$
+
+## 怎么从消息得到簇
+
+当 $a(k,k)+r(k,k)>0$ 时，点 $k$ 就被选为 **exemplar**。其余点 $i\) 选择让 $a(i,k)+r(i,k)$ 最大的 exemplar $k$，并归入它的簇<Cite n={1} />。
+
+所以 AP 的输出天然包含两部分：
+
+- **exemplar 列表**：真实样本点，可直接解释为「代表」；
+- **每个点的归属**：跟着哪个 exemplar。
+
+## 亲手调 preference
+
+下面的数据是六个两两靠近的子群。拖动 `preference`，观察 exemplar 数量和簇数怎么变：
+
+<AffinityPropagationViz />
+
+重点看：
+
+- **preference ≈ -8**：相邻子群合并成 3 簇；
+- **preference ≈ -3**：六个子群各自成簇；
+- **preference = 0**：几乎每个点都想当 exemplar，簇数接近样本数。
+
+这就是 AP 的典型行为：它不需要预设 K，但 **preference 实际上在控制 K**，只是换了一个「代表点门槛」的形式。
+
+## 用 scikit-learn 实现
+
+`AffinityPropagation` 的接口很直接，`cluster_centers_indices_` 就是 exemplar 的下标：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+from sklearn.cluster import AffinityPropagation
+from sklearn.datasets import make_blobs
+
+X, _ = make_blobs(n_samples=90, centers=3, cluster_std=0.7, random_state=0)
+
+ap = AffinityPropagation(damping=0.9, random_state=0).fit(X)
+print("默认 preference 下的簇数:", len(ap.cluster_centers_indices_))
+print("exemplar 坐标:\\n", np.round(ap.cluster_centers_, 2))
+print("每簇点数:", np.bincount(ap.labels_))
+
+print("\\n不同 preference 的簇数:")
+for pref in [-50, -20, -5]:
+    model = AffinityPropagation(preference=pref, damping=0.9, random_state=0).fit(X)
+    print(f"  preference={pref}: {len(model.cluster_centers_indices_)} 簇")
+`} />
+
+`damping` 默认 0.5，范围必须在 $[0.5,1)$；数据有震荡时通常调到 0.9 左右。`preference` 不填时，`scikit-learn` 用相似度中位数<Cite n={3} />。
+
+## 复杂度和规模
+
+AP 要在每对样本之间维护 responsibility 和 availability，时间和内存都是 $O(n^2)$。$n$ 到几千还可以，上万就比较吃力；大规模场景通常先用抽样、降维或稀疏相似度矩阵<Cite n={[1,3]} />。
+
+它还有一个特点：**不需要随机初始化**。消息从 0 开始，结果主要由相似度和 preference 决定，所以可复现性比 K-means 好（阻尼和数值细节仍可能带来微小差异）。
+
+## 和其他方法对比
+
+| | K-means | GMM | Affinity Propagation |
+|---|---|---|---|
+| 需要预设簇数 | 是 | 是 | 否（用 preference 间接控制） |
+| 输出中心 | 均值坐标 | 高斯参数 | 真实样本点（exemplar） |
+| 软/硬 | 硬 | 软 | 硬 |
+| 复杂度 | 低 | 中 | $O(n^2)$ |
+| 初始化 | 敏感 | 敏感 | 不需要随机初始化 |
+| 适合 | 大样本、球形 | 概率建模、椭圆 | 中小规模、需要代表点 |
+
+一句话选型：**要「代表点」且样本量不大 → AP；要速度和可扩展 → K-means / MiniBatch K-means；要概率和椭圆 → GMM。**
+
+## 常见问题 FAQ
+
+**Q：preference 怎么选？**
+默认用相似度中位数是一个稳妥的起点；想要更多簇就调高，想要更少簇就调低。可以扫几个值，画「preference–簇数」曲线，再结合业务选<Cite n={[1,3]} />。
+
+**Q：damping 是什么？**
+阻尼系数，控制新消息保留多少旧消息。太小容易震荡，太大收敛慢；常用 0.5–0.9，数据震荡时用 0.9 左右<Cite n={3} />。更系统的收敛性与扩展分析见 Dueck 的博士论文<Cite n={2} />。
+
+**Q：AP 真的不需要 K 吗？**
+不需要显式给 K，但 preference 实质上控制簇数。它把「选几个簇」换成了「点有多想当代表」，仍然是一个需要调整的超参数。
+
+**Q：AP 能处理非欧距离吗？**
+可以。它只需要相似度矩阵，`affinity="precomputed"` 时可以直接传入自定义相似度；这让它能用于序列、图、文本等非欧数据<Cite n={3} />。
+
+**Q：为什么结果里有些 exemplar 很近？**
+AP 允许多个 exemplar 共存，preference 高时相邻点可能都成为代表。可以通过降低 preference、提高 damping，或对相似度做平滑来减少重复代表。
+
+## 典型应用
+
+- **代表点选择**：从样本里挑出「典型用户 / 典型文档 / 典型细胞」，exemplar 本身就是可解释的对象。
+- **图像与生物数据**：人脸、基因表达、单细胞数据里常需要一组代表样本。
+- **设施选址**：把 exemplar 看成「选中的站点」，相似度看成覆盖关系。
+- **文本摘要**：把句子当样本，exemplar 作为摘要句的候选。
+
+## 动手作业
+
+1. **扫 preference**：在交互演示里记录 preference = -15、-8、-3、0 时的簇数。
+2. **调 damping**：把 `damping` 改成 0.5、0.7、0.9，观察迭代次数和结果稳定性。
+3. **自定义相似度**：用 `affinity="precomputed"` 传入余弦相似度，比较与负平方距离的结果。
+4. **思考题**：为什么 AP 不需要随机初始化，却仍然可能对相似度的尺度敏感？
+
+## 小结
+
+- AP 通过 responsibility / availability 消息在样本间「投票」，自动选出 exemplar。
+- 不需要预设 K，但 preference 控制簇数；damping 控制收敛稳定性。
+- 优点是 exemplar 可解释、无需随机初始化、支持自定义相似度；缺点是 $O(n^2)$、大规模不友好。
+- 中小规模、需要代表点时优先考虑 AP；大数据用 K-means / MiniBatch K-means。
+
+> 💡 下一篇可以接着看 [PCA 降维](/tutorials/pca-dimensionality-reduction)：聚类回答「哪些点一组」，PCA 回答「哪些方向承载最多变化」，是无监督学习的另一条主线。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[BIRCH](/tutorials/birch)。
+- **原始论文**：Frey & Dueck (2007), *Clustering by Passing Messages Between Data Points* —— AP 的提出与消息传递框架。
+- **深入阅读**：Dueck (2009) 的博士论文 —— AP 的扩展、收敛性与应用。
+- **官方文档**：scikit-learn `AffinityPropagation`。
+
+## 参考资料
+
+<References>
+1. Frey, B. J., Dueck, D. (2007). *Clustering by Passing Messages Between Data Points*. Science, 315(5814), 972–976. [doi:10.1126/science.1136800](https://doi.org/10.1126/science.1136800) —— AP 原始论文：相似度、responsibility / availability、exemplar 选择。
+2. Dueck, D. (2009). *Affinity Propagation: Clustering Data by Passing Messages*. PhD thesis, University of Toronto. —— AP 的扩展、收敛性与应用。
+3. scikit-learn developers. *sklearn.cluster.AffinityPropagation*（API，1.10.0）。[API](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.AffinityPropagation.html) —— `damping`、`preference`、`affinity`、`cluster_centers_indices_` 等参数与属性。
+</References>

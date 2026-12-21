@@ -1,0 +1,279 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("autoencoder");
+
+<SearchMeta section="tutorials" slug="autoencoder" />
+
+
+# 🧬 自编码器：用重构学表征
+
+大部分数据没有标签。图像、日志、传感器读数、用户行为序列每天都在产生，但「这张图是猫还是狗」「这条日志是否异常」的标注却昂贵而稀少。**自编码器（autoencoder, AE）** 提供了一条不需要标签的学习路径：让网络把输入压缩成一个低维向量，再从这个向量把输入重建出来。如果重建得足够好，那个低维向量就必然保留了输入中最重要的信息<Cite n={2} />。
+
+> 一句话：**先把数据「挤」过一道窄门，再要求它原样走回来。** 能挤过去还不变形的，就是数据真正的结构。
+
+这篇文章从结构、损失和训练讲起，再解释它为什么能学到结构、有哪些常见变体、能用在什么地方，以及什么时候会失败。
+
+## 动机：没有标签，怎么定义「好表征」
+
+监督学习用标签告诉模型「什么答案是对的」。无标签场景没有这个信号，我们需要一个**只依赖数据本身**的训练目标。自编码器的选择是：**让输出等于输入**。
+
+这听起来像废话——模型直接学一个恒等函数不就行了？关键在中间的**瓶颈（bottleneck）**：隐层维度远小于输入维度，网络没有足够的容量原样搬运所有细节，只能被迫选择「哪些信息值得保留」。重构压力因此变成一个**信息筛选器**，而不是一个平凡的目标。
+
+这个思路属于**表征学习（representation learning）**：不直接优化下游任务，而是先学一个把原始数据映射到有用特征空间的函数<Cite n={2} />。自编码器也是早期深层网络做无监督预训练的核心组件，在标注稀缺时承担了「先把数据压缩成可迁移表示」的角色<Cite n={8} />。学到的编码器可以接分类器、检索、聚类，也可以只用来可视化。
+
+## 结构：编码器、瓶颈与解码器
+
+一个标准自编码器由两部分组成：
+
+- **编码器（encoder）** $f_\theta$：把 $d$ 维输入 $x$ 映射到 $k$ 维隐变量 $z=f_\theta(x)$；
+- **解码器（decoder）** $g_\phi$：把 $z$ 映射回输入空间，得到重构 $\hat{x}=g_\phi(z)$。
+
+中间那层 $z$ 就是**瓶颈**。通常 $k \ll d$，这种结构叫**欠完备（undercomplete）**自编码器。整个网络用重构损失端到端训练，编码器和解码器共享同一个目标<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig1-architecture.svg" alt="自编码器结构图：输入 x 经过编码器压缩成低维瓶颈 z，再由解码器重构为 x̂，重构损失衡量输入与输出的差异" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">编码器把输入压缩进低维瓶颈，解码器再从瓶颈重建输入；训练信号只有输入与重构之间的差异</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+编码器和解码器可以是[全连接网络](/tutorials/neural-network)、卷积网络，也可以是 Transformer。结构本身不是重点，**瓶颈造成的压缩**才是。若把瓶颈去掉、让隐层和输入一样宽，模型很容易学成恒等映射，自编码器就退化成了一段没有信息筛选作用的网络。
+
+## 损失与训练
+
+### 重构损失：MSE 与 BCE
+
+连续值输入通常用**均方误差（mean squared error, MSE）**：
+
+$$
+\mathcal{L}_{\text{MSE}}(\theta,\phi)
+=\frac{1}{n}\sum_{i=1}^{n}\left\lVert x_i-g_\phi\bigl(f_\theta(x_i)\bigr)\right\rVert_2^2
+$$
+
+它等价于假设观测噪声为高斯分布时的负对数似然，梯度性质好，是最常用的默认选择。
+
+当输入被缩放到 $[0,1]$、且每个维度可视为伯努利变量时（例如二值化图像、词袋向量），更合适的是**二元交叉熵（binary cross-entropy, BCE）**：
+
+$$
+\mathcal{L}_{\text{BCE}}
+=-\frac{1}{n}\sum_{i=1}^{n}\sum_{j=1}^{d}
+\left[x_{ij}\log \hat{x}_{ij}+(1-x_{ij})\log(1-\hat{x}_{ij})\right]
+$$
+
+此时解码器最后一层通常接 Sigmoid，把输出压到 $(0,1)$。选择哪种损失取决于**数据分布**，而不是习惯：对 $[0,1]$ 的连续像素强行用 BCE，会把问题当成独立伯努利来建模。
+
+```python
+# 一个最小自编码器（PyTorch 风格伪代码）
+encoder = MLP(d, hidden, k)      # d -> hidden -> k
+decoder = MLP(k, hidden, d)      # k -> hidden -> d
+
+for x in loader:                 # x: (batch, d)，训练不需要标签
+    z = encoder(x)               # 压缩进瓶颈
+    x_hat = decoder(z)           # 从瓶颈重构
+    loss = mse_loss(x_hat, x)    # 二值输入可换 binary_cross_entropy
+    loss.backward()
+    optimizer.step()
+```
+
+训练循环和监督学习几乎一样，唯一区别是**标签就是输入自己**。这也是自编码器常被称为**自监督（self-supervised）**的原因：监督信号由数据内部构造，不需要人工标注。
+
+### 瓶颈维度：压缩不足与压缩过度
+
+瓶颈维度 $k$ 是自编码器最重要的超参数，它直接决定模型被迫保留多少信息。
+
+- **$k$ 太小（欠完备）**：模型只能保留少数主要因素，噪声和细节被丢弃；表征紧凑，但可能丢失下游任务需要的信息。
+- **$k$ 足够大甚至超过 $d$（过完备，overcomplete）**：压缩约束消失，网络可以学成恒等映射；重构误差很低，但隐变量没有筛选出任何结构。
+
+这正是自编码器最微妙的地方：**重构误差低不等于表征好**。一个宽度为 $d$ 的瓶颈可以把每个输入原样抄到输出，训练目标完美达成，却什么也没学到。实践中的对策是给瓶颈加约束——限制宽度、加稀疏惩罚、加噪声、加 Jacobian 惩罚，或者干脆只重构被遮挡的部分。
+
+<figure className="my-6">
+  <img src="./fig2-bottleneck-variants.svg" alt="三种情况对比：欠完备瓶颈压缩信息并保留主要因素；过完备瓶颈可退化为恒等映射；去噪自编码器从被破坏的输入恢复干净信号" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">瓶颈宽度和输入破坏方式共同决定学到的表征：窄瓶颈迫使筛选，宽瓶颈允许抄写，去噪迫使模型抓跨维度的稳定结构</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+### 去噪自编码器：给输入加破坏
+
+**去噪自编码器（denoising autoencoder, DAE）** 不要求 $g(f(x))\approx x$，而是先把输入破坏成 $\tilde{x}$，再要求网络从 $\tilde{x}$ 恢复**原始** $x$<Cite n={3} />：
+
+$$
+\tilde{x}\sim q(\tilde{x}\mid x),\qquad
+\mathcal{L}_{\text{DAE}}
+=\frac{1}{n}\sum_{i=1}^{n}\left\lVert x_i-g_\phi\bigl(f_\theta(\tilde{x}_i)\bigr)\right\rVert_2^2
+$$
+
+常见的破坏方式是加高斯噪声、随机置零（masking）或随机翻转。这个改动看似只是数据增强，实际上改变了最优解：模型无法再依赖「把输入原样抄到输出」这种捷径，必须学会**从上下文推断被破坏的部分**，从而抓住特征之间的稳定关系。
+
+## 为什么重构能学到结构
+
+### 压缩是一种信息筛选
+
+把编码器—解码器看成一个**信息瓶颈**：输入的信息必须先经过 $k$ 维的 $z$，才能到达输出。若某些因素对重构至关重要（比如物体的形状、图像的整体亮度结构、序列的趋势），模型必须把它们编码进 $z$；若某些因素只是噪声或冗余细节，舍弃它们对重构损失影响很小，瓶颈就会自然把它们过滤掉。
+
+因此，**重构压力把「保留什么」变成了一个由数据分布决定的优化问题**。模型不是被人类告知「学边缘」「学主题」，而是在最小化平均重构误差的过程中，自动偏向那些**能解释尽可能多样本**的因素。
+
+### 线性特例：与 PCA 的关系
+
+如果编码器和解码器都只有线性层，损失用 MSE，且数据已中心化、没有额外正则，那么这个自编码器的最优解与 **PCA（主成分分析）** 有直接联系：训练到最优时，$k$ 维隐空间所张成的子空间与 PCA 的前 $k$ 个主成分子空间一致<Cite n={1} />。
+
+直觉是：线性网络能表示的映射只有旋转、缩放和投影；在 MSE 下，要让 $k$ 维投影的重构误差最小，最优的投影方向正是方差最大的那些方向——也就是 PCA 的主成分。
+
+但两者并不完全等价：
+
+- 线性自编码器的隐变量坐标可以**旋转、缩放甚至交换**，学到的权重不必是正交的主成分方向；
+- PCA 有闭式解，计算一次特征分解即可；线性自编码器却要用梯度下降迭代训练；
+- 一旦编码器或解码器加入**非线性激活**，自编码器就能学习弯曲的流形，表达能力超出 PCA 的线性子空间。
+
+所以更准确的说法是：**PCA 是线性、MSE、欠完备条件下自编码器的一个特例；自编码器是 PCA 的非线性推广**。这也是为什么自编码器常被描述为「可学习的非线性降维」<Cite n={1} />。
+
+## 常见变体
+
+不同变体本质上是在重构目标之外，给瓶颈加不同的**归纳偏置（inductive bias）**。
+
+### 去噪自编码器（Denoising AE）
+
+前面已经介绍。核心是**破坏—恢复**：输入加噪或置零，目标仍是干净输入。它迫使模型学习对噪声不敏感的稳健特征，也是后来掩码建模思想的直接前身<Cite n={3} />。
+
+### 稀疏自编码器（Sparse AE）
+
+不把瓶颈压得很窄，而是允许较宽的隐层，同时惩罚隐单元的**平均激活率**，让每个输入只激活少数单元。典型做法是给每个隐单元 $j$ 的目标平均激活 $\rho$ 与实际平均激活 $\hat{\rho}_j$ 之间加 KL 惩罚<Cite n={5} />：
+
+$$
+\mathcal{L}
+=\mathcal{L}_{\text{rec}}
++\beta\sum_{j=1}^{k}\mathrm{KL}\!\left(\rho\,\Vert\,\hat{\rho}_j\right)
+$$
+
+稀疏性带来的是**局部化、可解释**的特征：不同的隐单元倾向于响应不同类型的基本模式。
+
+### 收缩自编码器（Contractive AE）
+
+在损失里显式惩罚编码器对输入的敏感度，即 Jacobian 的 Frobenius 范数<Cite n={4} />：
+
+$$
+\mathcal{L}
+=\mathcal{L}_{\text{rec}}
++\lambda\left\lVert J_f(x)\right\rVert_F^2
+$$
+
+这鼓励编码器在训练数据附近**局部收缩**：输入发生微小扰动时，表征尽量不变。它把「对噪声稳健」从数据增强变成了一个显式的正则项。
+
+### 掩码自编码器（Masked AE）
+
+把输入的一大部分（例如图像块）遮掉，只让编码器看剩余部分，再要求解码器重建被遮住的内容。MAE 在视觉 Transformer 上用很高的掩码比例（论文中为 75%）训练，证明了这种简单的重构目标可以扩展到大规模预训练<Cite n={6} />。它的关键设计是**编码器只看可见 patch**，因此计算量随掩码比例下降，而不是把整张图都送进编码器。
+
+| 变体 | 额外约束 | 想得到什么 |
+|---|---|---|
+| 欠完备 AE | 瓶颈维度 $k<d$ | 紧凑的压缩表征 |
+| 去噪 AE | 输入先被破坏 | 对噪声稳健的特征 |
+| 稀疏 AE | 隐单元激活稀疏 | 局部、可解释的特征 |
+| 收缩 AE | 惩罚编码器 Jacobian | 局部不变的表征 |
+| 掩码 AE | 只重构被遮部分 | 可扩展的自监督预训练 |
+
+## 典型应用
+
+### 降维与可视化
+
+把瓶颈设为 2 或 3 维，训练后把 $z$ 画出来，就能观察高维数据的整体结构。相比 PCA，自编码器能捕捉非线性流形；相比 t-SNE，它学到的编码器可以直接用于新样本，而不需要重新跑一遍降维。站内 [PCA 降维](/tutorials/pca-dimensionality-reduction) 教程里的线性投影，可以看作这条路线最简单的起点。
+
+### 异常检测
+
+正常样本训练自编码器，测试时用**重构误差**作为异常分数：
+
+$$
+s(x)=\left\lVert x-g_\phi\bigl(f_\theta(x)\bigr)\right\rVert_2^2
+$$
+
+如果异常样本在训练分布之外，模型没有学会如何压缩和重建它们，误差就会偏大。这个做法不需要异常标签，适合故障检测、日志异常、欺诈初筛等场景。但它有一个重要前提：**异常必须表现为「重构不好」**。如果异常样本恰好落在模型学过的流形上，或者重构误差被正常样本的高方差淹没，阈值就会失效。实践中通常需要在验证集上校准阈值，并配合其他信号使用。
+
+### 预训练与表征迁移
+
+先用大量无标签数据训练自编码器，再把编码器接到下游任务上微调——这是深度学习早期最重要的无监督预训练路线之一。Hinton 与 Salakhutdinov 在 2006 年用深层自编码器做降维和逐层预训练，展示了深层网络可以在无标签数据上先学到有用的中间表示<Cite n={1} />。今天大规模模型更多使用掩码语言建模、对比学习等目标，但「先重构、再迁移」的思路仍然贯穿在 MAE 等工作中<Cite n={6} />。
+
+### 去噪与修复
+
+去噪自编码器直接就是一个去噪器：输入带噪信号，输出干净估计<Cite n={3} />。同样的结构可以做图像修复（inpainting）、缺失值填补、语音增强。与专门的去噪算法相比，它的优势是**从数据中学习噪声分布和信号结构**，而不是依赖手工设计的滤波器。
+
+## 失败模式：什么时候自编码器不工作
+
+### 恒等映射：重构很好，表征没用
+
+这是最经典的失败模式。当瓶颈不比输入窄、网络容量又足够时，模型可以把输入原样复制到输出，重构损失接近零，但隐变量只是输入的另一种写法，没有任何压缩或抽象。**判断标准不是重构误差，而是瓶颈是否真的构成约束**：隐层维度、稀疏性、噪声、掩码比例，至少要有一项在限制信息流。
+
+### 瓶颈过大或过小
+
+瓶颈过大时，模型保留太多细节，表征里混入噪声和冗余；瓶颈过小时，模型被迫丢弃对下游任务有用的信息，重构误差高，学到的特征也过于粗糙。$k$ 没有通用答案，通常要在「重构质量」和「下游任务性能」之间做权衡，用验证集选择。一个实用做法是：先画不同 $k$ 下的重构误差曲线，再在拐点附近试下游任务。
+
+### 重构目标与下游任务不匹配
+
+自编码器优化的是**重构**，不是分类、检索或排序。像素级 MSE 会倾向于保留亮度、颜色等对重构贡献大、但对语义任务未必重要的因素；反过来，对分类有用的细微纹理可能因为只占很少像素而被瓶颈丢掉。这就是「**目标错配（objective mismatch）**」：重构误差低，不代表下游指标好。
+
+缓解方式包括：改用对任务更敏感的重构目标、在瓶颈上接辅助损失、或者直接使用带标签的微调。若下游任务有标签，纯无监督预训练未必比监督学习更划算，需要实验比较。
+
+### 重构误差被噪声主导
+
+MSE 对大误差敏感。如果数据里存在大量无法预测的随机噪声，模型会把容量花在拟合噪声上，重构误差下降但表征质量不升。BCE 或感知损失（perceptual loss）可以改变模型关注的重点，但也会引入新的偏差。
+
+## 与 PCA、VAE 的对比
+
+| 维度 | PCA | 自编码器（AE） | 变分自编码器（VAE） |
+|---|---|---|---|
+| 映射类型 | 线性正交投影 | 非线性（也可线性） | 非线性概率映射 |
+| 隐空间 | 主成分方向，坐标正交 | 任意坐标，可旋转缩放 | 近似高斯先验的连续空间 |
+| 训练方式 | 特征分解 / SVD，闭式解 | 梯度下降，最小化重构损失 | 最大化证据下界（ELBO） |
+| 能否生成新样本 | 可以，但仅限线性子空间 | 普通 AE 不保证 | 可以，从先验采样解码 |
+| 隐空间是否连续 | 是（线性子空间） | 不保证 | 是，由 KL 项约束 |
+| 典型用途 | 降维、压缩、去噪 | 表征学习、异常检测、预训练 | 生成建模、插值、表示学习 |
+| 主要局限 | 只能抓线性结构 | 可能学成恒等映射，目标与任务错配 | 重构可能偏模糊，训练更复杂 |
+
+VAE 在自编码器的基础上把隐变量建模为**分布**，用 KL 项约束隐空间接近先验，从而可以采样生成新样本<Cite n={7} />。普通自编码器的隐空间没有这种约束，两个编码之间的插值不一定对应有意义的样本，因此它更适合做表征和重构，而不是生成。
+
+## 常见问题 FAQ
+
+**Q：自编码器是无监督学习还是自监督学习？**
+两种说法都常见。它不需要人工标签，但监督信号来自输入自身，因此更准确的叫法是**自监督**。在课程和教材里，它通常被放在无监督学习的章节下。
+
+**Q：瓶颈维度应该设成多少？**
+没有通用值。可以从「输入维度的几分之一」开始试，观察重构误差和下游任务指标。关键是确保瓶颈真的在限制信息流：如果 $k\ge d$ 且没有其他正则，模型很可能学成恒等映射。
+
+**Q：重构误差可以直接当异常分数吗？**
+可以作为起点，但不能无条件相信。需要确认异常确实导致重构变差，并在验证集上校准阈值。对高维图像，像素级误差还可能被背景、亮度等无关因素主导。
+
+**Q：为什么自编码器重构的图像通常比较模糊？**
+MSE 的最优解是条件均值，面对多种可能的重构时会倾向于「平均掉」细节，因此边缘和纹理容易模糊。若更在意感知质量，可以改用感知损失、对抗损失，或者使用 VAE、扩散模型等生成式方法。
+
+**Q：自编码器和 PCA 该怎么选？**
+数据近似线性、需要闭式解和可解释方向时，优先 PCA；数据有明显非线性结构、样本量足够、需要学一个可复用的编码器时，用自编码器。两者不是替代关系，PCA 也常被用作自编码器训练的初始化或基线。
+
+**Q：普通自编码器能生成新样本吗？**
+不保证。普通 AE 只保证「编码再解码能还原训练样本」，隐空间没有连续性或先验约束。要生成，需要 VAE、对抗自编码器或其他生成式目标。
+
+## 小结
+
+| 要点 | 说明 |
+|---|---|
+| 核心结构 | 编码器 $f_\theta$ → 瓶颈 $z$ → 解码器 $g_\phi$ |
+| 训练信号 | 重构损失，标签就是输入自己 |
+| 关键约束 | 瓶颈必须限制信息流，否则退化为恒等映射 |
+| 与 PCA 的关系 | 线性 + MSE + 欠完备时，最优子空间对应 PCA 主成分 |
+| 常见变体 | 去噪、稀疏、收缩、掩码 |
+| 主要应用 | 降维可视化、异常检测、预训练、去噪 |
+| 主要风险 | 恒等映射、瓶颈不当、重构目标与下游任务错配 |
+
+> 🎯 一句话：**自编码器用「压缩后再还原」制造信息瓶颈，让重构压力替我们筛选出数据中真正重要的因素。** 它不是万能的表征学习器——瓶颈设计和重构目标决定了它到底能学到什么。
+
+## 参考资料
+
+<References>
+1. Hinton, G. E., & Salakhutdinov, R. R. (2006). *Reducing the Dimensionality of Data with Neural Networks*. Science, 313(5786), 504–507. DOI: 10.1126/science.1127647. —— 深层自编码器降维与逐层预训练的标志性工作，也讨论了线性自编码器与 PCA 的关系。
+2. Bengio, Y., Courville, A., & Vincent, P. (2013). *Representation Learning: A Review and New Perspectives*. IEEE Transactions on Pattern Analysis and Machine Intelligence, 35(8), 1798–1828. [arXiv:1206.5538](https://arxiv.org/abs/1206.5538). —— 表征学习综述，说明无标签数据上学习有用特征的目标与挑战。
+3. Vincent, P., Larochelle, H., Bengio, Y., & Manzagol, P.-A. (2008). *Extracting and Composing Robust Features with Denoising Autoencoders*. Proceedings of the 25th International Conference on Machine Learning (ICML 2008). DOI: 10.1145/1390156.1390294. —— 去噪自编码器的原始论文，提出「破坏输入再恢复」的训练目标。
+4. Rifai, S., Vincent, P., Muller, X., Glorot, X., & Bengio, Y. (2011). *Contractive Auto-Encoders: Explicit Invariance During Feature Extraction*. Proceedings of the 28th International Conference on Machine Learning (ICML 2011). [PDF](https://icml.cc/2011/papers/455_icmlpaper.pdf). —— 收缩自编码器，用 Jacobian 惩罚显式鼓励局部不变性。
+5. Ng, A. (2011). *Sparse Autoencoder*. CS294A Lecture Notes, Stanford University. [PDF](https://web.stanford.edu/class/cs294a/sparseAutoencoder_2011new.pdf). —— 稀疏自编码器的系统讲义，包含 KL 稀疏惩罚的推导与实现。
+6. He, K., Chen, X., Xie, S., Li, Y., Dollár, P., & Girshick, R. (2022). *Masked Autoencoders Are Scalable Vision Learners*. Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR 2022). [CVPR](https://openaccess.thecvf.com/content/CVPR2022/html/He_Masked_Autoencoders_Are_Scalable_Vision_Learners_CVPR_2022_paper.html), [arXiv:2111.06377](https://arxiv.org/abs/2111.06377). —— 掩码自编码器，把重构目标扩展到大规模视觉预训练。
+7. Kingma, D. P., & Welling, M. (2014). *Auto-Encoding Variational Bayes*. International Conference on Learning Representations (ICLR 2014). [arXiv:1312.6114](https://arxiv.org/abs/1312.6114). —— 变分自编码器，用变分下界和 KL 正则把自编码器变成生成模型。
+8. Baldi, P. (2012). *Autoencoders, Unsupervised Learning, and Deep Architectures*. Proceedings of the ICML 2012 Workshop on Unsupervised and Transfer Learning, PMLR 27, 37–49. [PMLR](https://proceedings.mlr.press/v27/baldi12a.html). —— 自编码器的综述性讨论，梳理无监督学习与深度架构中的角色。
+</References>

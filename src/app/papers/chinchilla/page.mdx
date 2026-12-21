@@ -1,0 +1,84 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Chinchilla：计算最优的缩放定律
+
+2022 年，DeepMind 发表 **Training Compute-Optimal Large Language Models**，也就是后来的 Chinchilla 论文。它重新估计了「给定训练算力，模型参数和训练 token 应该怎么分配」，结论是：**在固定算力下，参数量和数据量应该大致等比例增长**，每个参数大约配 **20 个 token**<Cite n={1} />。
+
+按这个比例，他们训练了一个 **70B 参数、1.4T token** 的模型 Chinchilla，用与 280B Gopher 相同的算力<Cite n={3} />，却在几乎所有基准上超过 Gopher、GPT-3（175B）、Jurassic-1（178B）和 Megatron-Turing NLG（530B）<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-training-curves.png" alt="Chinchilla 的训练曲线包络：左图是不同模型规模在不同 token 数下的训练损失，右两图是拟合出的最优参数量与 token 数随算力变化的幂律关系" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Chinchilla 的训练曲线包络：左图是不同模型规模在不同 token 数下的训练损失，右两图是拟合出的最优参数量与 token 数随算力变化的幂律关系</span>
+    <span className="figure-caption-source">图源：Hoffmann et al., <em>Training Compute-Optimal Large Language Models</em>（arXiv:2203.15556）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 一、动机：Kaplan 定律把模型做得太大
+
+此前的缩放定律（Kaplan et al., 2020）给出了「损失随参数量、数据量、算力下降」的幂律，但它的拟合方式让业界形成了一个印象：**模型越大越好，数据可以相对少**<Cite n={2} />。
+
+Chinchilla 的作者认为这个结论来自外推方式与学习率日程的差异。他们用三种独立方法重新估计最优分配：
+
+1. **训练曲线包络**：固定模型规模，看不同 token 数下的最终损失；
+2. **IsoFLOP 曲线**：固定总算力，扫不同模型大小，找损失最低点；
+3. **参数化拟合**：直接拟合损失函数 $L(N,D)$，再在约束 $C\approx6ND$ 下求最优。
+
+三种方法给出的指数都接近 $a\approx0.5$、$b\approx0.5$：**参数量和数据量应该同步增长**，而不是只涨参数<Cite n={1} />。
+
+## 二、Chinchilla：70B + 1.4T token
+
+按这个比例，DeepMind 训练了 Chinchilla：
+
+- **70B 参数**；
+- **1.4T token**，是 Gopher 的 4 倍；
+- 总算力与 Gopher（280B）相同，约 $5.76\times10^{23}$ FLOPs。
+
+结果非常直接<Cite n={1} />：
+
+| 对比 | 结果 |
+|---|---|
+| vs Gopher（280B） | Chinchilla 全面更好，MMLU 67.5%，比 Gopher 高 7% 以上 |
+| vs GPT-3（175B） | 在多数基准上更好 |
+| vs Jurassic-1（178B） | 更好 |
+| vs Megatron-Turing NLG（530B） | 更好 |
+
+也就是说：**一个 70B 的「充分训练」模型，可以打过 280B 甚至 530B 的「训练不足」模型**。
+
+## 三、这意味着什么
+
+Chinchilla 的结论改变了业界对「模型规模」的直觉：
+
+- **大多数模型训练不足**：在固定算力下，把模型做小、数据加多，往往更划算；
+- **数据成为瓶颈**：当参数和数据按 20:1 配比时，高质量 token 的供给变得关键；
+- **推理成本**：更小的模型推理更便宜，这对部署非常友好。
+
+但它不是「所有场景都该 20 token/param」。后续的 Llama 3 等工作发现：**如果模型会被长期、大规模地推理，故意「过度训练」更小的模型（用远超 20 token/param 的数据）可以降低总拥有成本**<Cite n={4} />。Chinchilla 的 20:1 是「训练算力最优」，不是「训练 + 推理总算力最优」。
+
+## 四、局限
+
+1. **只优化训练算力**：没有把推理成本、延迟、部署硬件纳入目标；
+2. **数据质量不可比**：不同语料的质量差异很大，token 数不是唯一变量；
+3. **拟合依赖假设**：幂律形式、学习率日程、模型架构都会影响最优点的估计；
+4. **后来的「过度训练」实践**：Llama 3 等模型主动偏离 20:1，用更多 token 换更小模型，说明实际选型要算总账。
+
+## 小结
+
+- Chinchilla 重新估计了缩放定律：固定算力下，参数和数据应大致等比例增长，约 **20 token/param**；
+- 70B / 1.4T token 的 Chinchilla 用与 280B Gopher 相同的算力，全面超过后者；
+- 它把「数据 scaling」推到与「参数 scaling」同等重要的位置；
+- 但 20:1 只是训练算力最优，推理成本高时「过度训练小模型」可能更划算。
+
+## 参考资料
+
+<References>
+1. Hoffmann, J., Borgeaud, S., Mensch, A. et al. (2022). *Training Compute-Optimal Large Language Models*. NeurIPS 2022. arXiv: [2203.15556](https://arxiv.org/abs/2203.15556). —— 主论文：三种估计方法、70B/1.4T 的 Chinchilla、与 Gopher/GPT-3 等的对比。
+2. Kaplan, J. et al. (2020). *Scaling Laws for Neural Language Models*. arXiv: [2001.08361](https://arxiv.org/abs/2001.08361). —— 此前的缩放定律，Chinchilla 的主要对照。
+3. Rae, J. W. et al. (2021). *Scaling Language Models: Methods, Analysis & Insights from Training Gopher*. arXiv: [2112.11446](https://arxiv.org/abs/2112.11446). —— Gopher 280B 的模型与训练细节。
+4. Grattafiori, A. et al. (2024). *The Llama 3 Herd of Models*. arXiv: [2407.21783](https://arxiv.org/abs/2407.21783). —— 为降低推理成本而「过度训练」小模型的实践。
+</References>

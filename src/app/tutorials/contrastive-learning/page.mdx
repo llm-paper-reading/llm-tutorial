@@ -1,0 +1,219 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("contrastive-learning");
+
+<SearchMeta section="tutorials" slug="contrastive-learning" />
+
+
+# 🧲 对比学习：把相似样本拉到一起
+
+监督学习的目标很明确：给定输入 $x$ 和标签 $y$，学一个映射让预测接近 $y$。但在图像、视频、文本语料里，标签往往昂贵甚至根本不存在。**对比学习（contrastive learning）** 的出发点是：监督信号不必来自人工标注，可以从数据本身构造。
+
+## 动机：没有标签，什么才算“好表征”？
+
+对比学习给每个样本造一个代理问题：**哪些输入在语义上应该是同一个东西，哪些不是？** 前者叫**正样本（positive）**，后者叫**负样本（negative）**。模型把输入映射到表征空间，训练目标是让正样本对靠近、负样本对远离。
+
+一个“好表征”通常要同时满足三点：
+
+- **判别性**：不同语义的输入不能被压成同一个向量，否则会发生**表征坍缩（collapse）**。
+- **不变性**：同一语义在无关变换下的表示应稳定，例如同一张图的不同裁剪、翻转与颜色抖动。
+- **可迁移性**：学到的特征对下游任务有用，而不是只记住代理任务。
+
+这三点的张力就是对比学习的设计核心。增强太弱，正样本几乎相同，模型学到的是捷径；增强太强，正样本的语义都被破坏，不变性目标就错了。视图选择本身是一种归纳偏置：哪些变换应当被忽略，取决于下游任务真正关心的语义<Cite n={8} />。
+
+具体实现中最常见的设定是 **instance discrimination**：把每张图（或每个样本）自己当成一个类别，同一图的增强视图是正样本，batch 内其他所有样本都是负样本<Cite n={1} />。$N$ 个样本就被改造成一个 $N$ 类（或 $2N$ 类）的分类问题，标签完全由数据增强自动生成。
+
+> 关键不是“把相似样本聚类”，而是“学会判断两个视图是否来自同一实例”。这个区别会在评估一节展开。
+
+<figure className="my-6">
+  <img src="./contrastive-framework.svg" alt="对比学习基本框架：一张输入图经过两种随机增强得到两个视图，共享编码器和投影头映射到表征空间；训练时把同一实例的两个视图拉近，把 batch 内其他样本作为负样本推远，底部写有 InfoNCE 目标" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">对比学习的基本框架：同一输入经过两种数据增强得到正样本对，编码器与投影头把视图映射到表征空间，训练时拉近正样本、推远负样本</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+## InfoNCE：把相似度写成一个分类问题
+
+给定锚点 $z_i$、正样本 $z_i^+$ 和一组负样本 $z_j$，**InfoNCE** 定义为：
+
+$$
+\ell_i = -\log \frac{\exp\big(\mathrm{sim}(z_i,z_i^+)/\tau\big)}{\exp\big(\mathrm{sim}(z_i,z_i^+)/\tau\big)+\sum_{j\in\mathcal{N}(i)}\exp\big(\mathrm{sim}(z_i,z_j)/\tau\big)}
+$$
+
+其中 $\mathrm{sim}(\cdot,\cdot)$ 通常是余弦相似度，向量先做 L2 归一化；$\tau>0$ 是**温度系数（temperature）**；$\mathcal{N}(i)$ 是负样本集合。分子是正样本对的相似度，分母是正样本加所有负样本的相似度之和。因此最小化这个损失，等价于让模型在“正样本 + 负样本”组成的候选中，把正样本挑出来——这是一个 softmax 分类问题。
+
+三个量决定了这项任务的难度：
+
+- **相似度**：归一化后的余弦相似度把表征约束在单位球面上，避免模型靠放大向量模长“作弊”。
+- **温度 $\tau$**：控制 softmax 的尖锐程度。$\tau$ 越小，分布越尖锐，梯度越集中在最难区分的负样本上；$\tau$ 太小会把**假负样本（false negative）**的噪声放大，训练容易不稳定。$\tau$ 太大则所有负样本权重接近，正样本信号被稀释。
+- **负样本数**：负样本越多，任务越难，互信息下界通常也越紧；但计算与显存开销更大，而且把语义相同的样本误当负样本的概率也更高。
+
+从互信息视角看，InfoNCE 最早在**对比预测编码（Contrastive Predictive Coding，CPC）** 中提出，并被推导为上下文 $c$ 与目标 $x$ 之间互信息的一个下界<Cite n={3} />。最大化这个下界，相当于让表征保留“能预测未来或区分实例”的信息。需要强调的是，这个下界本身可能很松，“最大化互信息”更适合当作直觉，而不是严格保证。
+
+SimCLR 使用的 **NT-Xent** 就是 InfoNCE 在一个 batch 的 $2N$ 个视图上的实例：每个视图只有一个正样本，其余 $2N-2$ 个视图都是负样本<Cite n={1} />。
+
+## SimCLR：一个 batch 就是一场分类考试
+
+SimCLR 把上面的目标落成四步：
+
+1. 取一张图 $x$，独立采样两种随机增强 $t\sim\mathcal{T}$、$t'\sim\mathcal{T}$，得到 $x_i$ 与 $x_j$。
+2. 用**同一个编码器** $f(\cdot)$（通常是 ResNet）提取特征 $h_i=f(x_i)$、$h_j=f(x_j)$。
+3. 用一个小的非线性**投影头（projection head）** $g(\cdot)$（通常是 MLP）把特征映射到 $z_i=g(h_i)$、$z_j=g(h_j)$。
+4. 在 $2N$ 个视图上计算 NT-Xent：正样本是同一张图的另一视图，其余 $2N-2$ 个视图都是负样本<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./simclr-moco.svg" alt="SimCLR 与 MoCo 的负样本来源对比：左侧 SimCLR 在一个大 batch 内构造 2N 个视图和 2N×2N 相似度矩阵，对角线为正样本、其余为负样本；右侧 MoCo 用 query 编码器、动量编码器和先进先出的 key 队列，队列中的历史 key 作为负样本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SimCLR 与 MoCo 的负样本来源对比：SimCLR 在同一个大 batch 内构造负样本；MoCo 用动量编码器维护一个先进先出的 key 队列，让负样本数量与 batch size 解耦</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+用几行伪代码表示核心计算：
+
+```python
+# z: [2N, d]，每张图的两个视图相邻排列，且已 L2 归一化
+sim = z @ z.T / tau                     # [2N, 2N] 相似度矩阵
+sim.fill_diagonal_(float("-inf"))       # 自己与自己不算正样本
+positive = np.arange(2 * N) ^ 1         # 视图 2k 的正样本是 2k+1，反之亦然
+loss = cross_entropy(sim, positive)     # 对每一行做 2N-1 类分类
+```
+
+SimCLR 的消融实验给出了几个关键结论：
+
+- **数据增强的组合比单个增强更重要**。随机裁剪与颜色失真的组合尤其有效；只做单一增强时，模型容易学到颜色直方图或局部纹理这类捷径<Cite n={1} />。
+- **投影头有增益，但评估时不用它**。训练在 $z$ 上做对比，下游任务使用投影头之前的 $h$。论文的解释是：投影头可以丢掉对增强敏感、但对下游任务无用的信息，让 $h$ 保留更通用的特征<Cite n={1} />。
+- **大 batch 提供更多负样本**。SimCLR 在论文中使用 4096 的 batch size<Cite n={1} />，代价是显存与算力；这也促使后续工作寻找更省资源的负样本构造方式。
+
+SimCLR 的局限也来自这里：负样本数量与 batch size 绑死。设备不够大，负样本就不够，对比信号随之变弱。
+
+## MoCo：用队列把负样本“存”起来
+
+MoCo 把对比学习拆成一次**字典查询**：query 是当前样本的编码，key 是字典里的样本编码。它维护两个编码器：
+
+- **query encoder** $f_q$：正常反向传播更新。
+- **momentum encoder** $f_k$：不接收梯度，而是跟随 $f_q$ 做指数滑动平均（EMA）：$\theta_k \leftarrow m\theta_k + (1-m)\theta_q$。
+
+当前 batch 的 key 入队，最旧的 key 出队，形成一个先进先出（FIFO）的队列。query 与自己的 key 构成正样本，队列中的历史 key 全部充当负样本。MoCo 论文使用 65536 的队列长度和 0.999 的动量系数<Cite n={2} />。
+
+动量编码器解决的是**一致性**问题：如果队列里的旧 key 由一个快速变化的编码器产生，它们与当前 query 的表征就不可比，队列再大也会充满“过期”的负样本。让 $f_k$ 缓慢跟随 $f_q$，可以让队列中的 key 在短时间内保持同一套表征几何<Cite n={2} />。
+
+与 SimCLR 对比：
+
+| 维度 | SimCLR | MoCo |
+|---|---|---|
+| 负样本来源 | 同一个大 batch 内的其他视图 | 历史 key 队列 |
+| 负样本数量 | 约 $2N-2$，随 batch 增长 | 由队列长度决定，与 batch 解耦 |
+| 额外结构 | 投影头 | 动量编码器 + 队列 |
+| 主要代价 | 大 batch 的显存与算力 | 队列维护与动量超参 |
+
+两者共享同一个 InfoNCE 目标，区别只在“负样本从哪里来”。这也说明对比学习的关键不是某个特定网络，而是**如何稳定地构造足够多、足够可靠的负样本**。
+
+## 关键设计：哪些旋钮真的重要
+
+### 数据增强：定义“什么应该不变”
+
+对比学习的正样本完全由增强定义，所以增强组合就是模型学到的**不变性先验**。随机裁剪迫使模型忽略位置与尺度变化，颜色失真迫使它忽略光照与色调，翻转、旋转、模糊、灰度化则各自引入不同的不变性。
+
+增强不是越多越好。太弱，正样本几乎相同，任务退化成“判断两张图是不是同一张”；太强，正样本的语义被破坏，模型被迫把不同语义的样本拉到一起。不同领域要设计不同的增强：自然图像常用裁剪加颜色抖动，医学图像可能更关心对比度与噪声，文本则常用删除、替换、回译。视图选择应当尽量保留与下游任务相关的信息<Cite n={8} />。
+
+### 温度与 batch size：控制任务难度
+
+温度 $\tau$ 和负样本数共同决定任务的难度。$\tau$ 小、负样本多，模型要区分的候选就多，梯度更集中在困难负样本上；但假负样本的噪声也会被放大——同一个类别的两只猫互相当负样本，会把本应靠近的表示强行推开。实践中常配合去偏、去重或更大的负样本池来缓解。
+
+batch size 的作用是提供负样本，但它不是唯一手段。队列、memory bank、梯度缓存（gradient cache）都能在有限显存下增加负样本。反过来，batch 变大也会带来优化与超参调整的问题，不能简单认为“越大越好”。
+
+### 投影头：训练用的空间不等于评估用的空间
+
+投影头通常是一个小的非线性 MLP，把编码器输出 $h$ 映射到对比损失所在的空间 $z$。它的存在让编码器不必把“增强不变性”全部写进 $h$：一些对增强敏感、但对下游分类无用的信息可以留在 $z$ 里被丢掉。因此标准做法是**训练时用 $z$，评估时用 $h$**<Cite n={1} />。
+
+投影头的宽度与深度也有影响，但通常不是最敏感的旋钮。相比之下，增强组合、温度与负样本构造往往更决定最终效果。
+
+### 动量与 stop-gradient：没有负样本也能避免坍缩
+
+BYOL 展示了另一条路线：不用负样本，只用一个**在线网络**和一个**目标网络**。在线网络输出预测，目标网络输出被预测的表示；目标网络的参数是在线网络参数的 EMA，并且目标分支**不接收梯度**（stop-gradient）。训练目标是让预测接近目标表示<Cite n={4} />。
+
+没有负样本时，模型本可以把所有输入映射到同一个常数向量来“作弊”，这就是坍缩。BYOL 通过**不对称结构**（在线网络多一个 predictor、目标网络用 EMA 且停止梯度）打破这种平凡解，让两个分支不能同步塌缩<Cite n={4} />。严格说，BYOL 不属于“正负样本对比”的范式，而是联合嵌入（joint-embedding）自监督学习；但它与对比学习共享同一个问题：如何在没有标签的情况下，让表征既不变又不坍缩。
+
+从表征几何看，好的对比表征可以拆成两个性质：**alignment**（正样本对足够接近）与 **uniformity**（表示在球面上尽量均匀铺开，不挤在一小块）<Cite n={7} />。这两个指标也常被用来诊断坍缩与过度聚集。
+
+## 评估：linear probe、kNN 与 fine-tune
+
+对比学习通常不直接输出标签，评估时要决定编码器冻结还是解冻：
+
+- **linear probe**：冻结编码器，只在其输出上训练一个线性分类器。它衡量的是表征的**线性可分性**，训练便宜、协议相对统一，是最常见的预训练评估方式<Cite n={1} />。
+- **kNN**：冻结编码器，用最近邻投票分类，不做任何参数训练。它更接近“表征空间里的相似度是否好用”，对 $k$、距离度量与特征归一化敏感。
+- **fine-tune**：解冻编码器，和分类器一起端到端训练。它衡量表征的**可适应性**，但结果受学习率、训练轮数、数据量影响很大，也可能掩盖预训练表征本身的差异。
+
+这三种协议回答的是不同问题，数字不能直接横向比较。即使是 linear probe，数据增强、输入分辨率、训练轮数与正则化不同，结论也会变化；跨论文比较时先确认评测口径。
+
+几个常见误读：
+
+- **对比学习不等于聚类**。它优化的是成对判别（正样本靠近、负样本远离），从不输出簇分配。表征空间里可能自发出现语义簇，但这不是优化目标，也没有聚类数、簇中心或隶属度。instance discrimination 里的“类别”是人为构造的实例标签，不是真实语义类别。
+- **linear probe 高不等于表征万能**。线性可分只说明某一层特征对某个数据集线性友好；换到检测、分割或细粒度任务， ranking 可能变化。
+- **负样本多不等于一定更好**。更多负样本会放大假负样本问题；如果负样本池里混入同类别样本，损失会把语义相近的表示强行推开。
+- **增强越强不等于一定更好**。增强强度超过语义保持的边界，正样本对就不再共享语义，不变性目标本身被破坏。
+
+## 和自编码器、MAE、JEPA 的关系
+
+同样是“无标签”，不同方法选择的学习信号并不相同：
+
+| 方法 | 监督信号 | 正/负样本 | 预测或重建目标 | 表征倾向 |
+|---|---|---|---|---|
+| 对比学习（SimCLR / MoCo） | 实例判别：两个视图是否同源 | 需要正样本与负样本 | 不重建，只做相似度判别 | 判别性强，对增强定义的不变性敏感 |
+| 自编码器（Autoencoder） | 重建输入 | 不需要 | 像素或输入特征 | 保留全部细节，也容易保留噪声与无关变化 |
+| MAE | 遮住大部分 patch 后重建 | 不需要 | 像素 | 可扩展，依赖高掩码率与非对称结构 |
+| JEPA / I-JEPA | 在潜空间预测被遮区域 | 不需要 | 目标块的**表示** | 避免像素级细节，更偏向语义 |
+
+MAE 随机遮住约 75% 的 patch，只让编码器处理可见 patch，再用轻量解码器重建缺失像素<Cite n={5} />；JEPA 则不重建像素，而是在潜空间预测被遮目标块的表示<Cite n={6} />。前者把“还原细节”当作学习信号，后者刻意避开像素级细节，把学习信号放在更抽象的表征层。
+
+一句话概括：**对比学习关心“谁和谁像”，自编码器关心“能不能还原”，MAE 关心“被遮住的部分长什么样”，JEPA 关心“被遮住的部分应该表示成什么”。** 它们不是互相替代的关系，而是在“学什么”和“在哪里学”上做了不同取舍。
+
+## 常见问题 FAQ
+
+**Q：对比学习一定要大 batch 吗？**
+不一定。大 batch 只是获得更多负样本的一种方式。MoCo 用队列、memory bank 或梯度缓存都能在较小 batch 下增加负样本；关键是负样本的数量与质量，而不是 batch 本身。
+
+**Q：为什么表征要做 L2 归一化？**
+归一化后相似度是余弦相似度，取值范围有界，温度系数才有稳定的尺度含义；同时可以防止模型通过放大向量模长来降低损失，避免表征范数失控。
+
+**Q：温度 $\tau$ 越小越好吗？**
+不是。小温度让模型聚焦困难负样本，但也会放大假负样本与标签噪声，训练更容易不稳定；大温度更平滑，但区分信号变弱。它需要和负样本数量、数据噪声一起调。
+
+**Q：没有负样本还能做对比学习吗？**
+可以，但通常要引入不对称结构。BYOL 用在线网络、EMA 目标网络与 predictor，配合 stop-gradient 避免坍缩<Cite n={4} />；这类方法更准确地说是联合嵌入自监督学习，而不是严格意义上的正负样本对比。
+
+**Q：对比学习就是聚类吗？**
+不是。对比学习学的是成对相似度与表征空间，聚类是在表征或原始空间上做分组。对比学习可以作为聚类的前置步骤，但它本身不产生簇标签，也不保证语义簇一定出现。
+
+**Q：数据增强可以随便选吗？**
+不可以。增强定义了模型应该忽略什么、保留什么。增强与下游任务关心的语义不匹配时，模型会把有用信息当作噪声丢掉；实际使用中应把增强当成模型设计的一部分，而不是训练前的固定预处理。
+
+## 小结
+
+| 要点 | 说明 |
+|---|---|
+| 核心问题 | 没有标签时，用“哪些样本应该相似”构造监督信号 |
+| 基本设定 | 正样本 / 负样本；instance discrimination 把每个实例当成一类 |
+| 损失 | InfoNCE：在正样本与负样本上做 softmax；温度控制难度 |
+| SimCLR | 数据增强 + 编码器 + 投影头 + 大 batch 的 NT-Xent |
+| MoCo | 动量编码器 + FIFO 队列，负样本数与 batch 解耦 |
+| 关键旋钮 | 增强组合、温度、负样本数、投影头、EMA / stop-gradient |
+| 评估 | linear probe、kNN、fine-tune 回答不同问题，不能混着比 |
+| 关系 | 对比学习判别相似度；自编码器 / MAE 重建；JEPA 在潜空间预测 |
+
+> 🎯 一句话：**对比学习用“正样本靠近、负样本远离”把无标签数据变成判别任务，再由 InfoNCE 把这个任务写成一个可优化的 softmax 损失。** 它的成败往往不在网络结构，而在增强、温度与负样本这三件事是否匹配任务本身。
+
+## 参考资料
+
+<References>
+1. Chen, T., Kornblith, S., Norouzi, M., Hinton, G. (2020). *A Simple Framework for Contrastive Learning of Visual Representations* (SimCLR). ICML 2020, PMLR 119:1597–1607. arXiv: [2002.05709](https://arxiv.org/abs/2002.05709). —— 提出 SimCLR 框架与 NT-Xent 损失，系统消融数据增强组合、投影头与 batch size；本篇 SimCLR 流程与关键设计的主要来源。
+2. He, K., Fan, H., Wu, Y., Xie, S., Girshick, R. (2020). *Momentum Contrast for Unsupervised Visual Representation Learning* (MoCo). CVPR 2020, 9726–9735. arXiv: [1911.05722](https://arxiv.org/abs/1911.05722). —— 动量编码器与 FIFO key 队列，把负样本数量与 batch size 解耦；本篇 MoCo 部分的来源。
+3. van den Oord, A., Li, Y., Vinyals, O. (2018). *Representation Learning with Contrastive Predictive Coding*. arXiv: [1807.03748](https://arxiv.org/abs/1807.03748). —— 提出 InfoNCE，并给出它作为互信息下界的推导；本篇 InfoNCE 与互信息视角的来源。
+4. Grill, J.-B., Strub, F., Altché, F., et al. (2020). *Bootstrap Your Own Latent: A New Approach to Self-Supervised Learning* (BYOL). NeurIPS 2020. arXiv: [2006.07733](https://arxiv.org/abs/2006.07733). —— 在线网络 + EMA 目标网络 + predictor，不用负样本也能学习；本篇 stop-gradient / EMA 讨论的来源。
+5. He, K., Chen, X., Xie, S., Li, Y., Dollár, P., Girshick, R. (2022). *Masked Autoencoders Are Scalable Vision Learners* (MAE). CVPR 2022, 16000–16009. arXiv: [2111.06377](https://arxiv.org/abs/2111.06377). —— 随机遮住约 75% 的 patch 并重建像素，采用非对称编码器—解码器；本篇关系表的 MAE 条目来源。
+6. Assran, M., Duval, Q., Misra, I., et al. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture* (I-JEPA). CVPR 2023, 15619–15629. arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— 在潜空间预测被遮目标块的表示，而不是重建像素；本篇 JEPA 条目的来源。
+7. Wang, T., Isola, P. (2020). *Understanding Contrastive Representation Learning through Alignment and Uniformity on the Hypersphere*. ICML 2020, PMLR 119:9929–9938. arXiv: [2005.10242](https://arxiv.org/abs/2005.10242). —— 把对比学习的好表征拆成 alignment 与 uniformity 两个性质；本篇“好表征”判据与表征几何讨论的来源。
+8. Tian, Y., Sun, C., Poole, B., Krishnan, D., Schmid, C., Isola, P. (2020). *What Makes for Good Views for Contrastive Learning?* NeurIPS 2020. arXiv: [2005.10243](https://arxiv.org/abs/2005.10243). —— 分析视图选择与不变性，指出增强应保留任务相关信息；本篇数据增强设计的来源。
+</References>

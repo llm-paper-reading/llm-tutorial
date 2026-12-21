@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
+  <title id="title">自编码器的编码器—瓶颈—解码器结构</title>
+  <desc id="desc">输入 x 经编码器压缩为低维瓶颈 z，再由解码器重构为 x̂，训练目标是让重构误差尽可能小。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b" />
+    </marker>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .subtitle { font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .label { font: 700 16px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .small { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .tiny { font: 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #71717a; }
+      .enc { fill: #eff6ff; stroke: #0072B2; stroke-width: 2; }
+      .lat { fill: #fdf2f8; stroke: #CC79A7; stroke-width: 2; }
+      .dec { fill: #f0fdf4; stroke: #009E73; stroke-width: 2; }
+      .loss { fill: #fff7ed; stroke: #E69F00; stroke-width: 2; }
+      .cell { fill: #ffffff; stroke: #a1a1aa; stroke-width: 1.4; }
+      .connector { fill: none; stroke: #52525b; stroke-width: 2; marker-end: url(#arrow); }
+      .dashed { fill: none; stroke: #E69F00; stroke-width: 1.6; stroke-dasharray: 6 5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1000" height="430" rx="20" />
+  <text class="title" x="40" y="46">自编码器：编码 — 瓶颈 — 解码</text>
+  <text class="subtitle" x="40" y="70">没有标签，唯一的监督信号是「输出要接近输入」。</text>
+  <text class="subtitle" x="960" y="46" text-anchor="end">输入维度 d</text>
+  <text class="subtitle" x="960" y="66" text-anchor="end">瓶颈维度 k ≪ d</text>
+
+  <text class="small" x="50" y="104">输入 x</text>
+  <rect class="cell" x="50" y="118" width="34" height="30" rx="4" />
+  <rect class="cell" x="50" y="154" width="34" height="30" rx="4" />
+  <rect class="cell" x="50" y="190" width="34" height="30" rx="4" />
+  <rect class="cell" x="50" y="226" width="34" height="30" rx="4" />
+
+  <rect class="enc" x="160" y="104" width="180" height="176" rx="16" />
+  <text class="label" x="250" y="150" text-anchor="middle">编码器</text>
+  <text class="small" x="250" y="176" text-anchor="middle">Encoder f_θ</text>
+  <text class="tiny" x="250" y="206" text-anchor="middle">逐层降维</text>
+  <text class="tiny" x="250" y="226" text-anchor="middle">提取有信息的特征</text>
+  <text class="tiny" x="250" y="252" text-anchor="middle">z = f_θ(x)</text>
+
+  <rect class="lat" x="390" y="142" width="150" height="100" rx="16" />
+  <text class="label" x="465" y="174" text-anchor="middle">瓶颈 z</text>
+  <text class="small" x="465" y="200" text-anchor="middle">k 维表征</text>
+  <text class="tiny" x="465" y="222" text-anchor="middle">信息必须挤过这里</text>
+
+  <rect class="dec" x="590" y="104" width="180" height="176" rx="16" />
+  <text class="label" x="680" y="150" text-anchor="middle">解码器</text>
+  <text class="small" x="680" y="176" text-anchor="middle">Decoder g_φ</text>
+  <text class="tiny" x="680" y="206" text-anchor="middle">从瓶颈重建输入</text>
+  <text class="tiny" x="680" y="226" text-anchor="middle">尽量还原每个维度</text>
+  <text class="tiny" x="680" y="252" text-anchor="middle">x̂ = g_φ(z)</text>
+
+  <text class="small" x="830" y="104">重构 x̂</text>
+  <rect class="cell" x="830" y="118" width="34" height="30" rx="4" />
+  <rect class="cell" x="830" y="154" width="34" height="30" rx="4" />
+  <rect class="cell" x="830" y="190" width="34" height="30" rx="4" />
+  <rect class="cell" x="830" y="226" width="34" height="30" rx="4" />
+
+  <path class="connector" d="M90 192 H152" />
+  <path class="connector" d="M340 192 H382" />
+  <path class="connector" d="M540 192 H582" />
+  <path class="connector" d="M770 192 H822" />
+
+  <path class="dashed" d="M68 262 V361 H312" />
+  <path class="dashed" d="M848 262 V361 H688" />
+
+  <rect class="loss" x="320" y="330" width="360" height="62" rx="14" />
+  <text class="label" x="500" y="357" text-anchor="middle">重构损失 L(x, x̂) = ‖x − x̂‖²</text>
+  <text class="tiny" x="500" y="379" text-anchor="middle">连续值用 MSE；二值输入可用 BCE</text>
+</svg>

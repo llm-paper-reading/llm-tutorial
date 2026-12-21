@@ -1,0 +1,331 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("gmm-em");
+
+<SearchMeta section="tutorials" slug="gmm-em" />
+
+# 🔮 GMM 与 EM 算法
+
+前面几篇里，[K-means](/tutorials/kmeans-clustering) 给每个点一个**硬标签**，[Fuzzy C-means](/tutorials/fuzzy-c-means) 给每个点一组**隶属度**；GMM 再往前走一步，把软分配变成**概率责任度**，并用高斯成分建模簇的形状。现实里的簇经常**重叠**，也不一定是圆——一个点完全可能「六成像 A 群、四成像 B 群」。
+
+**高斯混合模型（Gaussian Mixture Model，GMM）** 把数据看成若干个高斯分布的加权混合：每个成分有自己的中心、协方差和权重，点以**概率**归属各个成分。而要把这套模型拟合到无标签数据上，就要用到 **EM 算法（Expectation–Maximization）**：E 步算「每个点由各成分生成的概率」，M 步按这些概率**加权**重新拟合每个高斯<Cite n={[2,4]} />。
+
+这套「软分配 + 加权拟合」的思路，也是理解隐变量模型、变分推断和很多聚类方法的基础<Cite n={1} />。
+
+## K-means 的边界从哪里来
+
+K-means 的分配规则是「离哪个簇心近就归哪个」，这等价于在数据空间里画出一组**直边**的 Voronoi 边界。它隐含了两个很强的假设：
+
+- 簇是**各向同性**的球形，大小差不多；
+- 每个点只能属于一个簇，边界两侧没有「过渡地带」。
+
+GMM 把这两条都放松了：协方差矩阵 $\boldsymbol{\Sigma}_k$ 允许簇是**任意朝向、任意胖瘦的椭圆**；责任度 $\gamma_{ik}$ 允许一个点同时以不同比例属于多个成分<Cite n={4} />。两者对照如下：
+
+| | K-means | GMM |
+|---|---|---|
+| 归属方式 | 硬分配，$\gamma_{ik}\in\{0,1\}$ | 软分配，$\gamma_{ik}\in[0,1]$ 且 $\sum_k\gamma_{ik}=1$ |
+| 簇的形状 | 球形、大小相近 | 椭圆，方向与长短比由 $\boldsymbol{\Sigma}_k$ 决定 |
+| 每个成分的参数 | 一个中心 $\boldsymbol{\mu}_k$ | 中心 $\boldsymbol{\mu}_k$、协方差 $\boldsymbol{\Sigma}_k$、权重 $\pi_k$ |
+| 优化目标 | 簇内平方和 | 数据对数似然 |
+| 典型失败场景 | 长条形、倾斜、相互重叠的簇 | 成分数选错、协方差估计不稳 |
+
+## 数据是怎么「生成」的
+
+GMM 的出发点是**生成式**视角。假设每个样本 $\mathbf{x}_i$ 先按权重 $\pi_k$ 抽一个隐变量 $z_i\in\{1,\dots,K\}$，表示它来自哪个成分；再从对应的高斯分布里采样：
+
+$$
+z_i\sim\operatorname{Categorical}(\pi_1,\dots,\pi_K),\qquad
+\mathbf{x}_i\mid z_i=k\ \sim\ \mathcal{N}(\boldsymbol{\mu}_k,\boldsymbol{\Sigma}_k).
+$$
+
+把隐变量积分掉，就得到观测数据的边缘密度<Cite n={[2,3,4]} />：
+
+$$
+p(\mathbf{x}\mid\theta)=\sum_{k=1}^{K}\pi_k\,\mathcal{N}\!\left(\mathbf{x}\mid\boldsymbol{\mu}_k,\boldsymbol{\Sigma}_k\right),
+\qquad \sum_{k=1}^{K}\pi_k=1,\ \pi_k\ge 0.
+$$
+
+这里 $\theta=\{\pi_k,\boldsymbol{\mu}_k,\boldsymbol{\Sigma}_k\}_{k=1}^{K}$ 是全部待估参数。下图是三个二维高斯成分的拟合结果：每个成分画出了均值向量 $\boldsymbol{\mu}$ 和一条**一倍标准差**的协方差椭圆，椭圆的方向和长短比正是 GMM 相对 K-means 多出来的表达能力：
+
+<figure className="my-6">
+  <img src="./gmm-figure22.svg" alt="三个二维高斯簇的拟合示意：每簇散点围绕各自的均值向量 μ 分布，半透明椭圆是一倍标准差协方差椭圆，三个椭圆的方向和长短比各不相同" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">高斯混合模型对三簇二维数据的拟合：每个成分用一个均值向量 μ 和一条一倍标准差协方差椭圆表示；椭圆的方向与长短比由协方差矩阵决定，因此能贴合不同朝向的簇</span>
+    <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>（arXiv:2310.11470）Figure 22</span>
+  </figcaption>
+</figure>
+
+## 直接最大化似然为什么解不出来
+
+给定 $n$ 个样本 $\mathbf{X}=\{\mathbf{x}_1,\dots,\mathbf{x}_n\}$，对数似然是：
+
+$$
+\log p(\mathbf{X}\mid\theta)=\sum_{i=1}^{n}\log\left(\sum_{k=1}^{K}\pi_k\,\mathcal{N}(\mathbf{x}_i\mid\boldsymbol{\mu}_k,\boldsymbol{\Sigma}_k)\right).
+$$
+
+如果知道每个点来自哪个成分，问题就退化成「对每一组点分别拟合一个高斯」，均值、协方差、权重都有闭式解。麻烦恰恰在于 $z_i$ **不可观测**：对数里面套着一个**求和**，求导之后各成分的参数会互相耦合，没有闭式解<Cite n={[2,4]} />。
+
+EM 的思路是：既然 $z_i$ 不知道，就先猜它的**后验分布**，用后验把完全数据对数似然「加权平均」成一个容易优化的下界；优化完再更新后验，如此往复。
+
+## E 步：算责任度
+
+E 步固定当前参数，用贝叶斯公式算每个点属于每个成分的后验概率<Cite n={[2,4]} />：
+
+$$
+\gamma_{ik}=p(z_i=k\mid\mathbf{x}_i,\theta)
+=\frac{\pi_k\,\mathcal{N}(\mathbf{x}_i\mid\boldsymbol{\mu}_k,\boldsymbol{\Sigma}_k)}
+{\sum_{l=1}^{K}\pi_l\,\mathcal{N}(\mathbf{x}_i\mid\boldsymbol{\mu}_l,\boldsymbol{\Sigma}_l)}.
+$$
+
+$\gamma_{ik}$ 叫**责任度（responsibility）**：它衡量「第 $k$ 个成分对解释第 $i$ 个点负多大责任」。对每个点，所有成分的责任度加起来等于 1；$\gamma_{ik}\approx1$ 说明这个点几乎确定属于成分 $k$，$\gamma_{ik}\approx0.5$ 则说明两个成分都说得通。
+
+这一步只更新责任度，**不改变任何模型参数**，所以对数似然也不变。很多人误以为 E 步会提升似然——真正提升似然的是 M 步。
+
+## M 步：按责任度加权拟合
+
+M 步把责任度当作**软标签**，让每个成分用所有点来拟合，只是每个点的权重不同<Cite n={[2,4]} />：
+
+$$
+N_k=\sum_{i=1}^{n}\gamma_{ik},
+\qquad
+\boldsymbol{\mu}_k=\frac{1}{N_k}\sum_{i=1}^{n}\gamma_{ik}\,\mathbf{x}_i,
+$$
+
+$$
+\boldsymbol{\Sigma}_k=\frac{1}{N_k}\sum_{i=1}^{n}\gamma_{ik}
+(\mathbf{x}_i-\boldsymbol{\mu}_k)(\mathbf{x}_i-\boldsymbol{\mu}_k)^\top,
+\qquad
+\pi_k=\frac{N_k}{n}.
+$$
+
+$N_k$ 可以理解为成分 $k$ 的**有效样本数**：不是「硬分到第 $k$ 簇的点数」，而是责任度之和。$\boldsymbol{\mu}_k$ 是责任度加权均值，$\boldsymbol{\Sigma}_k$ 是责任度加权协方差，$\pi_k$ 是成分 $k$ 分到的有效样本比例。
+
+把 E 步和 M 步接起来，就是完整的 EM：
+
+```
+初始化 π、μ、Σ
+repeat:
+    E 步: 用当前参数算每个点的责任度 γ_ik
+    M 步: 用 γ_ik 加权更新 N_k、μ_k、Σ_k、π_k
+until 对数似然不再明显上升
+```
+
+初始参数通常用 K-means 的结果、随机选点或随机扰动来给；不同起点可能收敛到不同的局部最优，实践中会多跑几次取似然最高的一次<Cite n={[4,5]} />。
+
+## EM 为什么不降似然
+
+EM 的每一轮都在最大化一个**下界**。对任意关于隐变量的分布 $q(\mathbf{Z})$，有<Cite n={[2,7]} />：
+
+$$
+\log p(\mathbf{X}\mid\theta)
+=\underbrace{\mathbb{E}_{q}\!\left[\log\frac{p(\mathbf{X},\mathbf{Z}\mid\theta)}{q(\mathbf{Z})}\right]}_{\mathcal{L}(q,\theta)}
++\underbrace{D_{\mathrm{KL}}\!\left(q(\mathbf{Z})\,\|\,p(\mathbf{Z}\mid\mathbf{X},\theta)\right)}_{\ge 0}.
+$$
+
+- **E 步**固定 $\theta$，令 $q$ 等于当前后验 $p(\mathbf{Z}\mid\mathbf{X},\theta)$，KL 项变成 0，下界 $\mathcal{L}$ 恰好等于对数似然。
+- **M 步**固定 $q$，最大化 $\mathcal{L}(q,\theta)$。由于 KL 项始终非负，新的对数似然不会低于新的下界，而新的下界又不会低于旧的下界。
+
+于是每一轮都有 $\log p(\mathbf{X}\mid\theta^{\text{new}})\ge\log p(\mathbf{X}\mid\theta^{\text{old}})$：似然**单调不降**，直到停在某个驻点<Cite n={[6]} />。但「不降」不等于「到全局最优」——EM 对初值敏感，可能停在局部最优，这也是需要多初始化、或用 K-means 给初值的原因<Cite n={[4]} />。
+
+## 逐步看 E 步与 M 步
+
+下面的演示用了两个方向相反的椭圆高斯簇。反复点「执行 E 步 / M 步」，观察三件事：
+
+1. 点的颜色从灰色变成蓝橙混合——这是责任度，不是硬标签；
+2. M 步之后，椭圆会移动、旋转、变胖变瘦——协方差矩阵在贴合数据的形状；
+3. 对数似然在每次 M 步后上升，E 步本身不改变它。
+
+<GMMViz />
+
+> 💡 刚开始两个成分都是「圆」，而且中心放得很偏。几轮之后，蓝色椭圆会朝右上拉长，橙色椭圆会朝右下压扁——这正是 K-means 的圆形簇做不到的。
+
+## 用 scikit-learn 实现
+
+`GaussianMixture` 默认用 EM 拟合，`predict_proba` 返回的就是责任度矩阵：
+
+<CodeRunner
+  packages={["scikit-learn"]}
+  defaultCode={`
+import numpy as np
+from sklearn.datasets import make_blobs
+from sklearn.mixture import GaussianMixture
+
+# 两个有重叠的二维簇
+X, _ = make_blobs(
+    n_samples=60,
+    centers=[[2, 2], [4.2, 3.6]],
+    cluster_std=0.9,
+    random_state=0,
+)
+
+gmm = GaussianMixture(
+    n_components=2,
+    covariance_type="full",
+    random_state=0,
+    n_init=5,
+)
+gmm.fit(X)
+
+print("权重 π:", np.round(gmm.weights_, 3))
+print("均值 μ:\\n", np.round(gmm.means_, 2))
+print("协方差 Σ:\\n", np.round(gmm.covariances_, 2))
+
+# 责任度矩阵：每行是一个点属于两个成分的概率
+resp = gmm.predict_proba(X)
+
+# 挑出最难分的 3 个点
+soft = np.argsort(np.abs(resp[:, 0] - 0.5))[:3]
+print("\\n责任度最接近 0.5 的 3 个点:")
+for i in soft:
+    print(f"  x={np.round(X[i], 2)} -> {np.round(resp[i], 3)}")
+`} />
+
+重点看最后打印的三个点：它们是最难分的点，两类责任度都没有一边倒。`predict` 会把它们硬分到某一类，但 `predict_proba` 显示两个成分都说得通——这就是「软聚类」比硬标签多出来的信息。
+
+`covariance_type` 控制协方差的自由度，参数越多、表达力越强，也越容易过拟合：
+
+| `covariance_type` | 每个成分的协方差 | 椭圆形状 | 参数量 |
+|---|---|---|---|
+| `"full"` | 各自独立的一般矩阵 | 任意朝向、任意长短比 | 最多 |
+| `"tied"` | 所有成分共享一个矩阵 | 朝向和胖瘦相同，位置不同 | 与 K 无关（共享一份） |
+| `"diag"` | 对角矩阵 | 只能轴对齐 | 较少 |
+| `"spherical"` | 一个标量方差 | 圆 | 最少 |
+
+这些选项、默认的 K-means 初始化以及收敛判据都由 `GaussianMixture` 提供<Cite n={5} />。
+
+## 选几个成分
+
+GMM 需要预先指定成分数 $K$，和 K-means 需要指定簇数一样。常用 **BIC（Bayesian Information Criterion）**<Cite n={9} />：
+
+$$
+\mathrm{BIC}=-2\log p(\mathbf{X}\mid\hat\theta)+p\ln n,
+$$
+
+其中 $p$ 是自由参数个数，$n$ 是样本数。第一项奖励拟合得好，第二项惩罚参数多；**BIC 越低越好**。`scikit-learn` 的 `bic()` 直接算这个量，并提醒：只有在大样本、数据确实由高斯混合生成的渐近条件下，BIC 才倾向于选回真实成分数<Cite n={5} />。
+
+先看 EM 的对数似然是不是真的单调不降：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_blobs
+from sklearn.mixture import GaussianMixture
+
+X, _ = make_blobs(n_samples=300, centers=3, cluster_std=1.2, random_state=0)
+
+gmm = GaussianMixture(
+    n_components=3,
+    covariance_type="full",
+    random_state=0,
+    n_init=1,
+    tol=1e-4,
+    max_iter=100,
+)
+gmm.fit(X)
+
+plt.figure(figsize=(6, 4))
+plt.plot(range(1, len(gmm.lower_bounds_) + 1), gmm.lower_bounds_, "o-", color="#2563eb", lw=2)
+plt.xlabel("EM iteration")
+plt.ylabel("average log-likelihood per sample")
+plt.title("EM never decreases the log-likelihood")
+plt.grid(alpha=0.3)
+plt.show()
+`} />
+
+再用 BIC 扫一遍成分数 $K$：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_blobs
+from sklearn.mixture import GaussianMixture
+
+X, _ = make_blobs(n_samples=400, centers=3, cluster_std=1.0, random_state=1)
+
+ks = list(range(1, 7))
+bics = []
+for k in ks:
+    gmm = GaussianMixture(n_components=k, random_state=0, n_init=5).fit(X)
+    bics.append(gmm.bic(X))
+
+plt.figure(figsize=(6, 4))
+plt.plot(ks, bics, "o-", color="#2563eb", lw=2)
+plt.axvline(3, ls="--", color="#ef4444", alpha=0.7, label="true K = 3")
+plt.xlabel("number of components K")
+plt.ylabel("BIC (lower is better)")
+plt.title("Selecting K with BIC")
+plt.legend()
+plt.grid(alpha=0.3)
+plt.show()
+`} />
+
+BIC 曲线通常在真实成分数附近出现最低点；如果曲线很平，说明数据对成分数不敏感，或者样本太少、协方差估不准。
+
+## GMM 与 K-means 的关系
+
+K-means 并不是和 GMM 无关的另一套算法，它可以看成 GMM 的一个**极限特例**：所有成分共享同一个球形协方差 $\sigma^2\mathbf{I}$，并让 $\sigma^2\to0$，责任度会退化成 0/1 的硬分配，M 步的加权均值退化成簇内均值<Cite n={2} />。
+
+所以选型时可以这样判断：
+
+- 簇接近圆形、大小相近、数据量大 → K-means 更快更省内存；
+- 簇是长条形、倾斜、大小不一，或需要「属于各群的概率」 → GMM；
+- 簇形状很不规则、含明显噪声、不想预设 K → [DBSCAN](/tutorials/dbscan-clustering)；
+- 簇数未知、想让模型自动裁掉多余成分 → 变分贝叶斯 GMM（`BayesianGaussianMixture`）<Cite n={5} />。
+
+## 常见问题 FAQ
+
+**Q：某个成分的协方差变成奇异矩阵怎么办？**
+当某个成分只「分到」极少数点，或点几乎共线时，协方差会接近奇异，密度计算会数值不稳定。`scikit-learn` 默认给协方差对角线加一个很小的 `reg_covar=1e-6` 来保证正定<Cite n={5} />；也可以限制 `covariance_type`、增加样本量或多初始化。
+
+**Q：为什么每次跑出来的簇编号不一样？**
+GMM 的似然对成分的**编号置换**不变：把两个成分的 $\pi,\boldsymbol{\mu},\boldsymbol{\Sigma}$ 整体交换，似然完全一样。这叫**标签切换（label switching）**，编号本身没有语义。比较多次结果时，要看参数或把标签对齐，而不是直接比 `labels_`。
+
+**Q：E 步会不会让对数似然上升？**
+不会。E 步固定参数，只重算责任度，似然保持不变；上升发生在 M 步。交互演示里可以清楚看到：点「执行 E 步」时似然数字不动，点「执行 M 步」时才跳高。
+
+**Q：GMM 和核密度估计（KDE）有什么区别？**
+KDE 把每个观测点都放一个核，参数量随样本数增长，是一种非参数密度估计；GMM 用固定数量 $K$ 的成分概括数据，参数量由 $K$ 决定，更省参数，也更容易解释成「几个群体」。数据复杂、只想估计密度时 KDE 更灵活；想要可解释的软聚类时 GMM 更合适。
+
+## 典型应用
+
+- **软聚类与用户分群**：每个用户得到「属于各群体的概率」，比硬分群更适合做分层运营和后续建模。
+- **密度估计与异常检测**：拟合出 $p(\mathbf{x})$ 后，落在低密度区域的点可以作为异常候选。
+- **说话人识别**：每个说话人用一个 GMM 描述其声学特征分布，曾是说话人辨识的主流方法之一<Cite n={8} />。
+
+## 动手作业
+
+1. **改成分数**：把第一个例子的 `n_components` 改成 3 和 4，观察 BIC 与责任度如何变化，哪个 $K$ 最合理？
+2. **换协方差类型**：用 `covariance_type="spherical"` 和 `"full"` 分别拟合同一组数据，画出两者的 1σ 椭圆，比较形状和 BIC。
+3. **画责任度热力图**：用 `plt.imshow(gmm.predict_proba(X).T, aspect="auto")` 把责任度画成热力图，找出最难分的点。
+4. **思考题**：如果把所有特征都乘以 1000，GMM 的结果会变吗？和 K-means 相比，GMM 对特征尺度是否同样敏感？
+
+## 小结
+
+- GMM 用 $K$ 个「权重 + 均值 + 协方差」描述数据，协方差让簇可以是任意椭圆。
+- 责任度 $\gamma_{ik}$ 是软分配；E 步算它，M 步用它加权拟合每个成分。
+- EM 每轮对数似然**单调不降**，但只保证收敛到局部最优；多初始化和 K-means 初值能缓解。
+- `scikit-learn` 用 `GaussianMixture` 一行拟合，`predict_proba` 拿责任度，`bic()` 选成分数。
+
+> 💡 下一篇可以接着看 [DBSCAN 密度聚类](/tutorials/dbscan-clustering)：K-means 和 GMM 都假设簇围绕中心，DBSCAN 换成「密度连通」，能发现任意形状的簇并显式识别噪声。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering) —— 硬分配版本，先看它再看 GMM 会更顺；[DBSCAN 密度聚类](/tutorials/dbscan-clustering) —— 不预设 K、按密度连通，适合任意形状和含噪声的数据；[PCA 降维](/tutorials/pca-dimensionality-reduction) —— 高维数据常先降维再聚类；[交叉熵与 KL 散度](/tutorials/cross-entropy-kl) 与 [前向 KL vs 反向 KL](/tutorials/forward-reverse-kl) —— 理解 EM 下界和变分推断需要的 KL 基础。
+- **教材**：Bishop, *Pattern Recognition and Machine Learning*（2006）第 9 章 —— GMM、EM、ELBO 和 K-means 极限关系的标准推导。
+- **原始论文**：Dempster, Laird & Rubin（1977）—— EM 算法的正式提出；Wu（1983）—— EM 收敛性质的经典分析。
+
+## 参考资料
+
+<References>
+1. Dempster, A. P., Laird, N. M., Rubin, D. B. (1977). *Maximum Likelihood from Incomplete Data via the EM Algorithm*. Journal of the Royal Statistical Society: Series B, 39(1), 1–22. [doi:10.1111/j.2517-6161.1977.tb01600.x](https://doi.org/10.1111/j.2517-6161.1977.tb01600.x) —— EM 算法的原始论文，提出 E 步 / M 步的通用框架。
+2. Bishop, C. M. (2006). *Pattern Recognition and Machine Learning*. Springer. —— 第 9 章系统推导 GMM、EM、ELBO 分解，并说明 K-means 是 GMM 的极限特例。
+3. McLachlan, G. J., Peel, D. (2000). *Finite Mixture Models*. Wiley. [doi:10.1002/0471721182](https://doi.org/10.1002/0471721182) —— 有限混合模型的系统教材，覆盖参数估计、模型选择与可识别性。
+4. Faouzi, J., Colliot, O. (2023). *Classic machine learning methods*. arXiv:2310.11470. [arxiv.org/abs/2310.11470](https://arxiv.org/abs/2310.11470) —— 第 12.2 节给出 GMM 定义、EM 伪代码、Figure 22，并对比 K-means 的硬分配与 GMM 的软分配。
+5. scikit-learn developers. *Gaussian mixture models*（User Guide 2.1）与 *sklearn.mixture.GaussianMixture*（API，1.10.0）。[用户指南](https://scikit-learn.org/stable/modules/mixture.html) / [API](https://scikit-learn.org/stable/modules/generated/sklearn.mixture.GaussianMixture.html) —— `covariance_type`、`n_init`、`init_params`、`reg_covar`、BIC 与 `predict_proba` 的实现细节。
+6. Wu, C. F. J. (1983). *On the Convergence Properties of the EM Algorithm*. The Annals of Statistics, 11(1), 95–103. [doi:10.1214/aos/1176346060](https://doi.org/10.1214/aos/1176346060) —— 证明 EM 的似然单调性，并分析其收敛到驻点的条件。
+7. Neal, R. M., Hinton, G. E. (1998). *A View of the EM Algorithm that Justifies Incremental, Sparse, and other Variants*. In M. I. Jordan (Ed.), *Learning in Graphical Models*, Kluwer, 355–368. —— 用 ELBO 下界解释 E 步与 M 步，是「EM 为什么不降似然」的经典视角。
+8. Reynolds, D. A., Rose, R. C. (1995). *Robust Text-Independent Speaker Identification Using Gaussian Mixture Speaker Models*. IEEE Transactions on Speech and Audio Processing, 3(1), 72–83. [doi:10.1109/89.365379](https://doi.org/10.1109/89.365379) —— GMM 用于说话人建模的代表性工作。
+9. Schwarz, G. (1978). *Estimating the Dimension of a Model*. The Annals of Statistics, 6(2), 461–464. [doi:10.1214/aos/1176344136](https://doi.org/10.1214/aos/1176344136) —— BIC 的原始出处，用参数个数惩罚对数似然。
+</References>

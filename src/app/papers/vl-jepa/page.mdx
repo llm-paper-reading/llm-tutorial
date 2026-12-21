@@ -1,0 +1,361 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# VL-JEPA：在嵌入空间预测视觉-语言答案
+
+生成式视觉-语言模型（VLM）通常把输入 $(X_V, X_Q)$ 映射到文本回答 $Y$，并在 token 空间做自回归下一词预测。**VL-JEPA** 换掉了这个监督目标：它不重建回答的每个 token，而是让预测器在视觉表征 $S_V$ 与文本查询 $X_Q$ 的条件下，预测目标文本的连续嵌入 $S_Y$；文本解码器只在需要时把预测嵌入读回文本<Cite n={1} />。
+
+论文给出的核心结果有三个<Cite n={1} />：
+
+- 在视觉编码器、训练数据、batch size 与迭代数严格对齐的受控比较中，VL-JEPA 用约一半的可训练参数取得更高的零样本描述与分类表现；
+- 1.6B 参数的模型在 8 个视频分类与 8 个视频检索数据集上，平均超过 CLIP、SigLIP2 与 Perception Encoder；
+- 在流式视频上，基于嵌入流的选择性解码把解码次数减少约 **2.85×**，同时保持相近的 CIDEr。
+
+这篇精读按「动机—方法—与 CLIP/LLM 路线的区别—实验—消融—边界」展开，重点解释为什么在嵌入空间预测比在 token 空间生成更省，以及这个路线目前还不能替代什么<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./vl-jepa-fig2-architecture.svg" alt="VL-JEPA 的架构与三类用法：左侧把视觉输入编码为视觉嵌入，预测器在文本查询条件下预测目标文本嵌入，损失在嵌入空间计算；右侧分别展示带选择性解码的生成、判别式 VQA 与分类、文本到视频检索" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">VL-JEPA 的架构与三类用法：左侧把视觉输入编码为视觉嵌入，预测器在文本查询条件下预测目标文本嵌入，损失在嵌入空间计算；右侧分别展示带选择性解码的生成、判别式 VQA 与分类、文本到视频检索</span>
+    <span className="figure-caption-source">图源：Chen et al., <em>VL-JEPA: Joint Embedding Predictive Architecture for Vision-language</em>（arXiv:2512.10942）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 一、动机：token 空间的监督贵在哪里
+
+论文把生成式 VLM 的代价拆成三笔账<Cite n={1} />。
+
+**第一笔是训练账。** 同一个视觉输入往往对应多个都正确的回答。例如面对「按下这个开关会发生什么」，「灯灭了」和「房间会变暗」都是合理答案；但在 one-hot token 空间里，两句话不共享 token，夹角接近正交。VLM 必须把这些互不重叠的高密度区域都拟合出来，其中很大一部分算力花在词序、措辞和改写等表层语言变体上<Cite n={1} />。
+
+VL-JEPA 的判断是：任务真正需要的是语义，而不是表面字符串。只要 Y-Encoder 把这两个回答映射到相邻的嵌入点，预测目标就从「多个离散模式」变成了「一个连续语义模式」，学习问题因此更简单<Cite n={1} />。
+
+**第二笔是推理账。** 自回归解码必须逐个 token 生成，模型在整段回答完成前不会暴露底层语义。对实时视频流、智能眼镜里的动作跟踪或在线规划来说，这种「先解码、后理解」的顺序带来了不必要的延迟<Cite n={1} />。
+
+VL-JEPA 的预测器一次前向就输出答案嵌入 $\hat S_Y$，不需要自回归。连续嵌入流可以持续更新，只有在语义发生显著变化时才调用解码器；论文把这种机制称为**选择性解码（selective decoding）**<Cite n={1} />。
+
+**第三笔是任务账。** CLIP 式联合嵌入模型擅长分类与检索，但不能原生生成文本；生成式 VLM 能生成，却通常不把检索作为原生能力。VL-JEPA 想用一套架构同时覆盖两类任务<Cite n={1} />。
+
+| 能力 | CLIP 式模型 | 生成式 VLM | VL-JEPA |
+|---|---|---|---|
+| 文本生成 | ✗ | ✓ | ✓（按需解码） |
+| 跨模态检索 | ✓ | ✗（非原生） | ✓ |
+| 开放词表分类 | ✓ | 需改写为生成 | ✓ |
+| 判别式 VQA | 部分支持 | ✓（生成式） | ✓ |
+| 单次前向输出语义 | ✓ | ✗ | ✓ |
+
+这张表对应论文的 Table 8：VL-JEPA 的定位不是「更强的 CLIP」或「更小的 VLM」，而是把两者的任务覆盖拼到一个联合嵌入预测架构里<Cite n={1} />。
+
+## 二、方法：四个组件与一个共享嵌入空间
+
+VL-JEPA 用三元组 $\langle X_V, X_Q, Y\rangle$ 训练：$X_V$ 是单张图像或一段视频帧，$X_Q$ 是文本查询，$Y$ 是待预测的文本目标<Cite n={1} />。
+
+### 2.1 四个组件
+
+| 组件 | 作用 | 论文实现 |
+|---|---|---|
+| X-Encoder | 把高维视觉输入压缩成视觉嵌入序列 $S_V$ | 冻结的 V-JEPA 2 ViT-L，304M 参数，256×256 分辨率 |
+| Predictor | 在查询条件下把 $S_V$ 映射到预测嵌入 $\hat S_Y$ | Llama-3.2-1B 最后 8 层初始化，490M 可训练参数 |
+| Y-Encoder | 把文本目标编码为预测目标 $S_Y$ | EmbeddingGemma-300M 初始化，最大 512 token |
+| Y-Decoder | 推理时把 $\hat S_Y$ 读回文本 $\hat Y$ | 不参与主训练，按需调用 |
+
+几个实现细节值得注意<Cite n={[1,2,9,10]} />：
+
+- 视觉输入统一采样到 256×256；图像输入复制同一张图以匹配视频张量形状；
+- 预测器保留 Llama-3.2-1B 的 tokenizer 与 token embedding，最多 512 个查询 token，短查询用 `[PAD]` 补齐；
+- 预测器关闭因果注意力掩码，让视觉 token 与查询 token 可以双向互相注意；
+- 预测器与 Y-Encoder 各接一个线性投影，投影到 **1,536 维**的共享嵌入空间，损失在这个空间里计算；
+- Y-Encoder 的学习率乘子设为 **0.05**，因为训练初期预测嵌入的质量还不高，让文本编码器慢一点更新更稳。
+
+X-Encoder 选择冻结的 V-JEPA 2，而不是从头训练一个视觉塔。这样既复用了视频自监督表征，也把可训练参数集中在预测器与文本侧<Cite n={[1,2]} />。
+
+### 2.2 训练目标：在嵌入空间做对齐与均匀性
+
+VL-JEPA 的训练目标可以写成<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{VL-JEPA}}
+= D\left(\hat S_Y, S_Y\right),
+\qquad
+\hat S_Y = P_\phi\left(S_V, X_Q\right),
+\quad
+S_Y = E_\psi(Y).
+$$
+
+这与生成式 VLM 的 $\mathcal{L}_{\text{VLM}} = D(\hat Y, Y)$ 形成直接对照：监督发生在嵌入空间，而不是数据空间<Cite n={1} />。
+
+论文采用**双向 InfoNCE**，同时训练预测器与 Y-Encoder。InfoNCE 可以分解成两项<Cite n={1} />：
+
+- **对齐项（alignment）**：拉近归一化后的预测嵌入与目标嵌入；
+- **均匀性项（uniformity）**：把同一 batch 内的嵌入彼此推开，防止所有输入塌到同一个点。
+
+用 InfoNCE 而不是简单的余弦、L1 或 L2，关键原因是只有它自带防崩塌的正则；没有均匀性项时，模型可以把所有目标映射到常数向量来降低预测误差<Cite n={1} />。
+
+论文也明确说明，防崩塌不必绑定 InfoNCE：可以用 EMA Y-Encoder、冻结 Y-Encoder，或换成 VICReg、SIGReg 这类非样本对比正则；这些组合留作未来工作<Cite n={[1,3]} />。这一点把 VL-JEPA 与 LeJEPA 的路线连了起来：LeJEPA 用 SIGReg 约束表征分布，而 VL-JEPA 这一版选择了更成熟的对比损失<Cite n={[1,3]} />。
+
+### 2.3 两阶段训练
+
+**第一阶段：大规模预训练。** 目标是建立稳健的视觉-语言对齐，不使用下游查询条件<Cite n={1} />。
+
+- 图像-文本数据：Datacomp 与 YFCC-100M；
+- 视频-文本数据：Action100M，包含在 HowTo100M 视频上生成的动作描述与视频 caption；
+- 先做单帧图像训练：batch size 24k，100k 迭代，累计看到 2B 样本，ImageNet 零样本达到 **61.6%**（不使用 prompt ensembling）；
+- 再做视频训练：先 8 帧、60k 迭代，最后 32 帧、10k 迭代；
+- 预训练总算力为 **24 个节点 × 8 张 H200，约 4 周**；学习率固定为 $5\times10^{-5}$。
+
+**第二阶段：监督微调（SFT）。** 目标是补上 VQA 能力，同时不破坏已经学到的对齐<Cite n={1} />。
+
+- 数据来自 PLM 数据混合：25M VQA、2.8M captioning、1.8M 分类，再混入降采样的预训练数据以避免灾难性遗忘；
+- 训练 83k 步，batch size 3,072，约 2.5 天，使用余弦学习率退火；
+- 由于 SFT 数据包含大量人工标注，论文不再强调这一阶段的零样本指标，而是重点比较 VQA 能力。
+
+最终模型在论文中记为 **VL-JEPA_BASE**（第一阶段）与 **VL-JEPA_SFT**（第二阶段），两者都是 1.6B 参数<Cite n={1} />。
+
+## 三、和 CLIP、生成式 VLM、JEPA 的关系
+
+### 3.1 与 CLIP：都是联合嵌入，但一个有预测器
+
+CLIP 是联合嵌入架构（joint embedding architecture，JEA）：图像编码器与文本编码器各自独立编码，靠对比损失把 $S_V$ 与 $S_Y$ 拉到一起<Cite n={[1,4]} />。它没有「在查询条件下预测目标」的预测器，也不生成文本。
+
+VL-JEPA 多了一个以 $X_Q$ 为条件的预测器：不是只判断「这张图和这句话配不配」，而是学习「给定这张图和这个问题，答案的语义应该是什么」。这让它既能做检索，也能做生成和判别式 VQA<Cite n={1} />。
+
+### 3.2 与生成式 VLM：监督空间不同
+
+生成式 VLM 把视觉编码器接到语言模型上，用交叉熵做下一 token 预测<Cite n={1} />。VL-JEPA 的区别不只是「少了解码器」<Cite n={1} />：
+
+- **监督信号**：VLM 拟合 token 序列，VL-JEPA 拟合语义嵌入；
+- **训练成本**：VLM 在训练时就要跑重型语言解码器，VL-JEPA 主训练不需要 Y-Decoder；
+- **推理形态**：VLM 必须自回归解码，VL-JEPA 可以先输出嵌入，再决定是否解码；
+- **检索能力**：VLM 需要额外训练或改写才能做检索，VL-JEPA 的嵌入空间天然支持。
+
+但这不是说 VL-JEPA 全面优于 VLM。论文自己在结论里限定：当前目标不是提出一个通用替代品，因为推理、工具使用和 agent 行为仍由 token 生成式 VLM 主导<Cite n={1} />。
+
+### 3.3 与 V-JEPA / V-JEPA 2：从单模态视频到视觉-语言
+
+JEPA 的主线是「在表征空间预测目标表征」，而不是重建像素或 token。I-JEPA 在图像上验证了掩码表征预测，V-JEPA 把它扩展到视频，V-JEPA 2 则把数据、模型与训练时长同时放大，并接上动作条件预测与机器人规划<Cite n={[1,2,7,8]} />。站内 [V-JEPA 2 精读](/papers/v-jepa-2) 详细拆过这条视频自监督路线。
+
+VL-JEPA 与它们的分工是<Cite n={[1,2]} />：
+
+- V-JEPA 2 学的是**视频内部**的表征与未来状态预测，预测器可以由动作或历史帧条件化；
+- VL-JEPA 把 V-JEPA 2 冻结成视觉塔，新增文本查询与文本目标，让预测器学习**视觉-语言**条件下的语义预测；
+- 前者服务视频理解、动作预测与机器人规划，后者服务通用视觉-语言任务。
+
+所以 VL-JEPA 不是 V-JEPA 2 的替代，而是把 JEPA 的预测对象从「未来视频表征」换成了「答案文本表征」<Cite n={[1,2]} />。
+
+### 3.4 与 LeJEPA：一个管目标分布，一个换监督空间
+
+LeJEPA 关心的是 JEPA 的表征分布与防崩塌：它在标量协方差约束下证明各向同性高斯是最优表征分布，并用 SIGReg 把表征约束过去，从而去掉 stop-gradient、EMA 等启发式<Cite n={3} />。站内 [LeJEPA 精读](/papers/lejepa) 有完整的数学推导。
+
+VL-JEPA 与它的关系不是竞争，而是两个正交问题<Cite n={[1,3]} />：
+
+- LeJEPA 问「表征应该服从什么分布、怎样防止崩塌」；
+- VL-JEPA 问「视觉-语言监督应该发生在 token 空间还是嵌入空间」；
+- VL-JEPA 当前用 InfoNCE 的均匀性项防崩塌，论文明确把 SIGReg/VICReg 列为可替换方案，但没有做实验。
+
+换句话说，LeJEPA 可以作为 VL-JEPA 目标函数的一个候选组件，但 VL-JEPA 的核心贡献——用查询条件预测文本嵌入——并不依赖某一种防崩塌正则<Cite n={[1,3]} />。
+
+## 四、实验：分类、检索、VQA 与流式解码
+
+### 4.1 分类与检索
+
+论文在 8 个视频分类数据集与 8 个文本到视频检索数据集上评测，对照 CLIP、SigLIP2 与 Perception Encoder<Cite n={[1,4,5,6]} />。其中 VL-JEPA_BASE 做零样本评测；VL-JEPA_SFT 因为见过域内 SFT 数据，表中的分数不是零样本<Cite n={1} />。
+
+| 模型 | 参数量 | 分类平均 Top-1 | 检索平均 Recall@1 |
+|---|---:|---:|---:|
+| CLIP ViT-L | 389M | 30.7 | 35.9 |
+| SigLIP2 ViT-g | 1.9B | 39.8 | 43.4 |
+| PE-Core ViT-G | 2.3B | 44.7 | 58.1 |
+| **VL-JEPA_BASE** | **1.6B** | **52.5** | **63.7** |
+| **VL-JEPA_SFT** | **1.6B** | **75.4** | **63.8** |
+
+VL-JEPA_BASE 在 8 个分类数据集上平均 **52.5**，比最强的 PE-Core-G 高 **7.8** 点；8 个检索数据集平均 **63.7**，高 **5.6** 点<Cite n={1} />。
+
+分数据集看，它的优势集中在**运动中心**的基准：Something-Something v2、EPIC-KITCHENS-100、EgoExo4D，以及 COIN/CrossTask 的步骤识别；在 Kinetics-400、COIN 任务识别与 CrossTask 任务识别等**外观中心**的基准上相对弱<Cite n={1} />。论文把原因归为训练数据量：VL-JEPA_BASE 只见过约 **3.3B–3.6B** 视觉-语言样本，而 PE-Core-G 见过 **86B**<Cite n={1} />。
+
+SFT 后分类平均从 52.5 升到 **75.4**（非零样本），检索基本持平（63.7 → 63.8）。这说明第二阶段主要补的是判别式任务，而不是重新塑造检索空间<Cite n={1} />。
+
+### 4.2 VQA：与成熟 VLM 家族相当，但不是全面 SOTA
+
+VL-JEPA_SFT 用 1.6B 参数在四个以视觉感知为主的 VQA 数据集上评测<Cite n={1} />：
+
+| 数据集 | 评测内容 | VL-JEPA_SFT |
+|---|---|---:|
+| GQA | 组合式视觉推理 | 61.5 |
+| TallyQA | 复杂物体计数 | 69.9 |
+| POPE | 物体幻觉 | 85.7 |
+| POPEv2 | 物体幻觉（更强对抗） | 86.3 |
+
+论文的结论是「与 InstructBLIP、Qwen-VL 等成熟 VLM 家族相当」，而不是「超过所有 VQA 专用模型」<Cite n={1} />。逐项看会更清楚：
+
+- GQA 上，InternVL-Chat 13B 为 66.6，LLaVA-1.5 7B 为 62.0，VL-JEPA 的 61.5 接近但未超过；
+- TallyQA 上，PaliGemma 3B 为 76.8，VL-JEPA 的 69.9 仍有差距；
+- POPE 上，VL-JEPA 的 85.7 高于表中多数通用 VLM；
+- POPEv2 上，Qwen2-VL-2B 为 91.3，VL-JEPA 的 86.3 低于这一强基线<Cite n={1} />。
+
+因此更准确的读法是：**一个 1.6B 的统一模型，在分类、检索、VQA 三类任务上同时达到有竞争力的水平**；它不是每个单项的 SOTA，也不应该用不同训练数据与评测口径的数字直接横向排名<Cite n={1} />。
+
+### 4.3 世界模型与动作预测
+
+在 WorldPrediction-WM 上，模型需要看初始与最终世界状态，从四个候选视频片段中选出导致该状态变化的动作<Cite n={1} />。VL-JEPA_BASE 达到 **63.9%**，VL-JEPA_SFT 达到 **65.7%**，超过表中 GPT-4o（52.0）、Claude-3.5（53.3）与 Gemini-2.0（55.6）<Cite n={1} />。
+
+在 EPIC-KITCHENS-100 动作预测上，VL-JEPA 用 ViT-L-256px 视觉编码器，在 1 秒、2 秒、4 秒、10 秒的 Recall@5 分别为 **34.2 / 26.0 / 19.4 / 11.7**<Cite n={1} />。与同样使用 ViT-L-256px 的 V-JEPA 2 相比（32.7 / 23.4 / 15.9 / 7.1），它在所有预测时长上都更高；在 4 秒与 10 秒的长程预测上，甚至超过更大的 V-JEPA 2 ViT-g-384px（19.3 / 8.2）<Cite n={[1,2]} />。
+
+在 COIN 下一步动作预测上，VL-JEPA 达到 **56.2%**，高于 VideoLLM-online（49.1）、VideoLLM-MoD（49.7）与 ProVideLLM（53.6）<Cite n={1} />。这些结果说明嵌入预测不仅能做静态分类，也能承载「世界状态如何变化」的语义<Cite n={1} />。
+
+### 4.4 受控比较：嵌入预测 vs token 预测
+
+这是论文最有信息量的实验。两套模型使用**同一个冻结的 Perception Encoder ViT-L-14**（336×336、无 tiling、16 帧），相同训练数据、相同有效 batch size 128、相同迭代数与学习率调度；唯一区别是预测目标<Cite n={[1,6]} />：
+
+- VL-JEPA：0.5B 预测器，预测目标嵌入；
+- VLM 基线：1B Llama-3.2-1B，做下一 token 交叉熵。
+
+结果随训练规模拉开<Cite n={1} />：
+
+| 已见样本 | VL-JEPA CIDEr | VLM CIDEr | VL-JEPA Top-5 | VLM Top-5 |
+|---:|---:|---:|---:|---:|
+| 0.5M | 1.23 | 1.35 | 14.9 | 14.0 |
+| 5M | 14.7 | — | 35.3 | — |
+| 15M | **14.8** | **7.1** | **41.0** | **27.2** |
+
+在 0.5M 样本时两者还接近，之后 VL-JEPA 的曲线明显更陡；到 15M 样本时，CIDEr 约为基线的两倍，Top-5 高 **13.8** 点<Cite n={1} />。论文把这归因于两点：嵌入空间把多个合理答案压成一个连续模式，且主训练不需要跑重型文本解码器<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./vl-jepa-fig3-embedding-vs-token.svg" alt="嵌入预测与 token 预测的受控比较：左两图为视频描述 CIDEr 与视频分类 top-5 随训练样本数的变化，VL-JEPA 在相同视觉编码器、数据、batch 与迭代数下持续高于 token 预测 VLM；右两图对比可训练参数与推理耗时，VL-JEPA 用 0.5B 预测器替代 1B LLM，并把查询嵌入、编码器与预测器、文本解码拆开" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">嵌入预测与 token 预测的受控比较：左两图为视频描述 CIDEr 与视频分类 top-5 随训练样本数的变化，VL-JEPA 在相同视觉编码器、数据、batch 与迭代数下持续高于 token 预测 VLM；右两图对比可训练参数与推理耗时，VL-JEPA 用 0.5B 预测器替代 1B LLM，并把查询嵌入、编码器与预测器、文本解码拆开</span>
+    <span className="figure-caption-source">图源：Chen et al., <em>VL-JEPA: Joint Embedding Predictive Architecture for Vision-language</em>（arXiv:2512.10942）Figure 3</span>
+  </figcaption>
+</figure>
+
+推理侧的关键不是「每一步都更快」，而是**可拆分**。生成文本时，两个模型都要付文本解码的约 203ms，端到端延迟接近；VL-JEPA 的优势是查询嵌入（约 16ms）与编码器+预测器（约 126ms）可以先算完，检索或分类不必进入解码器<Cite n={1} />。对实时视频流，这意味着可以在不生成文本的情况下持续更新语义<Cite n={1} />。
+
+### 4.5 选择性解码：把「什么时候解码」也学出来
+
+选择性解码的评测建立在 EgoExo4D 验证集上：218 个视频，平均时长 6 分钟，每个视频约 143 个原子动作标注<Cite n={1} />。
+
+做法不是训练一个额外的「何时解码」分类器，而是利用嵌入流本身的稳定性<Cite n={1} />：
+
+1. 对连续的 $\hat S_Y$ 流做带时间连通约束的凝聚聚类，用 Ward 距离衡量段内语义一致性；
+2. 把流切成 $N$ 个语义段，每段只在中点解码一次；
+3. 解码时可以用原始嵌入，也可以用段内平均池化后的嵌入；平均池化起到去噪与稳定作用。
+
+在 2.0 Hz 到 0.01 Hz 的整个解码频率范围内，选择性解码都 Pareto 优于固定间隔的均匀解码；**0.35 Hz**（约 2.85 秒一次）的选择性解码即可匹配 **1 Hz** 均匀解码的 CIDEr，解码次数减少约 **2.85×**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./vl-jepa-fig4-selective-decoding.svg" alt="选择性解码在 EgoExo4D 上的评测：左图用嵌入流聚类选择解码点，只在语义段中点调用解码器；右图显示在相同 CIDEr 下，选择性解码比固定间隔均匀解码需要更少解码操作，0.35 Hz 即可匹配 1 Hz 均匀解码" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">选择性解码在 EgoExo4D 上的评测：左图用嵌入流聚类选择解码点，只在语义段中点调用解码器；右图显示在相同 CIDEr 下，选择性解码比固定间隔均匀解码需要更少解码操作，0.35 Hz 即可匹配 1 Hz 均匀解码</span>
+    <span className="figure-caption-source">图源：Chen et al., <em>VL-JEPA: Joint Embedding Predictive Architecture for Vision-language</em>（arXiv:2512.10942）Figure 4</span>
+  </figcaption>
+</figure>
+
+这个实验也暴露了方法的适用边界：它依赖「语义在时间上成段稳定」的假设，评测集中在程序性活动视频；如果视频语义高频跳变，聚类段会变短，节省的解码次数会下降<Cite n={1} />。
+
+### 4.6 Y-Encoder 与文本硬负例
+
+JEPA 不只改变预测器，也改变了文本编码器的训练信号。论文用 SugarCrepe++ 与 VISLA 两个文本硬负例基准检验 Y-Encoder<Cite n={1} />：每个样本包含同一图像的两个正描述与一个只改属性、关系或物体的负描述，模型要判断正-正相似度是否高于正-负相似度。
+
+| 模型 | SugarCrepe++ 平均 | VISLA 平均 |
+|---|---:|---:|
+| CLIP ViT-L | 44.5 | 34.5 |
+| SigLIP2 ViT-g | 56.5 | 40.4 |
+| PE-Core ViT-G | 58.6 | 38.3 |
+| **VL-JEPA_BASE** | **63.9** | **42.9** |
+| VL-JEPA_SFT | 58.4 | 39.5 |
+
+VL-JEPA_BASE 在两个基准上都高于对照，说明联合嵌入预测训练出的文本表征对细粒度语义替换更敏感<Cite n={1} />。SFT 后分数下降；从数据构成看，SFT 以 25M VQA 为主，并没有继续强调这类文本硬负例<Cite n={1} />。
+
+## 五、消融：哪些设计真的重要
+
+消融在 SFT 数据上训练 10k 步、batch size 512（约 5M 样本），报告 8 个分类数据集的平均 Top-1、8 个检索数据集的平均 Recall@1，以及 4 个 VQA 数据集的平均准确率<Cite n={1} />。
+
+| 消融组 | 设置 | 分类 | 检索 | VQA |
+|---|---|---:|---:|---:|
+| (a) 预训练 | 有第一阶段 | 49.0 | 47.5 | 46.1 |
+|  | 去掉第一阶段 | 27.3（-21.7） | 30.2（-17.3） | 42.5（-3.6） |
+| (b) Y-Encoder 学习率 | 乘子 0.05（默认） | 27.3 | 30.2 | 42.5 |
+|  | 乘子 1.00 | 23.7（-3.6） | 28.8（-1.4） | 40.7（-1.8） |
+| (c) 损失 | InfoNCE（默认） | 23.3 | 30.3 | 44.3 |
+|  | 余弦替代 InfoNCE | 16.5（-6.8） | 20.2（-10.1） | 46.6（+2.3） |
+| (d) 预测器 | 8–16 层（默认） | 27.3 | 30.2 | 42.5 |
+|  | 0–16 层 | 27.4（+0.1） | 31.0（+0.8） | 45.5（+3.0） |
+| (d) 注意力 | 双向（默认） | 27.3 | 30.2 | 42.5 |
+|  | 去掉双向注意力 | 26.7（-0.6） | 31.2（+1.0） | 40.6（-1.9） |
+| (d) 初始化 | Llama-3（默认） | 27.3 | 30.2 | 42.5 |
+|  | 不用 Llama-3 初始化 | 28.1（+0.8） | 30.4（+0.2） | 40.6（-1.9） |
+| (e) Y-Encoder | EmbeddingGemma（默认） | 19.5 | 24.1 | 42.5 |
+|  | PE-Core-G 替代 | 33.9（+14.4） | 32.0（+7.9） | 41.8（-0.7） |
+
+注意（c）组是在冻结文本编码器、去掉投影头的设置下比较损失函数，（e）组也在冻结文本编码器上只训练线性投影，因此这两组的绝对值不应与其他组直接横比；组内 delta 才是消融要看的量<Cite n={1} />。
+
+几个结论<Cite n={1} />：
+
+- **第一阶段预训练不能省**：去掉后分类掉 21.7 点、检索掉 17.3 点，说明大规模图文/视频-文本对齐是后续 SFT 的基础；
+- **Y-Encoder 不能学太快**：学习率乘子 0.05–0.10 是甜点区，1.00 或 0 都明显变差；
+- **InfoNCE 的整体最优**：余弦、L1、L2 在分类与检索上大幅落后；余弦在 VQA 上反而高 2.3 点，但它没有防崩塌项，不能直接用于解冻 Y-Encoder 的设置；
+- **预测器更深略好，但收益有限**：0–16 层在三个指标上都略好（VQA +3.0），默认仍用最后 8 层，论文没有解释这一取舍；双向注意力对 VQA 很重要（-1.9）；
+- **Llama-3 初始化主要帮 VQA**：去掉后分类/检索略升，但 VQA 掉 1.9 点；
+- **更大的文本编码器不是万能药**：PE-Core-G 把分类拉高 14.4 点、检索拉高 7.9 点，但 VQA 反而低 0.7 点。论文的判断是，文本编码器与视觉空间越对齐，分类/检索越受益；VQA 还取决于预测器与 SFT 数据<Cite n={1} />。
+
+## 六、局限与边界
+
+1. **不是通用 VLM 替代品。** 论文结论明确限定：当前没有广泛评测推理、工具使用与 agent 行为，而这些正是 token 生成式 VLM 的强项<Cite n={1} />。
+2. **规模与数据仍有差距。** 主模型 1.6B，预训练只见过约 3.3B–3.6B 视觉-语言样本；PE-Core-G 见过 86B。外观中心基准上的弱势主要来自这里<Cite n={1} />。
+3. **VQA 不是全面 SOTA。** GQA、TallyQA 上仍低于部分专用模型或更大 VLM；「与成熟 VLM 家族相当」不等于「每项都领先」<Cite n={1} />。
+4. **生成质量受解码器约束。** Y-Decoder 不参与主训练，论文没有系统报告它在长文本、数字、OCR、精确引用等细粒度任务上的保真度；嵌入预测刻意丢掉表层细节，这对语义任务有利，对逐字复述类任务可能是风险<Cite n={1} />。
+5. **InfoNCE 仍依赖负样本与 batch。** 论文把 VICReg/SIGReg 等非样本对比正则列为未来工作，没有给出在这些目标下的同等规模结果<Cite n={[1,3]} />。
+6. **选择性解码的评测面较窄。** 只在 EgoExo4D 的程序性活动视频上验证，聚类数、时间连通约束与语义跳变频率都会影响收益<Cite n={1} />。
+7. **没有完整的 scaling law。** 论文展示了参数与数据扩大带来的收益，但没有系统研究多大模型、多少数据时嵌入预测的收益开始饱和<Cite n={1} />。
+8. **视觉塔是冻结的。** X-Encoder 固定为 V-JEPA 2 ViT-L，视觉侧容量与领域适配能力受限；端到端联合训练没有在论文中展开<Cite n={[1,2]} />。
+
+## 七、FAQ
+
+**Q1：VL-JEPA 是生成模型吗？**
+
+它本身预测连续嵌入，不做自回归生成；需要文本时，才调用轻量 Y-Decoder 把嵌入读成 token。因此它同时具备「非生成式的语义预测」与「按需生成」两种形态<Cite n={1} />。
+
+**Q2：它和 CLIP 最根本的区别是什么？**
+
+CLIP 学的是「图像与文本是否配对」的联合嵌入，没有查询条件下的预测器；VL-JEPA 学的是「给定图像和问题，答案的嵌入是什么」。前者擅长检索与分类，后者还能做 VQA 与生成<Cite n={[1,4]} />。
+
+**Q3：它和 V-JEPA 2 是什么关系？**
+
+V-JEPA 2 是视频自监督模型，VL-JEPA 直接把它冻结成视觉编码器；V-JEPA 2 的预测器可以由动作条件化，用于规划，VL-JEPA 的预测器由文本查询条件化，用于通用视觉-语言任务<Cite n={[1,2]} />。
+
+**Q4：2.85× 的解码节省是怎么算的？**
+
+在 EgoExo4D 上，0.35 Hz 的选择性解码（约 2.85 秒一次）达到 1 Hz 均匀解码相同的 CIDEr，因此解码次数约为后者的 1/2.85<Cite n={1} />。
+
+**Q5：「参数少一半」是和谁比？**
+
+指受控比较中的预测器：VL-JEPA 用 0.5B 预测器，token 预测基线用 1B Llama-3.2-1B；两者共享同一个冻结视觉编码器与训练数据<Cite n={[1,6]} />。
+
+**Q6：能不能用 LeJEPA 的 SIGReg 替换 InfoNCE？**
+
+论文认为可以，因为 VL-JEPA 只要求「预测误差 + 防崩塌」两件事，任何满足这两点的损失都能接入；但当前版本没有做 SIGReg 的实验，不能把「可替换」读成「已验证等效」<Cite n={[1,3]} />。
+
+## 小结
+
+- VL-JEPA 把视觉-语言监督从 token 空间搬到连续嵌入空间：预测器在视觉表征与文本查询条件下预测答案嵌入，Y-Decoder 只在需要时解码<Cite n={1} />。
+- 受控比较显示，相同视觉编码器、数据、batch 与迭代数下，嵌入预测比 token 预测的样本效率更高：15M 样本时 CIDEr 14.8 vs 7.1，Top-5 41.0 vs 27.2，且可训练参数约为一半<Cite n={1} />。
+- 1.6B 模型在 8 个分类与 8 个检索数据集上平均超过 CLIP、SigLIP2、PE-Core；VQA 与成熟 VLM 家族相当但非全面 SOTA；WorldPrediction-WM 与动作预测上表现突出<Cite n={1} />。
+- 选择性解码利用嵌入流的语义稳定性，在 EgoExo4D 上以约 2.85× 更少的解码次数达到相近 CIDEr，为流式视频提供了不同于自回归 VLM 的推理形态<Cite n={1} />。
+- 它解决的是「监督空间与推理形态」问题，不是「通用 VLM 的全部问题」：推理、工具使用、agent 行为、细粒度生成保真度与完整 scaling 仍是开放边界<Cite n={1} />。
+
+## 参考资料
+
+<References>
+1. Chen, D., Shukor, M., Moutakanni, T., Chung, W., Yu, J., Kasarla, T., Bang, Y., Bolourchi, A., LeCun, Y., Fung, P. (2025). *VL-JEPA: Joint Embedding Predictive Architecture for Vision-language*. arXiv: [2512.10942](https://arxiv.org/abs/2512.10942). —— 主论文：联合嵌入预测目标、四组件架构、两阶段训练、分类/检索/VQA/动作预测/选择性解码实验与消融。
+2. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— VL-JEPA 的冻结视觉编码器来源，以及 EPIC-KITCHENS-100 动作预测基线；站内 [V-JEPA 2 精读](/papers/v-jepa-2)。
+3. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— SIGReg 与 JEPA 防崩塌路线，作为 VL-JEPA 可替换目标函数的参考；站内 [LeJEPA 精读](/papers/lejepa)。
+4. Radford, A. et al. (2021). *Learning Transferable Visual Models From Natural Language Supervision*. arXiv: [2103.00020](https://arxiv.org/abs/2103.00020). —— CLIP 的联合嵌入与对比学习框架，分类/检索对照基线；站内 [CLIP 精读](/papers/clip)。
+5. Tschannen, M. et al. (2025). *SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features*. arXiv: [2502.14786](https://arxiv.org/abs/2502.14786). —— 分类与检索的强基线之一。
+6. Bolya, D. et al. (2025). *Perception Encoder: The best visual embeddings are not at the output of the network*. arXiv: [2504.13181](https://arxiv.org/abs/2504.13181). —— 分类/检索对照，以及受控比较中两边共享的冻结视觉编码器。
+7. Assran, M. et al. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA，图像上的掩码表征预测。
+8. Bardes, A. et al. (2024). *Revisiting Feature Prediction for Learning Visual Representations from Video*. arXiv: [2404.08471](https://arxiv.org/abs/2404.08471). —— V-JEPA，把 JEPA 扩展到视频表征学习。
+9. Vera, M. et al. (2025). *EmbeddingGemma: Powerful and Lightweight Text Representations*. arXiv: [2509.20354](https://arxiv.org/abs/2509.20354). —— VL-JEPA 的 Y-Encoder 初始化。
+10. Grattafiori, A. et al. (2024). *The Llama 3 Herd of Models*. arXiv: [2407.21783](https://arxiv.org/abs/2407.21783). —— 预测器初始化、tokenizer 与 token embedding 来源。
+</References>

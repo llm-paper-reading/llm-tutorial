@@ -1,0 +1,269 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# 不稳定模态：逆动力学如何让 JEPA 世界模型守住控制信息
+
+四旋翼和足式机器人常工作在开环不稳定的平衡点附近：没有反馈时，一个很小的扰动会沿某些方向指数增长<Cite n={1} />。用视觉世界模型控制这类系统，表示不仅要「预测得准」，还必须保留反馈镇定所需的那部分状态信息。JEPA 提供了从像素学习表示与动力学的自然框架：编码器把观测压到潜空间，预测器在潜空间里滚动预测，再用防崩塌正则维持表征的多样性<Cite n={7,2} />。LeWM 等工作已经证明，这种配方可以从像素端到端训练，并在多个控制任务上做规划<Cite n={3} />。
+
+但这篇论文问了一个更尖锐的问题：**标准 JEPA 的训练目标，是否保证表示保留了镇定所需的控制信息？** 答案是否定的<Cite n={1} />。论文证明，下一步预测损失与 SIGReg 可以在编码器把整个不稳定子空间丢进零空间时同时取到最小值；此时潜空间没有整体崩塌，预测误差也很低，但任何只读取潜状态的控制器都无法镇定原系统。解决办法是在训练目标里加入**端点逆动力学**（endpoint inverse dynamics，EP-IDM）：从窗口首尾两个潜状态重建整段动作序列，迫使编码器保留动作能够在有限步内到达的每一个方向<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-architecture.svg" alt="JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 y_t 映射为潜状态 z_t，预测器 P 以动作为条件滚动预测未来潜状态，每一步都有预测误差；EP-IDM 解码器只接收首尾潜状态 z_t 与 z_t+H，重建整段动作序列" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 $y_t$ 映射为潜状态 $z_t$，预测器 P 以动作为条件滚动预测 $\hat{z}_{t+1},\dots,\hat{z}_{t+H}$，每一步的预测误差把预测拉向真实编码；EP-IDM 解码器只接收首尾潜状态 $z_t$ 与 $z_{t+H}$，重建整段动作序列 $\hat{a}_{t,H}$</span>
+    <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、什么是不稳定模态
+
+论文把物理系统写成离散时间动力学 $x_{t+1}=f(x_t,a_t)$，观测 $y_t=g(x_t)$，并学习编码器 $E_\theta$、动作编码器 $G_\theta$ 与潜预测器 $P_\theta$<Cite n={1} />：
+
+$$
+z_{t+1}=P_\theta\bigl(z_t,G_\theta(a_t)\bigr),\qquad z_t=E_\theta(y_t).
+$$
+
+在平衡点附近线性化后得到 $x_{t+1}=Ax_t+Ba_t$、$y_t=Cx_t$。若 $A$ 的某个特征值满足 $|\lambda|>1$，对应的特征方向就是**不稳定模态**（unstable mode）；$|\lambda|=1$ 是临界稳定模态；$|\lambda|\lt 1$ 则是稳定模态，扰动会自行衰减<Cite n={1} />。倒立摆的倒立方向、Walker2D 的行走步态、四旋翼的姿态，都属于必须持续修正的不稳定或临界方向。
+
+控制论给出的要求很直接：**看不见，就稳不住**。设 $F=WC$ 是状态到潜状态的中心化映射，论文的 Lemma 1 证明，存在只使用潜状态历史的因果控制器能渐近镇定原系统，当且仅当 $(A,F)$ 是可检测的（detectable）<Cite n={1} />。用 PBH 判据写出来，就是不存在非零向量 $v$ 同时满足
+
+$$
+Av=\lambda v,\qquad Fv=0,\qquad |\lambda|\ge 1 .
+$$
+
+换句话说，每一个不稳定或临界稳定的特征方向，都必须在编码器下保持可观测；如果某个不稳定方向被编码器压成零，那么两个真实状态相差一个 $Av=\lambda v$ 的扰动时，潜状态完全相同，控制器会给出相同动作，真实状态的差距却按 $\lambda^t$ 发散<Cite n={1} />。这一点与「表示是否整体崩塌」是两件不同的事：编码器可以保留大量稳定方向、让潜分布看起来很正常，却唯独把最需要反馈的那一维丢掉。
+
+## 二、为什么预测目标会丢掉不稳定模态
+
+标准 JEPA 世界模型的训练目标是下一步潜预测加防崩塌正则<Cite n={1,2} />：
+
+$$
+\mathcal{L}_{\mathrm{pred}}(\theta)=
+\mathbb{E}_{\tau\sim\mathcal{D}}\left[
+\frac{1}{H}\sum_{k=0}^{H-1}
+\left\|P_\theta\bigl(z_{t_\tau+k},G_\theta(a_{t_\tau+k})\bigr)-z_{t_\tau+k+1}\right\|_2^2
+\right],
+$$
+
+$$
+\min_\theta\ \mathcal{L}_{\mathrm{pred}}(\theta)+\lambda_{\mathrm{reg}}\mathcal{L}_{\mathrm{reg}}(\theta).
+$$
+
+其中 $\mathcal{L}_{\mathrm{reg}}$ 可以是 SIGReg：把潜表征的随机一维投影推成标准各向同性高斯，从而避免所有观测映射到同一个常数的「完全崩塌」<Cite n={2} />。
+
+论文的 Lemma 2 构造了一个反例：存在满足可镇定、可观测假设的开环不稳定线性系统与数据分布，使得 $\mathcal{L}_{\mathrm{pred}}$ 与 SIGReg 同时取到最小，而编码器满足 $\Phi_{\ge 1}\subset\ker(F)$——整个不稳定子空间都被丢掉<Cite n={1} />。构造方式并不复杂。把状态坐标分成不稳定块与稳定块：
+
+$$
+A=\begin{bmatrix}A_u&\Delta\\0&A_s\end{bmatrix},\qquad
+B=\begin{bmatrix}B_u\\B_s\end{bmatrix},\qquad
+x_t=\begin{bmatrix}x_{u,t}\\x_{s,t}\end{bmatrix},
+$$
+
+再取 $F=[0\ \ F_s]$，只保留稳定坐标。此时潜动力学可以写成 $z_{t+1}=F_sA_sF_s^{-1}z_t+F_sB_su_t$，只要令预测器 $A_z=F_sA_sF_s^{-1}$、$B_z=F_sB_s$，单步预测误差就精确为零；同时不稳定方向全部落在 $\ker(F)$ 里<Cite n={1} />。SIGReg 也拦不住它：取 $F_s=Q\Sigma_s^{-1/2}$，潜变量就服从标准高斯，正则项同样最小<Cite n={1} />。
+
+这个反例解释了三个直觉：
+
+- **数据本身偏向稳定方向。** 论文的合成实验用一个不对称初始分布：不稳定方向方差 $\sigma_u=0.01$，稳定方向方差 $\sigma_s=0.3$。一个避免摔坏机器的策略本来就会在平衡点附近和稳定方向上游走，很少采到能暴露不稳定方向的大偏差<Cite n={1} />。
+- **预测目标只要求「商空间」正确。** 编码器把不稳定坐标删掉后，剩下的稳定子空间仍然可以被精确预测；预测损失没有任何动力去恢复被删掉的那一维<Cite n={1} />。
+- **防崩塌正则只管分布的总体弥散。** SIGReg 要求聚合后的潜分布各向同性，但不要求保留某一个特定的物理方向；稳定块已经能提供足够的方差，正则项因此可以很小<Cite n={1} />。
+
+这就是论文所说的**不稳定模态的选择性崩塌**（collapse of unstable modes）：它不是整体表征塌成一个点，而是控制最关键的方向被悄悄删掉。Figure 2 的上排合成系统与下排线性化 CartPole 都出现了这种情况：SIG 模型学到的「主导不稳定特征向量」与真实不稳定方向明显错位，基于它设计的潜空间 LQR 把闭环轨迹送向发散<Cite n={1} />。
+
+## 三、逆动力学如何保留不稳定模态
+
+论文的修法是加一个**端点逆动力学**损失。给定窗口起点与终点潜状态 $z_{t_\tau}$、$z_{t_\tau+H}$，解码器 $D_\theta$ 要重建这 $H$ 步内的整段动作序列<Cite n={1} />：
+
+$$
+\mathcal{L}_{\mathrm{EP\text{-}IDM}}(\theta)=
+\mathbb{E}_{\tau\sim\mathcal{D}}\left[
+\frac{1}{H}\sum_{t=0}^{H-1}
+\left\|\bigl[D_\theta(z_{t_\tau},z_{t_\tau+H})\bigr]_t-a_{t_\tau+t}\right\|_2^2
+\right].
+$$
+
+它和一步逆动力学（每一步从相邻潜状态恢复动作）的关键区别在于：解码器**只能看到首尾两个潜状态**，中间的所有信息都必须由这两个端点携带<Cite n={1,8} />。如果某个方向在 $H$ 步内能被动作改变，而编码器又把它丢掉了，那么不同的动作序列会产生相同的端点潜状态，解码器就不可能把动作区分开。于是，重建损失会把「动作能够到达的方向」压回表示里。
+
+论文把这个直觉写成 Theorem 1。设 $C_H=[A^{H-1}B\ \cdots\ AB\ \ B]$ 是有限步可控性矩阵，$R_H=\mathrm{range}(C_H)$ 是 $H$ 步可达子空间；若对几乎每个初始状态，动作序列的条件支撑集包含 $\mathbb{R}^{mH}$ 中的一个非空开集（即动作有足够激励），且仿射逆动力学模型达到 $\mathcal{L}_{\mathrm{EP\text{-}IDM}}=0$，则<Cite n={1} />：
+
+$$
+\ker(F)\cap R_H=\{0\}.
+$$
+
+也就是说，编码器在 $H$ 步可达子空间上是**单射**的：任何能由动作序列在 $H$ 步内产生的状态方向，都不会被丢掉。若不稳定子空间满足 $\Phi_{\ge 1}\subseteq R_H$，立即得到 $\ker(F)\cap\Phi_{\ge 1}=\{0\}$，正好补上 Lemma 1 的可检测条件<Cite n={1} />。精确重建还要求 $\mathrm{rank}(FC_H)=mH\le\min\{d,n\}$，即潜维度要足够容纳 $H$ 步动作的独立效果。
+
+Theorem 2 进一步回答「哪些可达方向最容易被保留」。定义有限步可控性 Gramian
+
+$$
+\Pi_H=\sum_{k=0}^{H-1}A^kBB^\top(A^k)^\top ,
+$$
+
+取它的前 $r=\dim(\Phi)$ 个特征向量张成 $\hat{\Phi}$。在论文给定的温和假设下，随着 $H\to\infty$，子空间距离满足<Cite n={1} />：
+
+$$
+\left\|\sin\Theta(\hat{\Phi},\Phi)\right\|_2\to 0 .
+$$
+
+直观上，不稳定方向的影响按 $|\lambda|^H$ 指数放大，稳定方向则衰减；horizon 越长，Gramian 的主特征空间越被不稳定子空间占据。因此，**不稳定方向正是动作重建任务里最可辨识的方向**：它们对端点差异的贡献最大，逆动力学损失会优先把它们保留下来<Cite n={1} />。Theorem 2 排除了单位圆上的特征值，所以这里的 $\Phi$ 指严格不稳定子空间；临界稳定模态由 Theorem 1 的可达子空间论证覆盖。
+
+<figure className="my-6">
+  <img src="./fig-2-sig-vs-epidm.svg" alt="SIG 与 EP-IDM 在两个不稳定系统上的对比：上排为合成线性系统，下排为线性化 CartPole；左列比较学到的预测器主特征向量与真实不稳定、稳定特征向量，中列与右列分别是 SIG 与 EP-IDM 模型下潜空间 LQR 的闭环轨迹" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SIG 与 EP-IDM 在两个不稳定系统上的对比：上排为合成线性系统，下排为线性化 CartPole；左列是学到的预测器主特征向量与真实不稳定、稳定特征向量的对齐情况，中列与右列分别是 SIG 与 EP-IDM 模型下潜空间 LQR 的闭环轨迹。SIG 学到的不稳定方向明显偏离真实方向，闭环轨迹发散；EP-IDM 的方向与真实不稳定方向重合，闭环轨迹收敛</span>
+    <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 四、训练目标与实现
+
+实际训练时，论文把 EP-IDM 与预测损失联合优化，必要时再叠加 SIGReg<Cite n={1} />：
+
+$$
+\mathcal{L}(\theta)=\mathcal{L}_{\mathrm{pred}}(\theta)
++\lambda_1\mathcal{L}_{\mathrm{EP\text{-}IDM}}(\theta)
++\lambda_2\mathcal{L}_{\mathrm{reg}}(\theta).
+$$
+
+主实验里各项系数都取 1；EP-IDM 是主方法，SIGReg 只作为可加的表示正则以检验兼容性<Cite n={1} />。论文还比较了两种替代形式：一步逆动力学（IDM，从每对相邻潜状态恢复一个动作）与多步逆动力学（MS-IDM，从整条潜轨迹恢复整段动作）。三者的差别只在于解码器能看到多少潜信息，理论保证只覆盖端点形式<Cite n={1} />。
+
+模型规模不大，重点是控制诊断而不是刷榜<Cite n={1} />：
+
+- 视觉编码器是 4 层、3 个注意力头、192 维的 ViT-Tiny；输入为相邻两帧图像、帧差与当前本体感知测量，类别 token 与测量拼接后投影到 192 维潜空间。
+- 潜预测器是 6 层因果 Transformer，16 个注意力头、隐藏维 192、MLP 维 2048；动作经两层 MLP 嵌入后通过自适应层归一化调制每个 Transformer 块。
+- 动作解码器是两层、宽度 256 的 MLP；端点解码器接收 $z_t$ 与 $z_{t+H}$，一次输出 $H$ 个动作。
+- 训练用 AdamW，200 个 epoch，batch size 64，学习率 $10^{-4}$，预测 horizon $H=3$，帧间隔为 5 个仿真步。
+
+评测使用三种控制方式<Cite n={1} />：潜空间 LQR 在平衡点线性化预测器并解离散 Riccati 方程，是最直接的诊断——如果不稳定模态已经丢掉，线性化里就找不到它；CEM 与 GBP 则分别用采样和梯度，在非线性预测器上做滚动时域规划。前者检验「局部模型是否支持反馈镇定」，后两者检验「表示是否仍足以做有限步规划」。
+
+## 五、实验与关键数字
+
+论文在 MuJoCo 的三个视觉控制任务上验证：CartPole 需要镇定开环不稳定的倒立平衡点；Walker2D 需要维持由行走策略形成的极限环，同样开环不稳定；PointMaze 是开环稳定的点质量导航任务，用来检查方法会不会损害稳定系统<Cite n={1} />。
+
+### CartPole：从 0% 到 100%
+
+这是全文最干净的一组对照。从头训练的编码器与预测器上，只用预测加 SIGReg 时，潜空间 LQR 的成功率为 0%，平均达标步数比例（MFS）只有 0.202；加入 EP-IDM 后成功率达到 100%，MFS 为 0.999<Cite n={1} />。
+
+| 模型 | LQR 成功率 | LQR MFS | CEM 成功率 | GBP 成功率 |
+|---|---|---|---|---|
+| 真实动力学 | 100% | 1.000 | 100% | 100% |
+| 1SP + SIG | 0% | 0.202 | 100% | 90% |
+| MSP + SIG | 0% | 0.247 | 100% | 100% |
+| 1SP + EP-IDM | 100% | 0.999 | 100% | 100% |
+| MSP + EP-IDM + SIG | 100% | 0.996 | 100% | 100% |
+
+一个容易被忽略的细节是：**SIG 模型在 CEM 与 GBP 下也能成功**<Cite n={1} />。这并不矛盾。CEM 与 GBP 直接优化有限步动作序列，可以靠反复重规划绕开局部模型的缺陷；LQR 依赖平衡点附近的线性化，正好把「不稳定方向没被保留」暴露出来。Figure 4 把差别画得更直接：1SP+SIG 与 MSP+SIG 的状态范数在 300 步内持续增长，1SP+EP-IDM 与 MSP+EP-IDM+SIG 则把范数压到 $10^{-5}$ 以下<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-4-cartpole-norm.svg" alt="CartPole 在 300 步闭环中的状态范数：左图为 1SP+SIG 与 1SP+EP-IDM 的对比，右图为 MSP+SIG 与 MSP+EP-IDM+SIG 的对比；SIG 模型的状态范数持续增长，EP-IDM 模型收敛到极小值" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">CartPole 在 300 步闭环中的状态范数：左图 1SP+SIG 的 $\|x_t\|_2$ 持续增长，1SP+EP-IDM 把它压到 $10^{-5}$ 量级；右图 MSP+SIG 同样发散，而 MSP+EP-IDM+SIG 保持收敛。虚线是成功率判定阈值 0.7</span>
+    <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 4</span>
+  </figcaption>
+</figure>
+
+### Walker2D：保住行走极限环
+
+Walker2D 的难点不是单个平衡点，而是一个必须持续修正的周期轨道。Figure 5 比较右髋关节角度与角速度的相图：真实 MuJoCo 动力学形成清晰的闭合带，1SP+EP-IDM 保留了周期结构与幅值范围；1SP+SIG 与 MSP+SIG 的轨迹杂乱发散，形不成极限环<Cite n={1} />。
+
+| 模型 | 平均速度（m/s） | 前向位移（m） | 终止躯干高度（m） |
+|---|---|---|---|
+| 真实动力学 | 3.61 | 14.43 | 1.21 |
+| 1SP + SIG | 0.08 | 0.06 | 0.98 |
+| MSP + SIG | 0.46 | 0.66 | 0.85 |
+| 1SP + EP-IDM | 2.91 | 9.15 | 0.92 |
+
+在潜空间 iCEM 下，1SP+EP-IDM 的平均速度达到 2.91 m/s、前向位移 9.15 m，而两个 SIG 基线几乎没有向前走（0.06 m 与 0.66 m）<Cite n={1} />。这说明逆动力学保留的不只是「单个不稳定特征向量」，还包括行走轨道上控制相关的那部分动力学。
+
+<figure className="my-6">
+  <img src="./fig-5-walker-phase.svg" alt="Walker2D 右髋关节角度与角速度相图：真实动力学、1SP+EP-IDM、1SP+SIG 与 MSP+SIG 的 500 步闭环轨迹对比；EP-IDM 保留闭合的行走极限环，SIG 模型的轨迹杂乱" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Walker2D 右髋关节角度-角速度相图：GT 是 MuJoCo 真实动力学，1SP+EP-IDM 保留了行走极限环的周期结构与幅值范围，1SP+SIG 与 MSP+SIG 的轨迹杂乱、无法形成闭合环</span>
+    <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 5</span>
+  </figcaption>
+</figure>
+
+### PointMaze：稳定任务不被拖累
+
+PointMaze 没有不稳定模态，是检验「加了逆动力学会不会把稳定任务弄坏」的对照。从头训练时，所有动作重建变体的 CEM 成功率都不低于 90%，LQR 成功率不低于 70%；MSP+SIG 的对应数字是 90% 与 60%<Cite n={1} />。也就是说，EP-IDM 没有以牺牲稳定任务为代价换取不稳定任务上的收益。
+
+### 冻结编码器：只能整形，不能无中生有
+
+论文还把视觉主干换成冻结的 DINOv2 与 iBOT，只训练投影器与动力学。结果分化明显：iBOT + MSP + PR-EP-IDM 取得 100% 的 LQR 与 CEM 成功率；DINOv2 的所有配置都得不到能镇定的 LQR 控制器<Cite n={1} />。作者进一步测量了编码器增益：在平衡点附近做零动作 rollout，iBOT 的潜位移与物理位移之比约为 1.02–1.11 倍，DINOv2 则把同样的扰动放大约 22–26 倍<Cite n={1} />。DINOv2 为图像区分度训练，几个像素的变化就可能被 CLS token 完全分开；预测器很难把这样的表示压成一个稳定的平衡点。逆动力学可以把主干已经保留的控制信息「挑」出来，但无法恢复主干已经丢掉的信息<Cite n={1} />。
+
+## 六、消融
+
+**逆动力学的具体形式。** 在 CartPole 上，EP-IDM 与「一步 + 多步」联合目标都取得 100% 的 LQR、CEM、GBP 成功率；在 MSP + EP-IDM 上再加 SIGReg 也不掉点（LQR 100%，MFS 0.996）<Cite n={1} />。这说明起作用的是「用动作重建约束表示」这一共性，端点形式并不是唯一可用的实现；论文的理论保证则只针对端点形式。
+
+**动作上下文长度。** 把预测器看到的动作数从 1 增到 5，从头训练的模型没有明显收益；使用冻结 iBOT 时，更长的动作上下文有时能改善规划<Cite n={1} />。作者没有把上下文长度当作主要杠杆。
+
+**观测输入。** 去掉图像、只留本体感知时，Transformer 预测器 + 1SP + EP-IDM 仍有 80% 的 LQR 成功率与 100% 的 CEM 成功率，但换成 MLP 预测器后 LQR 降到 0%——表示足够并不等于局部动力学拟合得够准<Cite n={1} />。反过来，在冻结 iBOT 的配置下去掉本体感知，所有规划器的成功率都变成 0%，说明当前的图像编码器与短时序上下文还无法只从像素可靠恢复速度信息<Cite n={1} />。
+
+**长程闭环误差。** 沿真实 LQR 轨迹比较解码后的物理状态误差：1SP+EP-IDM 在整个 horizon 上贴近真实轨迹；MSP+EP-IDM 的误差随步数稳定增长；MSP+EP-IDM+SIG 把误差控制在有界范围内<Cite n={1} />。多步预测本身并不能消除不稳定系统对模型误差的放大，表示正则在这里起的是互补作用。
+
+## 七、局限
+
+- **理论只覆盖线性系统。** Lemma 1、Lemma 2、Theorem 1、Theorem 2 都在线性动力学与仿射编码器下成立；非线性视觉任务只有实验证据，没有对应的有限样本保证<Cite n={1} />。
+- **依赖动作激励。** Theorem 1 要求数据中的动作序列在条件支撑集上包含开集；如果采集数据几乎没有探索某些方向，逆动力学也看不到它们<Cite n={1} />。
+- **精确重建是理想情形。** 当 $mH>d$ 时，任意动作序列不可能被精确恢复，EP-IDM 只能作为软归纳偏置；论文没有给出非零重建误差下的定量界<Cite n={1} />。
+- **理论 horizon 与实验 horizon 有落差。** Theorem 2 讨论 $H\to\infty$，实验统一取 $H=3$；更长的 horizon 是否能在更难的任务上稳定优化，论文没有系统回答<Cite n={1} />。
+- **规模与评测范围有限。** 任务都是低维 MuJoCo 控制，评测为十个初始条件、单个训练随机种子（42）；没有真实机器人闭环，也没有高维视觉 locomotion 或灵巧操作<Cite n={1} />。
+- **对本体感知的依赖。** 去掉本体感知后冻结 iBOT 配置全部失败，说明方法目前更像「视觉 + 状态」的世界模型，而不是纯像素方案<Cite n={1} />。
+- **规划代价仍然简单。** 主要使用终端潜目标匹配，复杂任务可能需要阶段代价、学习到的潜奖励或状态解码器<Cite n={1} />。
+
+## 八、与站内工作的关系
+
+- **SADL**：SADL 讨论的是 JEPA 编码器的「供给」约束——末端正则的梯度可能到不了编码器，表征会被跨样本共享分量主导（见 [SADL 精读](/papers/sadl)）<Cite n={5} />。本文讨论的是另一种失败：整体分布并未崩塌，但控制最关键的不稳定方向被选择性删掉。两者共同说明，防崩塌正则只能保证「不塌成一个点」，不能保证「留下对下游有用的信息」。
+- **LeWM**：LeWM 用下一帧嵌入预测加 SIGReg，从像素端到端训练稳定的 JEPA 世界模型（见 [LeWM 精读](/papers/lewm)）<Cite n={3} />。本文可以看作给这条路线补上一个控制论缺口：SIGReg 负责整体分布，EP-IDM 负责动作可达方向；两者在 MSP + EP-IDM + SIG 的组合里并不冲突。
+- **H-JEPA**：H-JEPA 在 DROID 真实机器人视频上发现，纯预测目标会把背景编码好、把机器人丢掉，加入逆动力学损失后才能扩展（见 [H-JEPA 精读](/papers/h-jepa)）<Cite n={4} />。本文为这个经验现象提供了控制论解释，并把逆动力学从「一步」推广到「首尾端点重建整段动作」，给出可达子空间与不稳定子空间的收敛结论。
+- **LeJEPA**：SIGReg 来自 [LeJEPA](/papers/lejepa) 的各向同性高斯正则<Cite n={2} />；本文的 Lemma 2 正是用「稳定块已经足够各向同性」来构造反例，说明该正则的盲区。
+- **DINO-WM**：DINO-WM 在冻结的预训练视觉特征上学习动力学并做零样本规划<Cite n={6} />；本文把它作为外部基线，并借 DINOv2 与 iBOT 的对比说明冻结主干的局部增益会直接影响能否设计出镇定控制器。
+
+## 九、常见误解 FAQ
+
+**Q1：不稳定模态崩塌，是不是就是表征崩塌？**
+
+不是。整体崩塌指编码器把几乎所有观测映射到同一个常数，协方差为零；本文的失败模式是编码器保留了大量变化，甚至潜分布仍然各向同性，只是把 $|\lambda|\ge 1$ 的那几个方向放进了零空间<Cite n={1} />。前者可以被 SIGReg 拦住，后者不能。
+
+**Q2：预测误差很低，为什么还不能镇定？**
+
+因为预测误差是在数据分布上度量的。数据里不稳定方向的偏差很少、很小，编码器删掉它几乎不增加平均损失；但闭环控制恰恰要靠这个方向上的反馈来抑制扰动<Cite n={1} />。低预测误差与「局部模型支持镇定」是两个不同的要求。
+
+**Q3：EP-IDM 和普通的一步逆动力学有什么区别？**
+
+一步 IDM 从相邻两个潜状态恢复一个动作，监督是局部的；EP-IDM 只给首尾两个潜状态，要求一次恢复整段 $H$ 个动作<Cite n={1,8} />。后者逼着端点携带整段动作的效果，理论上能保证 $H$ 步可达子空间上的单射性。实验里两者在 CartPole 上都能到 100%，但只有端点形式有 Theorem 1 的保证。
+
+**Q4：既然 CEM 和 GBP 用 SIG 模型也能成功，为什么还需要 EP-IDM？**
+
+CEM 与 GBP 通过反复重规划，可以在局部模型不准确时仍找到可行动作；LQR 直接检验平衡点附近的线性化是否包含不稳定方向，因此把问题暴露得最清楚<Cite n={1} />。当任务需要真正的反馈镇定、局部线性化或更少的在线搜索时，表示里有没有这个方向就变得关键；Walker2D 上 9.15 m 与 0.06 m 的规划差距也说明非线性重规划并不能完全补偿。
+
+**Q5：推理时需要动作吗？**
+
+不需要。动作只在训练时用于预测损失与逆动力学重建；部署时仍然是「编码当前观测 → 在潜空间里优化或规划动作」<Cite n={1} />。
+
+**Q6：换成冻结的 DINOv2 也能救回来吗？**
+
+不能保证。逆动力学可以把投影器整形，让主干已经保留的控制信息显现出来；如果主干本身把微小物理差异放大 20 多倍、或已经丢掉了相关方向，单靠损失项无法恢复<Cite n={1} />。论文里 iBOT 成功、DINOv2 失败，正好说明这一点。
+
+## 小结
+
+- 不稳定模态是线性化动力学中 $|\lambda|\ge 1$ 的特征方向；反馈控制器要镇定系统，编码器必须让这些方向保持可观测<Cite n={1} />。
+- 下一步潜预测加 SIGReg 可以在不稳定子空间整体落入编码器零空间时仍取到最小损失——这是选择性崩塌，不是整体崩塌<Cite n={1,2} />。
+- EP-IDM 从首尾潜状态重建整段动作；精确重建保证编码器在 $H$ 步可达子空间上单射，而 Gramian 的主特征空间随 $H$ 增大收敛到不稳定子空间<Cite n={1} />。
+- CartPole 上潜空间 LQR 成功率从 0% 提到 100%；Walker2D 前向位移从 0.06 m 提到 9.15 m；PointMaze 等稳定任务不被拖累<Cite n={1} />。
+- 方法仍有明确边界：理论限于线性系统，依赖动作激励，实验规模小、horizon 短，且需要本体感知；真实机器人闭环与更高维视觉控制是下一步<Cite n={1} />。
+
+## 参考资料
+
+<References>
+1. Toso, L. F., LeCun, Y., Anderson, J., Bounou, O. (2026). *Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models*. arXiv: [2610.07540](https://arxiv.org/abs/2610.07540). —— 主论文：不稳定模态选择性崩塌的反例、EP-IDM 的定义与两个定理、CartPole / Walker2D / PointMaze 实验、冻结编码器与消融，Figures 1/2/4/5 与 Tables 1/2/3/5/9。
+2. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— SIGReg 各向同性高斯正则；本文用它作为标准 JEPA 的防崩塌项，并在 Lemma 2 中说明它的盲区。
+3. Maes, L., Le Lidec, Q., Scieur, D., LeCun, Y., Balestriero, R. (2026). *LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels*. arXiv: [2603.19312](https://arxiv.org/abs/2603.19312). —— 从像素端到端训练的稳定 JEPA 世界模型，本文讨论的「预测 + SIGReg」标准配方的代表工作。
+4. Zhang, W., Terver, B., Rabbat, M., LeCun, Y., Balestriero, R. (2026). *H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning*. arXiv: [2610.06805](https://arxiv.org/abs/2610.06805). —— 分层 JEPA 世界模型；在 DROID 上加入逆动力学损失的经验发现，是本文控制论分析的相关实证背景。
+5. Sun, J., Feng, Y., Liu, M. et al. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596). —— 从编码器「供给容量」角度分析 JEPA 表征崩塌，与本文的选择性崩塌形成互补。
+6. Zhou, G., Pan, H., LeCun, Y., Pinto, L. (2025). *DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning*. ICML 2025, arXiv: [2411.04983](https://arxiv.org/abs/2411.04983). —— 冻结预训练视觉特征上的潜动力学与零样本规划，本文的外部基线。
+7. Assran, M., Duval, Q., Misra, I., Bojanowski, P., Vincent, P., Rabbat, M., LeCun, Y., Ballas, N. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. CVPR 2023, arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA：在潜空间预测被掩码目标而非重建像素，是 JEPA 路线的源头之一。
+8. Ivashkov, P., Balestriero, R., Schölkopf, B. (2026). *Sensorimotor World Models: Perception for Action via Inverse Dynamics*. arXiv: [2606.20104](https://arxiv.org/abs/2606.20104). —— 用一步逆动力学防止表征崩塌的先行工作；本文把逆动力学推广到端点重建整段动作，并给出控制论保证。
+</References>

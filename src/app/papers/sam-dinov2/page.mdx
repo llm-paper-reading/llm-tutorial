@@ -1,0 +1,415 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# SAM 与 DINOv2：视觉基础模型的两条路线
+
+2023 年，Meta 同时推动了两个视觉基础模型方向：
+
+- **SAM（Segment Anything Model）**：把分割变成可提示任务，用 11M 图像、1.1B masks 训练，零样本迁移到新分布<Cite n={1} />；
+- **DINOv2**：用自监督学习一套通用视觉特征，冻结 backbone 的线性探针就能跨任务使用<Cite n={2} />。
+
+两者代表了两条不同的「基础模型」思路：SAM 是**任务专用但可提示**，DINOv2 是**任务无关的通用表征**。这篇笔记分别拆解它们的任务定义、模型结构、数据工程与评估方式，最后把两条路线放在一起比较。
+
+> 📌 前置：Transformer 基础见 [Transformer](/papers/attention-transformer)，ViT 的 patch 化见 [ViT](/papers/vit)，图文对比学习见 [CLIP](/papers/clip)；DINOv2 的冻结特征评估可以与 CLIP 的零样本迁移对照阅读。
+
+<figure className="my-6">
+  <img src="./fig-1-overview.svg" alt="SA 项目的三个组成部分：(a) 可提示分割任务，输入图像与点、框、mask 或文本提示，输出有效 mask；(b) SAM 模型，由 image encoder、prompt encoder 与轻量 mask decoder 组成；(c) 数据引擎与 SA-1B 数据集，包含 11M 图像与 1.1B masks" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SA 项目的三个组成部分：(a) 可提示分割任务，输入图像与点、框、mask 或文本提示，输出有效 mask；(b) SAM 模型，由 image encoder、prompt encoder 与轻量 mask decoder 组成；(c) 数据引擎与 SA-1B 数据集，包含 11M 图像与 1.1B masks</span>
+    <span className="figure-caption-source">图源：Kirillov et al., <em>Segment Anything</em>（arXiv:2304.02643）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、SAM 的任务定义：把分割改写成可提示任务
+
+### 1.1 什么是他提示分割
+
+传统分割任务通常有固定定义：语义分割给每个像素一个类别，实例分割给每个物体一个 mask 与类别，交互式分割则给定点击或框、返回目标物体。SAM 提出的 **promptable segmentation** 更一般<Cite n={1} />：
+
+> 给定一张图像和一个提示（prompt），返回一个在该提示下有效的分割 mask。
+
+提示可以是：
+
+- **稀疏提示**：前景/背景点、边界框、自由文本；
+- **稠密提示**：一个粗略的 mask。
+
+这里的「有效」不要求唯一。一个点可能落在衣服上，也可能落在人身上；一个框可能包含单个物体，也可能包含一组物体。SAM 不假设提示足够明确，而是要求模型在歧义下给出合理的多个答案。
+
+### 1.2 歧义感知：一次输出三个 mask
+
+为了处理歧义，SAM 让 mask decoder 同时输出多个 mask。默认是三个，分别对应「整体、部分、子部分」这类嵌套结构<Cite n={1} />。训练时，模型对每个预测 mask 都计算损失，但只从损失最小的那个 mask 回传梯度。推理时，每个 mask 附带一个预测 IoU，用来排序置信度。
+
+这个设计看起来只是「多输出几个头」，实际影响很大：
+
+1. 单点提示不再被迫平均掉所有可能物体；
+2. 用户可以在三个候选里选最符合意图的那个；
+3. 数据引擎可以自动用置信度过滤高质量 mask。
+
+### 1.3 与语义/实例分割的区别
+
+SAM 不是语义分割模型，也不是全景分割模型。它不输出类别，只输出「属于某个物体」的 mask；它也不保证枚举图像中的所有物体，除非你用足够密的网格点去提示<Cite n={1} />。论文明确说，如何用简单提示实现语义分割与全景分割仍是一个开放问题。
+
+因此，把 SAM 当成「万能分割」会失望；把它当成「可提示的 mask 生成器」才符合它的设计目标。
+
+## 二、SAM 架构：重编码器 + 轻提示 + 快解码器
+
+SAM 的结构由三部分组成：image encoder、prompt encoder、mask decoder<Cite n={1} />。整体思路是「图像只编码一次，提示可以反复查询」，从而支持交互式使用。
+
+<figure className="my-6">
+  <img src="./fig-4-architecture.svg" alt="SAM 架构：重量级 image encoder 对图像编码一次，输出图像嵌入；prompt encoder 编码点、框、mask 与文本提示；轻量 mask decoder 通过双向交叉注意力融合图像与提示，输出多个 mask 及各自的置信度" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">SAM 架构：重量级 image encoder 对图像编码一次，输出图像嵌入；prompt encoder 编码点、框、mask 与文本提示；轻量 mask decoder 通过双向交叉注意力融合图像与提示，输出多个 mask 及各自的置信度</span>
+    <span className="figure-caption-source">图源：Kirillov et al., <em>Segment Anything</em>（arXiv:2304.02643）Figure 4</span>
+  </figcaption>
+</figure>
+
+### 2.1 Image encoder：ViT-H/16
+
+SAM 的 image encoder 是一个 MAE 预训练的 ViT-H/16<Cite n={[1,5]} />。输入统一缩放到 $1024\times1024$，输出 $64\times64$ 的图像 embedding。为了兼顾高分辨率与计算量，ViT 使用 $14\times14$ 的窗口注意力，并在四个等间隔位置插入全局注意力块。
+
+ViT 的 patch 化与 Transformer 骨干来自 ViT<Cite n={6} />；MAE 的掩码预训练则提供了更强的初始化<Cite n={5} />。这两项工作构成了 SAM 视觉主干的直接基础。
+
+image encoder 是重量的：每张图像只跑一次，但计算成本远高于后面的提示编码与 mask 解码。论文给出的数字是，prompt encoder 与 mask decoder 在浏览器 CPU 上约 **50ms** 就能输出 mask，而 image encoder 需要 GPU 或更强的 CPU<Cite n={1} />。
+
+### 2.2 Prompt encoder：点、框、mask 与文本
+
+不同提示走不同编码路径<Cite n={1} />：
+
+- **点**：位置编码 + 可学习的前景/背景类型 embedding；
+- **框**：左上角与右下角两个点，用位置编码表示；
+- **mask**：先下采样 4 倍，再用两层 $2\times2$ stride-2 卷积与 $1\times1$ 卷积压到 256 维；
+- **文本**：用 CLIP 文本编码器<Cite n={7} />。
+
+稀疏提示的 embedding 与稠密提示的 embedding 相加后，作为 mask decoder 的 prompt token。位置编码会被反复加回，让 decoder 在每一层都能访问提示的几何位置。
+
+### 2.3 Mask decoder：两层的轻量 Transformer
+
+mask decoder 只有两层 Transformer block，embedding 维 256，8 个注意力头，MLP 内部维 2048<Cite n={1} />。它做两件事：
+
+1. **prompt 到 image 的交叉注意力**：让提示 token 查询图像 embedding；
+2. **image 到 prompt 的交叉注意力**：让图像 token 查询提示，确定哪些区域与提示相关。
+
+输出端有多个 output token，每个 token 经过一个 3 层 MLP，生成一组动态线性分类器权重，再与上采样后的图像 embedding 做逐点乘积，得到 mask。上采样用两层 $2\times2$ 转置卷积，把 64×64 恢复到 256×256，再与原始输入对齐。
+
+decoder 的计算量不到 image encoder 的 1%，因此可以反复调用：用户每点一下，只跑一次轻量 decoder，而不是重新编码整张图<Cite n={1} />。
+
+### 2.4 训练：模拟交互式分割
+
+SAM 的训练目标是「给定提示，预测正确 mask」，但训练数据不是固定的「图像 + 单个 mask」，而是模拟交互过程<Cite n={1} />：
+
+1. 随机选一个前景点或边界框作为初始提示；
+2. 预测 mask 后，在预测与真值的误差区域再采样一个点，作为下一个提示；
+3. 重复 8 次采样，再加 2 次不提供新信息的 refinement 迭代；
+4. 总共 11 轮，让模型学会利用历史 mask 逐步修正。
+
+损失是 focal loss 与 dice loss 的线性组合。对于多个输出 mask，只对损失最小的那个回传梯度。这种训练方式让 SAM 在推理时能自然支持「点几下逐步修正」的交互。
+
+## 三、数据引擎与 SA-1B：11M 图像、1.1B masks
+
+SAM 的另一半贡献是数据。分割 mask 不像图文对那样在互联网上大量存在，因此团队构建了一个 **data engine**，让模型与标注共同迭代<Cite n={1} />。
+
+### 3.1 三个阶段
+
+| 阶段 | 方式 | 规模 | 累计 |
+|---|---|---|---:|
+| Assisted-manual | 标注员用 SAM 辅助点击/刷子标注 | 120K 图像，4.3M masks | 4.3M |
+| Semi-automatic | 先自动检测置信 mask，再让标注员补充遗漏物体 | 增加 180K 图像，5.9M masks | 10.2M |
+| Fully automatic | 32×32 网格点提示 + 置信度/稳定性过滤 + NMS | 11M 图像，1.1B masks | 1.1B |
+
+第一阶段平均每张图 20 个 mask，标注速度从每 mask 34 秒降到 14 秒；第二阶段把每张图的 mask 数提高到 72 个；第三阶段完全自动，最终 99.1% 的 mask 由模型自动生成<Cite n={1} />。
+
+### 3.2 SA-1B 的规模与质量
+
+SA-1B 包含 **11M 张图像、1.1B 个 mask**，平均每张图约 100 个 mask<Cite n={1} />。图像平均分辨率约 $3300\times4950$，发布时把最短边下采样到 1500 像素；人脸与车牌做了模糊处理。
+
+质量方面，团队随机抽了 500 张图、约 50K 个 mask，让专业标注员修正，再计算自动 mask 与修正 mask 的 IoU：94% 的 pair 超过 90% IoU，97% 超过 75% IoU<Cite n={1} />。作为对照，此前工作估计的人际标注一致性是 85–91% IoU。也就是说，自动 mask 的质量已经接近人工标注。
+
+### 3.3 数据规模的影响
+
+论文的消融显示<Cite n={1} />：
+
+- 用全部三个阶段的数据与只用自动阶段的数据，最终效果接近；
+- 只用约 10% 的 SA-1B（约 1M 图像）与用全部 11M 图像，效果可比；
+- image encoder 从 ViT-B 到 ViT-H 有明显提升，但 ViT-H 相对 ViT-L 只有边际收益，论文认为继续放大 image encoder 暂时不划算。
+
+这给出一个很实用的结论：SA-1B 的价值主要在**多样性**，而不是「必须用完 11M 张」。对资源有限的团队，1M 图像是一个合理的实践起点。
+
+## 四、零样本结果：能迁移，但不是万能
+
+### 4.1 五个零样本任务
+
+SAM 在 23 个分割数据集上做零样本评估，覆盖医学、遥感、街景、室内、水下等分布<Cite n={1} />。评估包括五类任务：
+
+1. **单点有效 mask**：给一个前景点，预测该点所属物体的 mask；
+2. **边缘检测**：用 mask 边界做边缘图；
+3. **物体候选**：用网格点生成大量 mask，作为 object proposal；
+4. **实例分割**：把 SAM 的 mask 与检测器结合；
+5. **文本到 mask**：用 CLIP 文本 embedding 作为提示，探索开放词汇分割。
+
+在单点提示下，SAM 在 23 个数据集上的平均 mIoU 优于此前最强的交互式分割器 RITM；随着提示点增多，两者的差距缩小，SAM 逐渐趋于持平<Cite n={1} />。论文的解释是：单点提示本身有歧义，SAM 的多 mask 输出与大规模训练让它在歧义下更稳；但当提示足够多、任务变成高精度交互式分割时，专门为交互优化的方法仍然更强。
+
+### 4.2 零样本的边界
+
+「零样本」在这里指的是**不在下游数据集上训练或微调**，而不是「不需要任何适配」。实际使用时仍然需要<Cite n={1} />：
+
+- 设计合适的提示策略（点、框、网格密度）；
+- 选择三个 mask 中的哪一个；
+- 对专业领域做阈值、后处理或微调。
+
+论文也明确承认，SAM 在医学、遥感等专业领域的表现不如领域专用工具；文本到 mask 只是探索性结果，不够鲁棒。
+
+### 4.3 SAM 的局限
+
+SAM 论文列出的局限可以归纳为五条<Cite n={1} />：
+
+1. **细结构**：会漏掉细小的结构，边界不如「放大再分割」的方法锐利；
+2. **小连通域**：有时会幻觉出小的、不连通的组件；
+3. **多点交互**：当用户提供很多点时，专用交互式分割方法可能更好；
+4. **实时性**：prompt 与 decoder 很快，但重量级 image encoder 让整体不是实时；
+5. **任务范围**：文本到 mask 不鲁棒，语义/全景分割的提示设计仍不清楚。
+
+此外，论文还做了公平性分析：在感知性别、年龄与肤色分组上，SAM 的分组差异大多不显著，但在服装等类别上存在偏差迹象<Cite n={1} />。这提醒我们，基础模型的「通用」不等于「无偏」。
+
+### 4.4 后续：SAM 2 把提示扩展到视频
+
+SAM 2 把「可提示分割」从图像扩展到视频：输入视频与提示，输出整个视频中的 mask，并用 memory 机制保持跨帧一致性<Cite n={8} />。这延续了 SAM 的任务定义，但把评估与模型设计都推到了时序维度。本文主要讨论初代 SAM，SAM 2 只作为路线演进的参照。
+
+## 五、DINOv2：不要任务，只要特征
+
+### 5.1 目标：冻结特征就能用
+
+DINOv2 的目标与 SAM 相反：它不解决某个具体任务，而是训练一套**通用视觉特征**，让下游任务在冻结 backbone 的情况下，只接一个线性分类器或轻量 head 就能工作<Cite n={2} />。
+
+这个目标有三个含义：
+
+- **任务无关**：训练时没有分割、检测、深度等标签；
+- **特征通用**：同一套特征要能用于分类、分割、深度、检索；
+- **冻结可用**：评估时 backbone 不更新，避免「微调后才好用」的假象。
+
+### 5.2 自监督目标：DINO + iBOT
+
+DINOv2 的训练目标由两部分组成<Cite n={[2,3,4]} />：
+
+1. **图像级自蒸馏（DINO）**：学生网络与教师网络看同一张图的不同视图，学生预测教师的输出分布；教师由学生的指数移动平均更新<Cite n={3} />；
+2. **patch 级掩码建模（iBOT）**：随机遮住一部分 patch，让学生在遮住的位置预测教师在该位置的 token 分布<Cite n={4} />。
+
+DINO 的损失可以写成交叉熵：
+
+$$
+\mathcal{L}_{\mathrm{DINO}}
+=-\sum_{x}\sum_{k} p_t(k\mid x)\log p_s(k\mid x),
+$$
+
+其中 $p_t$ 是教师经过 centering 与 sharpening 后的分布，$p_s$ 是学生分布。centering 防止某个维度主导，sharpening 防止分布塌缩。
+
+iBOT 的损失作用在 masked patch 上：
+
+$$
+\mathcal{L}_{\mathrm{iBOT}}
+=-\sum_{i\in\mathcal{M}}\sum_{k}
+p_t(k\mid x_i)\log p_s(k\mid \tilde{x}_i),
+$$
+
+其中 $\mathcal{M}$ 是被遮住的 patch 集合，$\tilde{x}_i$ 是学生看到的可见 patch。图像级目标学全局语义，patch 级目标学局部细节，两者互补。
+
+### 5.3 稳定训练的四个细节
+
+DINOv2 在 DINO 与 iBOT 之上加了几个关键改动<Cite n={2} />：
+
+- **Untied heads**：DINO head 与 iBOT head 不共享参数，避免两个目标互相牵制；
+- **SwAV centering**：用 Sinkhorn-Knopp 式的中心化稳定教师分布；
+- **KoLeo 正则**：鼓励特征在空间中均匀分布，防止少数维度聚集；
+- **高分辨率适配**：先在较低分辨率训练，再在 518×518 上短时间适配，提升密集任务表现。
+
+KoLeo 正则的形式是
+
+$$
+\mathcal{L}_{\mathrm{KoLeo}}
+=-\frac{1}{n}\sum_{i=1}^{n}\log\left(d_{i,n}\right),
+$$
+
+其中 $d_{i,n}$ 是第 $i$ 个特征到最近邻特征的距离。最小化它等价于让最近邻尽量远，从而把特征「摊开」。
+
+这些改动单独看都不复杂，但组合起来解决了自监督训练的几个老问题：特征塌缩、局部信息不足、训练不稳定。
+
+## 六、LVD-142M： curation 比堆数据更重要
+
+DINOv2 没有直接拿未筛选的网络图片训练，而是构建了一个 curated 数据集 **LVD-142M**<Cite n={2} />。流程如下：
+
+1. **收集未筛选数据**：从公开网页抓取图像，去重、NSFW 过滤、人脸模糊，得到 1.2B 张唯一图像；
+2. **准备 curated seeds**：使用 ImageNet-22k、ImageNet-1k、Google Landmarks 与若干细粒度数据集作为「好数据」的参照；
+3. **自监督检索**：用一个在 ImageNet-22k 上预训练的 ViT-H/16 计算图像 embedding，对未筛选数据做 k-means 聚类，再从与 seed 最近的簇中检索图像；
+4. **去重与平衡**：对检索结果再做近邻去重，避免某个域过度代表。
+
+最终得到 142M 张图像。整个 curation 过程在 20 个节点、每节点 8 张 V100-32GB 上跑不到两天<Cite n={2} />。这个成本说明：DINOv2 的「无监督」指的是**不需要人工标签**，不是「不需要数据处理」。
+
+论文的消融显示，在相同训练迭代下，LVD-142M 上训练的 ViT-g 在多数基准上优于 ImageNet-22k 上训练的 ViT-g<Cite n={2} />。数据多样性带来的收益，超过了单纯增加模型规模。
+
+## 七、模型与训练：ViT-g/14 与效率工程
+
+DINOv2 提供 ViT-S/B/L/g 四种规模，patch size 统一为 14，最大的 **ViT-g/14 约 1.1B 参数**<Cite n={2} />。ViT-g 的结构与 ViT 家族一致，只是更深更宽；它沿用 ViT 的 patch 化与 Transformer block 设计<Cite n={6} />。
+
+训练层面的工程优化包括<Cite n={2} />：
+
+- **FlashAttention**：降低注意力显存占用；
+- **序列打包**：把短序列拼进同一个 batch，提高 GPU 利用率；
+- **高效 stochastic depth**：减少随机深度带来的额外开销；
+- **FSDP**：分片参数、梯度与优化器状态，支持十亿参数级训练；
+- **蒸馏**：先用 ViT-g 训练，再把能力蒸馏到 ViT-S/B/L，让小模型也获得强特征。
+
+论文报告，蒸馏后的 ViT-L 在 12 个基准上全面优于从零训练的 ViT-L，有时甚至超过教师模型<Cite n={2} />。这意味着 DINOv2 不只是一组权重，也是一套可复用的训练配方。
+
+<figure className="my-6">
+  <img src="./fig-2-scaling.svg" alt="DINOv2 随参数规模扩展的表现：在 ImageNet 分类、分割、单目深度、分类、细粒度分类、实例检索、ImageNet-A 与视频理解等 8 个基准上，DINOv2 的冻结特征随 FLOPs 增加而提升，并在多数任务上达到或超过弱监督基线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DINOv2 随参数规模扩展的表现：在 ImageNet 分类、分割、单目深度、分类、细粒度分类、实例检索、ImageNet-A 与视频理解等 8 个基准上，DINOv2 的冻结特征随 FLOPs 增加而提升，并在多数任务上达到或超过弱监督基线</span>
+    <span className="figure-caption-source">图源：Oquab et al., <em>DINOv2: Learning Robust Visual Features without Supervision</em>（arXiv:2304.07193）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 八、冻结特征评估：线性探针能到多高
+
+### 8.1 ImageNet 线性分类
+
+DINOv2 的核心评估是「冻结 backbone + 线性分类器」。ViT-g/14 在 ImageNet-1k 上取得 **86.5%** 的线性探针 Top-1 准确率，kNN 为 83.5%<Cite n={2} />。
+
+与弱监督模型对比<Cite n={2} />：
+
+| 模型 | 架构 | 数据 | 文本监督 | ImageNet 线性 | ImageNet-V2 |
+|---|---|---|---:|---:|---:|
+| CLIP | ViT-L/14 | WIT-400M | 是 | 84.3 | 75.3 |
+| OpenCLIP | ViT-G/14 | LAION-2B | 是 | 86.2 | 77.2 |
+| EVA-CLIP | ViT-g/14 | 私有混合 | 是 | 86.4 | 77.4 |
+| iBOT | ViT-L/16 | ImageNet-22k | 否 | 82.3 | 72.4 |
+| **DINOv2** | **ViT-g/14** | **LVD-142M** | **否** | **86.5** | **78.4** |
+
+几个读法：
+
+- 相对此前最好的自监督特征（iBOT ViT-L/16），线性探针提升 **4.2 个百分点**；
+- 相对 OpenCLIP ViT-G/14 高 0.3 个百分点，相对 EVA-CLIP 高 0.1 个百分点；
+- 在 ImageNet-V2 上比 EVA-CLIP 高约 1 个百分点，说明泛化优势更明显；
+- 这些数字都是**冻结特征 + 线性头**，没有微调 backbone。
+
+### 8.2 微调是可选的
+
+论文还做了有监督微调的 sanity check：ViT-g/14 在 224 分辨率下从 86.5% 提升到 88.5%（+2.0），在 448 下从 86.7% 提升到 88.9%（+2.2）<Cite n={2} />。提升幅度不大，说明 DINOv2 的特征本身已经很强，微调不是获得好结果的必要条件。
+
+这对工程实践很重要：如果你的数据量不大，冻结特征 + 线性头往往比端到端微调更稳、更便宜；如果数据量足够，微调还能再涨一点。
+
+### 8.3 密集任务与检索
+
+DINOv2 不只在分类上强。论文在 12 个基准上评估，包括<Cite n={2} />：
+
+- **语义分割**：在 ADE20K 上接线性分割头；
+- **单目深度**：接线性深度头，或用 DPT decoder；
+- **实例检索**：Oxford-M、Oxford-H 等；
+- **细粒度分类**：iNaturalist 系列；
+- **视频理解**：SSv2 等。
+
+论文报告，DINOv2 在密集预测任务上接线性头即可取得有竞争力的结果，在检索任务上优势尤其明显<Cite n={2} />。这与自监督目标的性质一致：patch 级 iBOT 损失迫使模型保留局部信息，而全局 DINO 损失保证语义一致性。
+
+<figure className="my-6">
+  <img src="./fig-1-pca.png" alt="DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系</span>
+    <span className="figure-caption-source">图源：Oquab et al., <em>DINOv2: Learning Robust Visual Features without Supervision</em>（arXiv:2304.07193）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 九、两条路线的对比
+
+### 9.1 一张表看清差异
+
+| 维度 | SAM | DINOv2 |
+|---|---|---|
+| 目标 | 可提示分割 | 通用视觉表征 |
+| 监督信号 | 1.1B mask（99.1% 自动生成） | 自监督，无人工标签 |
+| 训练数据 | SA-1B，11M 图像 | LVD-142M，142M 图像 |
+| 骨干 | ViT-H/16，MAE 预训练 | ViT-S/B/L/g，patch 14 |
+| 输入 | 图像 + 点/框/mask/文本 | 图像 |
+| 输出 | 多个 mask + IoU 分数 | 图像/patch 特征 |
+| 使用方式 | prompt 推理 | 冻结特征 + 线性/轻量 head |
+| 强项 | 零样本分割、交互式标注 | 跨任务特征、检索、密集预测 |
+| 主要成本 | 重量级 image encoder | 数据 curation 与十亿参数训练 |
+
+### 9.2 它们不是替代关系
+
+SAM 与 DINOv2 解决的是不同问题<Cite n={[1,2]} />：
+
+- SAM 的输出是**任务结果**：一个 mask；
+- DINOv2 的输出是**中间表示**：一组特征。
+
+因此，两者可以组合。例如：
+
+1. 用 DINOv2 特征做图像检索、聚类或分类，先找到候选区域；
+2. 用 SAM 对候选区域做精细分割；
+3. 用 DINOv2 的 patch 特征做语义匹配，用 SAM 的 mask 做边界。
+
+也可以把 DINOv2 作为分割模型的初始化，再利用分割标签微调。不过要注意：SAM 原论文的 image encoder 是 MAE 预训练的 ViT-H，不是 DINOv2；「用 DINOv2 替换 SAM 编码器」是需要重新训练与评估的工程选择，不是论文结论<Cite n={[1,5]} />。
+
+### 9.3 与 CLIP 的关系
+
+CLIP 用 4 亿图文对做对比学习，把图像与文本映射到同一空间<Cite n={7} />。它和 DINOv2 的差异在于监督信号：
+
+- CLIP 有文本监督，擅长零样本文本查询与开放词汇分类；
+- DINOv2 没有文本监督，擅长纯视觉的密集特征与检索；
+- 两者可以互补：CLIP 提供语言对齐，DINOv2 提供空间细节。
+
+SAM 的文本提示使用 CLIP 文本编码器<Cite n={[1,7]} />，这本身就是一个组合例子：视觉分割主干与语言编码器各自独立训练，再在 prompt encoder 处拼接。
+
+## 十、局限与影响
+
+### 10.1 SAM 的工程局限
+
+1. **编码器太重**：ViT-H/16 在 1024×1024 上跑一次的成本不低，端侧部署需要蒸馏或量化<Cite n={1} />；
+2. **提示依赖**：没有提示就不能自动枚举所有物体；网格点提示会产生大量候选，需要 NMS 与置信度过滤；
+3. **专业领域**：医学、遥感、显微镜等分布外数据仍需要适配或微调；
+4. **语义缺失**：SAM 不输出类别，不能直接替代语义/全景分割；
+5. **文本提示弱**：文本到 mask 只是探索性结果，鲁棒性有限。
+
+### 10.2 DINOv2 的工程局限
+
+1. **任务头仍需设计**：通用特征不等于通用模型，下游仍要接线性头、分割头或深度头<Cite n={2} />；
+2. **数据 curation 成本**：LVD-142M 的构建需要大规模检索、去重与聚类，不是「拿原始网络数据直接训」；
+3. **训练成本**：ViT-g/14 是十亿参数级模型，完整复现需要大量 GPU；
+4. **偏差仍在**：论文的公平性分析显示，DINOv2 在非洲区域的性能比欧洲低 25.7%，高收入家庭与低收入家庭之间的差距达 31.7%<Cite n={2} />；
+5. **不生成图像**：DINOv2 是判别式表征，不提供生成能力。
+
+### 10.3 对视觉基础模型的影响
+
+两篇工作共同推动了视觉模型的范式变化<Cite n={[1,2]} />：
+
+- 从「一个任务一个模型」转向「一个 backbone + 少量适配」；
+- 从「人工标注每个任务」转向「大规模数据 + 可提示/自监督目标」；
+- 从「只看分类准确率」转向「冻结特征在密集任务、检索与分布偏移上的表现」。
+
+SAM 证明了**任务可以被重新定义**：把分割变成可提示任务，就能用统一模型覆盖大量下游场景。DINOv2 证明了**特征可以被独立训练**：不依赖任何任务标签，也能得到接近弱监督模型的通用表示。两条路线合在一起，构成了视觉基础模型的两个基本方向。
+
+## 十一、小结
+
+- **SAM 是可提示分割模型**：image encoder（ViT-H/16）+ prompt encoder + 轻量 mask decoder，一次编码、多次提示，decoder 约 50ms 输出多个 mask<Cite n={1} />；
+- **SA-1B 是数据工程的核心**：11M 图像、1.1B masks，99.1% 自动生成，平均每图约 100 个 mask，质量接近人工标注<Cite n={1} />；
+- **SAM 的零样本能力有边界**：23 个数据集上单点提示优于 RITM，但细结构、专业领域、文本提示与实时性仍是局限<Cite n={1} />；
+- **DINOv2 是自监督通用特征**：DINO 图像级目标 + iBOT patch 级目标 + KoLeo 正则，在 LVD-142M 上训练 ViT-g/14（约 1.1B 参数）<Cite n={2} />；
+- **冻结特征足够强**：ViT-g/14 的 ImageNet 线性探针达到 86.5%，超过 OpenCLIP ViT-G/14 与 EVA-CLIP，且微调只带来约 2 个点的额外提升<Cite n={2} />；
+- **两条路线互补**：SAM 输出任务结果，DINOv2 输出中间表示；可以组合，但不能互相替代<Cite n={[1,2]} />；
+- **共同代价**：大规模数据、十亿参数训练与数据 curation 成本，是把视觉模型做成「基础模型」必须支付的账单<Cite n={[1,2]} />。
+
+如果把 CLIP 也算进来，视觉基础模型在 2023 年形成了三条清晰的分支：语言监督的图文对齐（CLIP）、任务定义驱动的可提示分割（SAM）、无标签的通用表征（DINOv2）。它们各自解决不同层面的问题，而真正的通用视觉系统，很可能是这些分支的组合。
+
+## 参考资料
+
+<References>
+1. Kirillov, A. et al. (2023). *Segment Anything*. ICCV 2023. arXiv: [2304.02643](https://arxiv.org/abs/2304.02643). —— 主论文：可提示分割任务、SAM 架构、数据引擎、SA-1B（11M 图像 / 1.1B masks）、23 数据集零样本评估、局限与公平性分析，以及 Figure 1/4。
+2. Oquab, M. et al. (2024). *DINOv2: Learning Robust Visual Features without Supervision*. TMLR 2024. arXiv: [2304.07193](https://arxiv.org/abs/2304.07193). —— 主论文：DINO + iBOT 自监督目标、KoLeo 正则、LVD-142M、ViT-g/14、线性探针评估、公平性分析与 Figure 1/2。
+3. Caron, M. et al. (2021). *Emerging Properties in Self-Supervised Vision Transformers*. ICCV 2021. arXiv: [2104.14294](https://arxiv.org/abs/2104.14294). —— DINO 的图像级自蒸馏目标与教师-学生框架，DINOv2 的第一项目标来源。
+4. Zhou, J. et al. (2022). *iBOT: Image BERT Pre-Training with Online Tokenizer*. ICLR 2022. arXiv: [2111.07832](https://arxiv.org/abs/2111.07832). —— iBOT 的 patch 级掩码建模目标，DINOv2 的第二项目标来源。
+5. He, K. et al. (2022). *Masked Autoencoders Are Scalable Vision Learners*. CVPR 2022. arXiv: [2111.06377](https://arxiv.org/abs/2111.06377). —— MAE 掩码预训练，SAM image encoder 的初始化方式；也用于理解 DINOv2 与 MAE 路线的差异。
+6. Dosovitskiy, A. et al. (2021). *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale*. ICLR 2021. arXiv: [2010.11929](https://arxiv.org/abs/2010.11929). —— ViT 的 patch 化与 Transformer 骨干，SAM 与 DINOv2 的共同基础。
+7. Radford, A. et al. (2021). *Learning Transferable Visual Models From Natural Language Supervision*. ICML 2021. arXiv: [2103.00020](https://arxiv.org/abs/2103.00020). —— CLIP 文本编码器用于 SAM 的文本提示；也是 DINOv2 在冻结特征评估中对照的弱监督路线。
+8. Ravi, N. et al. (2024). *SAM 2: Segment Anything in Images and Videos*. arXiv: [2408.00714](https://arxiv.org/abs/2408.00714). —— SAM 2 把可提示分割扩展到视频，作为 SAM 路线后续演进的参照。
+</References>

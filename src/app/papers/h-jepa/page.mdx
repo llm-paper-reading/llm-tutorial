@@ -1,0 +1,303 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# H-JEPA：把世界模型拆成时间尺度上的层级
+
+JEPA 世界模型不重建像素、也不需要奖励，而是在潜空间里预测被掩码的未来状态<Cite n={8} />。近两年的动作条件 JEPA 已经能在学到的潜空间里做零样本规划：DINO-WM 在冻结的预训练特征上学习动力学<Cite n={9} />，V-JEPA 2 在视频预训练之后接动作条件预测<Cite n={3} />，PLDM 与 LeWM 则把编码器和预测器放在一起端到端训练<Cite n={5,4} />。
+
+这些模型大多只在**一个潜空间、一个时间尺度**上预测和规划<Cite n={1} />。这会带来两个问题。第一，长程任务要展开很多细粒度步骤，预测误差逐步累积，动作搜索空间也随 horizon 增长。第二，同一个潜空间既要支撑低层动力学，又要承担目标匹配；一个保留了所有快速变化细节的表示，可能很擅长预测下一帧，却在目标比状态更抽象时给出很差的代价信号——比如目标是「到达某个位置」，而不是「匹配某个姿态」<Cite n={1} />。
+
+H-JEPA 的做法是把这份工作拆给不同层级：每一层都是动作条件的 JEPA，但高层在自己的潜空间里、以更粗的时间步预测更远的未来<Cite n={1} />。高层保留在它的预测 horizon 内仍然可预测的慢特征，丢弃快速变化、难以预测的细节；低层则保留细节，负责短程预测和底层控制。规划自上而下进行：顶层朝最终目标优化，它预测出的状态序列成为下一层的子目标，逐级递归，直到最底层输出原始动作<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-overview.svg" alt="H-JEPA 的分层规划与成功率-计算量曲线：左侧三层结构分别以 20、10、5 个环境步为预测跨度，顶层朝目标规划，其预测状态逐级作为下层子目标；右侧在 Visual AntMaze 上，三层 H-JEPA 的成功率随规划计算量上升最快，二层次之，平坦 LeWM 最低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">H-JEPA 的分层规划与成功率-计算量曲线：左侧三层结构分别以 20、10、5 个环境步为预测跨度，顶层朝目标规划，其预测状态逐级作为下层子目标；右侧在 Visual AntMaze 上，三层 H-JEPA 的成功率随规划计算量上升最快，二层次之，平坦 LeWM 最低</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 1</span>
+  </figcaption>
+</figure>
+
+论文给出四点贡献<Cite n={1} />：
+
+1. 提出一种端到端训练分层 JEPA 世界模型的方法；
+2. 证明当数据中的因素以分离的时间尺度演化时，高层会丢弃自己 horizon 内无法预测的快特征、保留慢特征；
+3. 在更少测试时计算下，分层规划优于单层规划，并把收益拆成「更抽象的目标代价」与「时间分解」两个机制；
+4. 加入逆动力学项后，方法可以扩展到场景、光照和物体每回合都变化的 DROID 真实机器人视频。
+
+## 一、问题：为什么单一时间尺度不够
+
+可以把现有路线按「潜空间是否分层」和「时间是否分层」两个维度摆开<Cite n={1} />：
+
+| 路线 | 潜空间 | 时间尺度 | 规划方式 |
+|---|---|---|---|
+| LeWM（平坦基线） | 单一 | 单步 | 在同一个潜空间里做梯度规划 |
+| HWM | 共享，高层编码器是恒等映射 | 多 horizon | 分层规划，但各层在同一潜空间 |
+| H-JEPA | 每层独立学习 | 高层 stride 更大 | 顶层目标 → 逐级子目标 |
+
+HWM 已经把 horizon 拆开，但它不同 horizon 的预测器共享同一个潜空间，因此只能分解时间，不能在不同抽象层级上匹配目标<Cite n={6,1} />。H-JEPA 的关键区别是：**每一层都有自己的状态编码器、动作编码器和预测器**，高层不是「在同一个空间里看更远」，而是「在另一个更抽象的空间里看更远」<Cite n={1} />。
+
+这个设计与大脑皮层的多时间尺度结构相呼应：更高层区域的内在时间尺度更慢<Cite n={1} />。论文并不把这一类比当作证据，而是把它作为架构选择的背景。
+
+## 二、方法：逐层构建动作条件 JEPA
+
+### 2.1 状态与动作如何向上抽象
+
+设 $o_t$ 是观测，$a_t$ 是从 $o_t$ 到 $o_{t+1}$ 的动作块。第 1 层把观测编码为潜状态，把动作编码为动作嵌入<Cite n={1} />：
+
+$$
+z_t^{(1)} = E^{(1)}(o_t), \qquad a_t^{(1)} = A^{(1)}(a_t).
+$$
+
+对第 $\ell > 1$ 层，状态编码器与动作编码器都从下一层的潜变量中池化时间窗口<Cite n={1} />：
+
+$$
+z_t^{(\ell)} = E^{(\ell)}\left(z_{t s_\ell :\, t s_\ell + w_\ell}^{(\ell-1)}\right), \qquad
+a_t^{(\ell)} = A^{(\ell)}\left(a_{t s_\ell + w_\ell - 1 :\, (t+1) s_\ell + w_\ell - 1}^{(\ell-1)}\right).
+$$
+
+这里有两个独立的超参数<Cite n={1} />：
+
+- **stride $s_\ell$**：上层的一个时间步对应下层 $s_\ell$ 步，决定窗口向前推进多远；
+- **window $w_\ell$**：每个上层状态概括多少个下层步，决定窗口覆盖多宽。
+
+动作编码器聚合的是 $s_\ell$ 个下层动作嵌入，与 $w_\ell$ 无关，因此它覆盖的是从当前锚点状态到下一个上层状态的完整转移<Cite n={1} />。所有实验都取 $w_\ell = 1$，所以上层状态编码器实际上是逐点的；$s_\ell = 2$，即每往上一层，单次预测覆盖的环境步数翻倍<Cite n={1} />。
+
+### 2.2 每一层都是一个 JEPA
+
+每一层在自己的潜空间里独立训练。给定 $c_\ell$ 个上下文潜状态，预测器 $F^{(\ell)}$ 预测未来的潜状态，单步训练使用 teacher forcing 的潜预测损失<Cite n={1} />：
+
+$$
+\mathcal{L}_{\mathrm{pred}}^{(\ell)} =
+\frac{1}{c_\ell}\sum_{\tau=1}^{c_\ell}
+\left\| F^{(\ell)}\left(z_{<\tau}^{(\ell)}, a_{<\tau}^{(\ell)}\right) - z_{\tau+1}^{(\ell)} \right\|_2^2 .
+$$
+
+仅有预测损失会塌缩，因此每层还加一个 SIGReg 正则项。SIGReg 来自 LeJEPA，用随机方向投影把 embedding 分布推向各向同性高斯，从而在没有 stop-gradient、EMA teacher 等启发式的情况下防止表征崩塌<Cite n={2} />。第 $\ell$ 层的总目标是<Cite n={1} />：
+
+$$
+\mathcal{L}^{(\ell)} = \mathcal{L}_{\mathrm{pred}}^{(\ell)} + \lambda_\ell\, \mathrm{SIGReg}\left(Z^{(\ell)}\right),
+$$
+
+其中 $Z^{(\ell)}$ 把该层一个 batch、所有时间位置的 embedding 摊平成一个矩阵<Cite n={1} />。
+
+整个层级是**端到端**训练的：上层目标的梯度会穿过下层的编码器，因此下层并不是先冻结、再被上层消费，而是会为了「让上层能预测」而调整自己的表示<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-training.svg" alt="H-JEPA 的层级构建与逐层训练：左侧在 stride 为 2、window 为 1 时，第 2 层对第 1 层每隔一个状态做逐点编码，并聚合中间的动作嵌入；右侧每一层用自己的预测器预测下一潜状态，并用 SIGReg 正则化编码状态，总损失为预测损失加正则项" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">H-JEPA 的层级构建与逐层训练：左侧在 stride 为 2、window 为 1 时，第 2 层对第 1 层每隔一个状态做逐点编码，并聚合中间的动作嵌入；右侧每一层用自己的预测器预测下一潜状态，并用 SIGReg 正则化编码状态，总损失为预测损失加正则项</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 2</span>
+  </figcaption>
+</figure>
+
+### 2.3 规划：顶层定目标，下层跟子目标
+
+规划时，当前观测和目标观测会自底向上编码到每一层，得到初始状态 $\{z_0^{(\ell)}\}$ 和目标状态 $\{g^{(\ell)}\}$<Cite n={1} />。顶层先优化一段宏动作，使自己的最终预测尽量接近目标潜状态：
+
+$$
+a_{0:H_L-1}^{(L),*} = \arg\min_{a_{0:H_L-1}^{(L)}} \left\| \hat{z}_{H_L}^{(L)} - g^{(L)} \right\|_2^2 .
+$$
+
+顶层预测出的状态序列，随后成为下一层的子目标。对第 $\ell < L$ 层，先选择要对齐多少个子目标 $1 \le K_{\ell+1} \le H_{\ell+1}$，再把本层 horizon 设为覆盖相应编码窗口的长度；本层预测经上层编码器 $E^{(\ell+1)}$ lift 到上层潜空间后，与子目标比较<Cite n={1} />：
+
+$$
+a_{0:H_\ell-1}^{(\ell),*} = \arg\min_{a_{0:H_\ell-1}^{(\ell)}}
+\left[
+\left\| \tilde{z}_{K_{\ell+1}}^{(\ell+1)} - \hat{z}_{K_{\ell+1}}^{(\ell+1),*} \right\|_2^2
++ \beta \sum_{i=1}^{K_{\ell+1}-1}
+\left\| \tilde{z}_i^{(\ell+1)} - \hat{z}_i^{(\ell+1),*} \right\|_2^2
+\right].
+$$
+
+两端的设置分别对应两种控制方式<Cite n={1} />：
+
+- **闭环**：$K_{\ell+1}=1$，只匹配上层预测的第一个子目标，执行一小段动作后重新观测、重新规划；
+- **开环**：$K_{\ell+1}=H_{\ell+1}$，匹配整段子目标；$\beta=0$ 时只看终点，$\beta>0$ 时也约束中间子目标。
+
+每一层都用梯度下降优化动作序列，第 1 层输出的就是环境可执行的原始动作<Cite n={1} />。
+
+## 三、实验设置
+
+论文在四个模拟环境和一套真实机器人数据上评测<Cite n={1} />：
+
+| 环境 | 类型 | 任务 |
+|---|---|---|
+| FourRoomDistractors | 导航 | 四房间中控制 agent，同时有独立移动、偶尔瞬移的 distractor |
+| Visual AntMaze | 导航 | 四足蚂蚁在迷宫中导航 |
+| Push-T | 操作 | 推动 T 形方块到目标位姿 |
+| OGBench Cube | 操作 | 抓起并放置方块 |
+| DROID | 真实机器人视频 | 场景、光照、相机位姿与物体每回合都变化 |
+
+第 1 层直接使用 LeWM：ViT-Tiny 编码器取 `[CLS]` token 作为全局表示，接因果 Transformer 预测器<Cite n={4,1} />。更高层用两层 MLP 编码器和因果 Transformer 预测器，stride 为 2、window 为 1；每个环境内所有层共享同一个 SIGReg 系数<Cite n={1} />。模型最多训练到四层<Cite n={1} />。
+
+评测指标有两个<Cite n={1} />：
+
+- 模拟环境看**成功率**，同时扫描 planner TFLOPs/episode，比较成功率-计算量的 Pareto 前沿；
+- DROID 没有模拟器，无法执行计划，改用**Fréchet fidelity**：比较计划的三维末端执行器路径与专家路径的离散 Fréchet 距离。0% 相当于机械臂完全不动，100% 相当于专家路径，负值比不动还差。
+
+## 四、结果：更高成功率，更少规划计算
+
+### 4.1 深度带来的 Pareto 改进
+
+在 FourRoom、Visual AntMaze 和 OGBench Cube 上，每增加一层（最多三层），成功率-计算量前沿都整体向左上移动：**同样计算量下成功率更高，达到同样成功率所需计算更少**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-6-results.svg" alt="四个模拟环境上的规划结果：上排为成功率随 planner TFLOPs 的变化，三层 H-JEPA 在 FourRoom、AntMaze 与 Cube 上把 Pareto 前沿推向左上；下排为成功率随层级数的变化，AntMaze 上三层 H-JEPA 明显高于共享潜空间的 HWM，Push-T 则在三层后下降" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">四个模拟环境上的规划结果：上排为成功率随 planner TFLOPs 的变化，三层 H-JEPA 在 FourRoom、AntMaze 与 Cube 上把 Pareto 前沿推向左上；下排为成功率随层级数的变化，AntMaze 上三层 H-JEPA 明显高于共享潜空间的 HWM，Push-T 则在三层后下降</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 6</span>
+  </figcaption>
+</figure>
+
+最醒目的数字来自 Visual AntMaze：平坦 LeWM 的成功率是 **18.0% ± 3.5%**，三层 H-JEPA 达到 **73.3% ± 3.5%**，而且规划计算更少<Cite n={1} />。在 AntMaze 上，三层 H-JEPA 的成功率接近共享潜空间 HWM 的两倍<Cite n={1} />。
+
+Push-T 是例外：两层 H-JEPA 在每个预算下都不低于 LeWM，但三层模型即使给足计算也表现很差<Cite n={1} />。论文把原因归到数据：训练 clip 必须落在同一 episode 内，而 Push-T 的 episode 相对训练三层模型所需的最小 clip 数太短，三层模型每个 epoch 只能看到 LeWM **58%** 的转移；另外三个环境在三层时仍保留 75–88%<Cite n={1} />。
+
+### 4.2 共享潜空间 vs 独立潜空间
+
+为了单独检验「表示分层」的贡献，论文让 HWM 使用与 H-JEPA 相同的实现、数据和训练设置，只把第 1 层以上的编码器换成恒等映射——于是所有层仍在同一个潜空间里预测和规划<Cite n={1} />。
+
+结果是<Cite n={1} />：
+
+- AntMaze 上 H-JEPA 的优势最大，三层时接近 HWM 的两倍；
+- Cube 上 H-JEPA 也更高，但幅度较小；
+- FourRoom 与 Push-T 上两种层级表现相近；
+- HWM 在所有四个环境都高于平坦 LeWM，说明**即使没有表示分层，时间分解本身也有收益**。
+
+这组对照把两种机制分开了：时间分解普遍有用，独立潜空间则在目标更抽象的环境里额外加分。
+
+### 4.3 只换代价空间，也能提升
+
+论文进一步做了一个很干净的消融：冻结第 1 层的动力学和规划器，只改变计算目标代价所用的潜空间<Cite n={1} />。做法是把预测和真实目标都通过上层编码器投影到第 $k$ 层，再测距离；由于 $w_\ell=1$，单个第 1 层潜变量可以逐点投影到任意上层<Cite n={1} />。
+
+在 Visual AntMaze 上，成功率如下（%，均值 ± SE，三个种子）<Cite n={1} />：
+
+| 代价空间 | 2 层模型 | 3 层模型 | 4 层模型 |
+|---|---:|---:|---:|
+| 第 1 层原生代价 | 23.3 ± 3.3 | 16.7 ± 1.8 | 10.0 ± 0.0 |
+| 投影到第 2 层 | 31.3 ± 2.7 | 20.7 ± 4.8 | 20.7 ± 1.8 |
+| 投影到第 3 层 | — | 22.0 ± 2.3 | 21.3 ± 4.7 |
+| 投影到第 4 层 | — | — | 26.7 ± 2.9 |
+| 完整分层规划 | **39.3 ± 3.7** | **73.3 ± 3.5** | **63.3 ± 7.7** |
+
+对每个多层模型，至少有一个上层代价能超过原生第 1 层代价；在原生空间表现越差的地方，投影收益越大<Cite n={1} />。最好的投影规划器在每个测试深度上都超过单独训练的 LeWM 基线（18.0%）<Cite n={1} />。这说明**即使不让上层生成子目标、只把目标代价换到更抽象的空间，表示分层本身就能帮助规划**。
+
+## 五、机制：高层到底丢了什么、又保留了什么
+
+### 5.1 选择性地丢弃快特征
+
+论文用冻结表示上的线性/MLP probe 测量各层还能恢复哪些实体，指标是方差归一化的 NMSE：接近 1 相当于只会预测边际均值，接近 0 表示能准确恢复<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-4-abstraction.svg" alt="层级越深，快变实体越难恢复而慢变实体保持可恢复：左侧 Visual AntMaze 中蚂蚁的身体状态 NMSE 从第 1 层到第 4 层明显上升，而位置始终接近 0；中间 FourRoom 中 distractor 位置误差上升、ego 位置保持接近 0；右侧为三个层级的像素解码，蚂蚁腿姿逐渐模糊、distractor 逐渐消失，但 agent 仍可见" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">层级越深，快变实体越难恢复而慢变实体保持可恢复：左侧 Visual AntMaze 中蚂蚁的身体状态 NMSE 从第 1 层到第 4 层明显上升，而位置始终接近 0；中间 FourRoom 中 distractor 位置误差上升、ego 位置保持接近 0；右侧为三个层级的像素解码，蚂蚁腿姿逐渐模糊、distractor 逐渐消失，但 agent 仍可见</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 4</span>
+  </figcaption>
+</figure>
+
+在四层 H-JEPA 上，AntMaze 的身体状态 NMSE 从第 1 层的约 0.05 升到第 4 层的约 0.81，而蚂蚁位置始终接近 0；FourRoom 的 distractor 位置从约 0.07 升到约 0.58，ego 位置始终接近 0<Cite n={1} />。像素解码也显示同样趋势：蚂蚁的腿姿逐层模糊，蓝色 distractor 逐层淡出，而红色 agent 仍然可见<Cite n={1} />。
+
+论文把这种「选择性抽象」与数据的时间频率差联系起来：计算数据集中最快与最慢变化状态分量的特征频率（谱质心）之比，比值越大，第 2 层对快实体的误差上升越明显，而慢实体的误差基本保持第 1 层水平<Cite n={1} />。频率差低于约 2× 时，选择性抽象很弱；Push-T 与 Cube 这类操作数据集的频率差较小，因此几乎没有这种分层抽象<Cite n={1} />。
+
+机制解释是 JEPA 的联合优化：预测误差梯度穿过编码器，每个层级被鼓励保留「在自己的 horizon 内可预测」的特征，抽象掉不可预测的部分<Cite n={1} />。四足蚂蚁的关节配置振荡得比全局位置快得多，长 horizon 下更难预测，因此在高层被丢弃<Cite n={1} />。
+
+### 5.2 更抽象的空间给出更平滑的代价
+
+论文把每个潜空间里「到某个锚点的距离」可视化出来<Cite n={1} />。在迷宫中，一个好的代价应该近似于绕过墙的最短路径长度。三层模型里，第 1 层的距离在远离锚点后几乎恒定，梯度规划器只有在接近目标时才有信号；更高层的代价则沿走廊平滑上升，锚点周围还有更大的低代价区域<Cite n={1} />。
+
+这解释了为什么只换代价空间就能提升：高层在更长 horizon 上预测，既促进了抽象，也让远距离目标的代价更有信息量<Cite n={1} />。
+
+### 5.3 时间分解让子目标代价更单调
+
+分层规划还把长任务拆成短子问题。当低层只跟踪上层计划的前缀（$K_{\ell+1} < H_{\ell+1}$）时，每个候选只需要更少的 rollout 步，动作搜索也被限制在更短 horizon 内<Cite n={1} />。
+
+论文用 Spearman 相关性衡量「代价是否随时间单调下降」：在四个模拟环境上，H-JEPA 的低层跟踪子目标的单调性为 **0.89–1.00**，而平坦规划器的全 horizon 目标代价只有 **0.48–0.75**<Cite n={1} />。也就是说，长程目标代价即使沿专家轨迹也可能停滞甚至上升，而子目标代价提供了更一致的进度信号<Cite n={1} />。
+
+## 六、DROID：场景一变，就需要逆动力学
+
+模拟环境固定相机与背景，DROID 则每个 episode 都换场景、光照、相机位姿和物体<Cite n={[1,7]} />。这时纯预测目标会出现一种「慢特征崩塌」：背景是容易预测的，机器人只有给定动作才可预测；编码器可能干脆保留场景身份、丢掉机器人<Cite n={1} />。论文给出了一个构造，说明当正则项只看到 embedding 的边际分布时，这种解总是可行<Cite n={1} />；这与慢特征分析中的失败模式相关<Cite n={10} />。
+
+解决办法是在每层目标里加入逆动力学损失：用一个逆动力学头从相邻两个状态表示回归它们之间的动作<Cite n={1} />：
+
+$$
+\mathcal{L}_{\mathrm{idm}}^{(\ell)} =
+\frac{1}{T-1}\sum_{t=1}^{T-1}\frac{1}{d_a}
+\left\| I^{(\ell)}\left(z_t^{(\ell)}, z_{t+1}^{(\ell)}\right) - \mathrm{sg}\left[a_t^{(\ell)}\right] \right\|_2^2 .
+$$
+
+在第 1 层，回归目标是原始动作；在更高层，目标是池化后的宏动作，且被 stop-gradient 断开，梯度只通过两个状态回流到编码器<Cite n={1} />。论文指出，逆动力学在 PLDM 等工作中已经用过，但据其所知还没有与 SIGReg 搭配，因此两个系数是一起交叉验证的<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-9-droid.svg" alt="DROID 上的逆动力学与分层收益：左上为固定场景的 OGBench Cube，左下为场景、光照、相机与物体都变化的 DROID；右上柱状图显示无逆动力学时慢特征崩塌、保真度为 0，加入后单层 LeWM 达到 34，两层 HWM 为 35，两层 H-JEPA 为 40；右下曲线显示 H-JEPA 在更低规划计算下取得更高保真度" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DROID 上的逆动力学与分层收益：左上为固定场景的 OGBench Cube，左下为场景、光照、相机与物体都变化的 DROID；右上柱状图显示无逆动力学时慢特征崩塌、保真度为 0，加入后单层 LeWM 达到 34，两层 HWM 为 35，两层 H-JEPA 为 40；右下曲线显示 H-JEPA 在更低规划计算下取得更高保真度</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 9</span>
+  </figcaption>
+</figure>
+
+结果很直接：没有逆动力学项时模型崩塌，Fréchet fidelity 为 **0**；加入后单层 LeWM 达到 **34**，两层 HWM 为 **35**，两层 H-JEPA 为 **40**<Cite n={1} />。H-JEPA 在更低的规划预算下取得更高保真度；作为参照的冻结编码器世界模型（JEPA-WM、V-JEPA 2-AC）需要多几个数量级的计算，保真度反而更低<Cite n={1} />。
+
+DROID 上的增益同时来自两个杠杆：更抽象的表示让代价更合理，时间分解降低规划计算<Cite n={1} />。这也是论文认为「表示分层」不只是时间分解的另一种说法的主要证据之一。
+
+## 七、边界与局限
+
+- **层级深度不是免费的**。Push-T 的三层模型只看到 LeWM 58% 的转移，四层更只剩 14%，成功率随深度下降<Cite n={1} />。分层需要足够长的 episode 和足够多的同 episode clip。
+- **选择性抽象依赖时间尺度分离**。在频率差较小的操作数据集上，高层几乎不丢快特征，表示分层带来的收益也随之消失<Cite n={1} />。
+- **模拟环境仍是固定相机与背景**。DROID 虽然多样，但只做离线规划评估，不能执行计划，也没有闭环物理机器人实验；论文把「迁移到真实机器人闭环控制」列为下一步<Cite n={1} />。
+- **层级是固定 stride 的**。论文提出未来可以改用可变时长分段，而不是固定 $s_\ell$，这可能带来更好的表示或子目标<Cite n={1} />。
+- **需要动作标签**。训练依赖带动作的轨迹，不能直接用于无动作视频；作者把「从无动作视频学习层级」列为未来方向<Cite n={1} />。
+- **规模仍有限**。定量结果来自三个训练种子，规划器是基于梯度的局部优化；计算量以 TFLOPs/episode 计，和具体实现、硬件与求解器设置相关<Cite n={1} />。
+
+## 八、与站内工作的关系
+
+- **LeJEPA**：H-JEPA 每一层的防崩塌正则都直接用 SIGReg，来自 [LeJEPA](/papers/lejepa) 的各向同性高斯理论<Cite n={2} />；区别是 LeJEPA 关心单层表征学习，H-JEPA 关心多层世界模型与规划。
+- **V-JEPA 2**：[V-JEPA 2](/papers/v-jepa-2) 先在大规模视频上预训练，再用少量机器人数据做动作条件后训练<Cite n={3} />；H-JEPA 则从像素端到端训练编码器与预测器，并在 DROID 上把冻结编码器的 V-JEPA 2-AC 作为计算量参照<Cite n={1} />。
+- **INTACT**：INTACT 试图把「意图到动作」学成一个无搜索的算子，部署时直接出动作（见站内 [INTACT 精读](/papers/intact-jepa)）；H-JEPA 仍在线做梯度规划，但通过层级把搜索空间和 horizon 降下来。两者一个去搜索、一个让搜索更便宜。
+- **LeWM**：既是 H-JEPA 的第 1 层，也是全文的平坦基线<Cite n={4} />；H-JEPA 可以看作「在 LeWM 之上继续堆层级」的扩展。
+
+## 九、常见误解 FAQ
+
+**Q1：H-JEPA 和 HWM 的区别只是「多训练几个编码器」吗？**
+
+不是。HWM 的不同 horizon 共享一个潜空间，因此只能分解时间；H-JEPA 每层有独立编码器，高层可以丢掉低层保留的快特征，并用更抽象的空间计算目标代价<Cite n={6,1} />。消融显示，只把代价投影到上层、不生成子目标，也能在 AntMaze 上超过平坦基线<Cite n={1} />。
+
+**Q2：高层为什么会「自动」丢掉快特征？**
+
+不是显式正则，而是预测目标与 horizon 共同作用的结果：高层要预测更远的未来，快速变化、在长 horizon 下不可预测的细节会推高预测损失，梯度因此鼓励编码器把它们抽象掉<Cite n={1} />。这也解释了为什么频率差小的数据集上没有明显选择性抽象<Cite n={1} />。
+
+**Q3：DROID 上为什么一定要逆动力学？**
+
+因为场景每回合都变，背景成了最容易预测的部分；纯预测目标可以把场景编码住、把机器人丢掉，仍然获得很低的预测损失<Cite n={1} />。逆动力学要求从相邻状态恢复动作，迫使表示保留「动作能改变什么」的信息<Cite n={1} />。
+
+**Q4：成功率提升是不是因为花了更多规划计算？**
+
+相反。论文的主结果是成功率-计算量 Pareto 前沿向左上移动：同样计算下更高成功率，达到同样成功率所需计算更少<Cite n={1} />。AntMaze 上三层模型以更少 planner TFLOPs 把成功率从 18% 提到 73%<Cite n={1} />。
+
+## 小结
+
+- 单一潜空间、单一时间尺度同时限制了长程预测与抽象目标匹配；H-JEPA 让每层在自己的潜空间、以更粗 stride 预测更远的未来<Cite n={1} />。
+- 层级端到端训练，每层用预测损失加 SIGReg；规划自上而下，高层预测变成低层子目标<Cite n={1,2} />。
+- 四个模拟环境中，增加层级把成功率-计算量前沿推向左上；AntMaze 上三层把成功率从 18% 提到 73%，接近共享潜空间 HWM 的两倍<Cite n={1} />。
+- 收益来自两个可分离的机制：更抽象的目标代价，以及把长 horizon 拆成子目标的时间分解<Cite n={1} />。
+- 在场景多变的 DROID 上，逆动力学损失防止慢特征崩塌；两层 H-JEPA 的离线保真度为 40，高于 LeWM+IDM 的 34 与 HWM 的 35<Cite n={1} />。
+- 边界同样明确：深层需要长 episode，选择性抽象依赖时间尺度分离，真实机器人闭环控制仍是下一步<Cite n={1} />。
+
+## 参考资料
+
+<References>
+1. Zhang, W., Terver, B., Rabbat, M., LeCun, Y., Balestriero, R. (2026). *H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning*. arXiv: [2610.06805](https://arxiv.org/abs/2610.06805). —— 主论文：分层 JEPA 的构建与训练、自上而下规划、四个模拟环境与 DROID 实验、选择性抽象与代价几何分析、Figures 1/2/4/6/9 与 Table 1。
+2. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— SIGReg 各向同性高斯正则及其理论来源，H-JEPA 每层都用它防止表征崩塌。
+3. Assran, M., Bardes, A., Fan, D. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 视频预训练 + 动作条件后训练的世界模型路线，DROID 上的冻结编码器参照之一。
+4. Maes, L., Le Lidec, Q., Scieur, D., LeCun, Y., Balestriero, R. (2026). *LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels*. arXiv: [2603.19312](https://arxiv.org/abs/2603.19312). —— H-JEPA 第 1 层的实现与全文的平坦基线 LeWM。
+5. Sobal, V., Zhang, W., Cho, K., Balestriero, R., Rudner, T. G. J., LeCun, Y. (2025). *Learning from Reward-Free Offline Data: A Case for Planning with Latent Dynamics Models*. arXiv: [2502.14819](https://arxiv.org/abs/2502.14819). —— PLDM：无奖励离线数据上的潜动力学规划，也是逆动力学项的先行工作。
+6. Zhang, W., Terver, B., Zholus, A. et al. (2026). *Hierarchical Planning with Latent World Models*. arXiv: [2604.03208](https://arxiv.org/abs/2604.03208). —— HWM 基线：多 horizon 分层规划，但各层共享同一潜空间。
+7. Khazatsky, A., Pertsch, K., Nair, S. et al. (2024). *DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset*. Robotics: Science and Systems (RSS) 2024, arXiv: [2403.12945](https://arxiv.org/abs/2403.12945). —— 场景、光照与物体每回合变化的真实机器人操作数据，用于检验逆动力学与分层规划。
+8. Assran, M., Duval, Q., Misra, I., Bojanowski, P., Vincent, P., Rabbat, M., LeCun, Y., Ballas, N. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. CVPR 2023, arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA：在潜空间预测被掩码目标，而非重建像素，是 JEPA 世界模型路线的源头之一。
+9. Zhou, G., Pan, H., LeCun, Y., Pinto, L. (2025). *DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning*. ICML 2025, arXiv: [2411.04983](https://arxiv.org/abs/2411.04983). —— 在冻结预训练视觉特征上学习动力学并做零样本规划的代表工作。
+10. Wiskott, L., Sejnowski, T. J. (2002). *Slow Feature Analysis: Unsupervised Learning of Invariances*. Neural Computation, 14(4), 715–770. —— 慢特征分析；论文用它说明「保留可预测的慢特征、丢弃快特征」的失败模式与理论背景。
+</References>

@@ -1,0 +1,220 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# GPT-4 技术报告：能力、评测与可预测缩放
+
+2023 年 3 月，OpenAI 发布 **GPT-4 Technical Report**：一个接受图像与文本输入、输出文本的大模型。报告没有披露架构、参数、数据与训练算力，只给出能力评测、对齐方法和一套「可预测缩放」的工程结论<Cite n={1} />。摘要的措辞相当克制：GPT-4 在许多真实场景中仍不如人类，但在若干专业与学术 benchmark 上达到人类水平，模拟律师考试成绩约在前 10%<Cite n={1} />。
+
+这份报告今天仍值得精读，原因不在「GPT-4 有多强」，而在于它第一次把三件事放进同一份公开文档：**用少 1,000–10,000 倍的算力外推大模型表现**、**用污染检查判断评测数字是否可信**、**用 RLHF 与规则奖励模型把能力约束成可用行为**。它奠定了后来前沿模型「能力报告 + 系统卡 + 红队」的基本格式，同时也把「不可复现」写进了这类文档的结构里。
+
+> 📌 前置：对齐流程建议先读 [InstructGPT](/papers/instructgpt) 与 [RLHF](/tutorials/rlhf)；缩放规律背景见 [Scaling Laws](/papers/scaling-laws)；GSM8K 的思维链评测见 [Chain-of-Thought](/papers/chain-of-thought)。
+
+## 一、报告的边界：公开什么，不公开什么
+
+报告第 2 节把边界写得很直白：出于竞争格局与大模型安全考虑，文档**不包含架构（含模型规模）、硬件、训练算力、数据构造、训练方法等进一步细节**<Cite n={1} />。能公开的主要是三类信息：
+
+| 公开 | 不公开 |
+|---|---|
+| 模拟考试、传统 NLP benchmark、多语言与多模态评测 | 模型架构、参数量、层数、注意力结构 |
+| RLHF 对齐、红队、规则奖励模型与系统卡 | 训练数据来源、配比、清洗与去重方法 |
+| 可预测缩放的方法与少量曲线 | 训练算力、集群规模、训练时长与成本 |
+
+另一个容易忽略的边界是时间：报告描述的是 2023 年的 GPT-4，后续模型版本、系统卡更新与 API 行为变化不在本文范围内；引用具体分数时，应以 arXiv v6（2024-03-04）为准<Cite n={1} />。
+
+这决定了阅读方式：**它不是一篇可复现的论文，而是一份能力与安全声明**。报告能支撑「GPT-4 在这些评测上得到这些分数」，不能支撑「GPT-4 如何训练」「这些能力从何而来」。后一个问题只能借助同期或事后的第三方研究间接讨论，例如 Sparks of AGI 对 GPT-4 能力边界的系统性定性探索<Cite n={3} />。
+
+## 二、可预测缩放：用 1/1,000 算力预测 GPT-4
+
+报告把「可预测缩放」列为核心工程贡献。动机很实际：像 GPT-4 这样的大训练不可能做大量模型特定调参，如果小规模实验的行为无法外推，这次大训练就接近一次豪赌<Cite n={1} />。OpenAI 称其基础设施与优化方法在多个规模上行为稳定，因而能用**算力少 1,000×–10,000×** 的模型预测 GPT-4 的某些表现<Cite n={1} />。
+
+### 2.1 Loss 外推：幂律加不可约项
+
+第一个验证对象是内部代码库上的 next-token loss。这个数据集不进入训练集，指标又比很多下游评测更平滑，适合检验优化栈是否「按规律缩放」。报告拟合带不可约项的幂律<Cite n={1} />：
+
+$$
+L(C)=aC^{b}+c
+$$
+
+其中 $C$ 是训练算力。拟合只用算力不超过 GPT-4 1/10,000 的模型，且在训练刚启动、没有任何部分结果时给出预测；最终 GPT-4 的 loss 落在预测曲线附近（Figure 1）<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-predictable-scaling.svg" alt="可预测缩放：横轴为归一化训练算力，纵轴为内部代码库上的 bits per word；灰点为小模型观测值，虚线为幂律拟合与外推，绿点为 GPT-4 的实际 loss，落在预测曲线末端" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">可预测缩放：横轴为归一化训练算力，纵轴为内部代码库上的 bits per word；灰点为小模型观测值，虚线为幂律拟合与外推，绿点为 GPT-4 的实际 loss，落在预测曲线末端</span>
+    <span className="figure-caption-source">图源：OpenAI, <em>GPT-4 Technical Report</em>（arXiv:2303.08774）Figure 1</span>
+  </figcaption>
+</figure>
+
+### 2.2 能力外推：HumanEval 通过率
+
+Loss 可预测不等于能力可预测，报告因此又挑了一个更可解释的指标：HumanEval 的 Python 函数通过率。做法是把除最难 15 题外的题目按小模型表现分成 6 个难度桶，用算力少最多 1,000× 的模型拟合<Cite n={1} />：
+
+$$
+-\mathbb{E}_{P}\big[\log \mathrm{pass\_rate}(C)\big]=\alpha C^{-k}
+$$
+
+预测在训练完成前登记，只使用训练前可获得的信息。Figure 2 展示第 3 容易难度桶（23 道题）的结果，外推相当准确；其余五个桶的表现「几乎一样好」，主要例外是 **GPT-4 在最容易桶上低于预测**<Cite n={1} />。报告也承认有些能力难以预测：Inverse Scaling Prize 的 Hindsight Neglect 任务上，小模型随规模变差，而 GPT-4 反而扭转趋势（Figure 3）<Cite n={1} />。
+
+这节最容易被误读成「一切能力都能提前算出来」。准确的读法是：**在平滑、可连续度量、且有足够小模型覆盖的指标上**，幂律外推可以工作；涌现式反转、组合能力与对齐行为并不在保证范围内。报告自己把「训练前登记能力预测」列为未来目标，而不是已经完成的通用方法<Cite n={1} />。
+
+## 三、能力评测：考试、MMLU、HumanEval、GSM8K
+
+### 3.1 模拟考试：没有专门训练，仍要处理污染
+
+报告对考试评测给了两条关键口径。第一，**没有为这些考试做特定训练**；第二，少数题可能在预训练中出现过，因此每门考试都跑一个「去掉这些题」的变体，并报告两者中较低的分数<Cite n={1} />。评测使用 RLHF 后的模型，选择题与自由回答分别设计 prompt，按各考试公开的评分规则合成总分<Cite n={1} />。
+
+代表性结果（Table 1）<Cite n={1} />：
+
+| 考试 | GPT-4 | 百分位 |
+|---|---:|---:|
+| Uniform Bar Exam（模拟律师考试） | 298 / 400 | 约前 10% |
+| LSAT | 163 | 约第 88 百分位 |
+| SAT Evidence-Based Reading & Writing | 710 / 800 | 约第 93 百分位 |
+| GRE Verbal | 169 / 170 | 约第 99 百分位 |
+| GRE Quantitative | 163 / 170 | 约第 80 百分位 |
+| AP Calculus BC | 4 / 5 | 第 43–59 百分位 |
+| Codeforces Rating | 392 | 低于第 5 百分位 |
+| LeetCode（hard） | 3 / 45 | — |
+
+这张表同时说明了强项与短板：语言、法律与部分学科考试很强，**数学竞赛式编程与高难代码题仍明显偏弱**。报告自己的总结是「在多数专业与学术考试上达到人类水平」，而不是「全面达到人类水平」<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-4-exam-results.svg" alt="GPT-4 在一组模拟专业与学术考试上的百分位下界：蓝色为 GPT-3.5，浅绿为 GPT-4（无视觉），深绿为 GPT-4；考试按 GPT-3.5 表现从低到高排列，GPT-4 在多数考试上显著上移，但 AP Calculus BC、Codeforces 等仍然偏低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GPT-4 在一组模拟专业与学术考试上的百分位下界：蓝色为 GPT-3.5，浅绿为 GPT-4（无视觉），深绿为 GPT-4；考试按 GPT-3.5 表现从低到高排列，GPT-4 在多数考试上显著上移，但 AP Calculus BC、Codeforces 等仍然偏低</span>
+    <span className="figure-caption-source">图源：OpenAI, <em>GPT-4 Technical Report</em>（arXiv:2303.08774）Figure 4</span>
+  </figcaption>
+</figure>
+
+### 3.2 传统 benchmark：分数与口径同样重要
+
+Table 2 给出传统 NLP 与代码 benchmark 的代表数字<Cite n={1} />：
+
+| Benchmark | GPT-4 | 评测口径 |
+|---|---:|---|
+| MMLU | 86.4% | 5-shot |
+| HellaSwag | 95.3% | 10-shot |
+| ARC Challenge | 96.3% | 25-shot |
+| WinoGrande | 87.5% | 5-shot |
+| HumanEval | 67.0% | 0-shot |
+| DROP（F1） | 80.9 | 3-shot |
+| GSM8K | 92.0% | 5-shot，思维链 |
+
+三个口径细节必须一起读：
+
+1. **GSM8K 不是纯 few-shot**：报告把 MATH 与 GSM8K 训练集的一部分混入了预训练，同时留出一部分训练样本，并检查测试集没有进入训练。报告建议把 92.0% 理解为「介于真正 few-shot 迁移与完整 benchmark 特定调优之间」<Cite n={1} />。思维链 prompt 本身也是重要变量<Cite n={5} />；
+2. **对照系统未必同口径**：表中的 SOTA 列包含 benchmark 特定训练或手工工程，GPT-4 则是 few-shot 评测；「超过 SOTA」在不同口径下要谨慎比较<Cite n={1} />；
+3. **高分不等于可靠**：报告开头就承认 GPT-4 仍会产生幻觉、上下文窗口有限、不能从经验中学习，在可靠性重要的场景要小心使用<Cite n={1} />。
+
+### 3.3 多语言、多模态与「视觉没有显著加分」
+
+报告把 MMLU 用 Azure Translate 翻译成 26 种语言，用 3-shot 评测，避免长语言映射到过长 token 序列。结果是 GPT-4 在 **24/26 种语言**上超过此前英文 SOTA，包括拉脱维亚语、威尔士语、斯瓦希里语等低资源语言<Cite n={1} />。翻译本身不完美，可能丢失细微信息，也可能保留英文专有名词而抬高分数；报告把这些限制写进了附录<Cite n={1} />。
+
+多模态方面，考试评测会在需要图像的题目里把图像放入输入。但 Table 1 里 **GPT-4 与 GPT-4 (no vision) 的分数在多数考试上几乎相同**，只在 AMC 10、AP Microeconomics、AP US History 等少数考试上出现差异<Cite n={1} />。这说明这批考试的总分主要由语言理解与推理驱动，视觉输入不是主要加分项；要评估视觉能力，需要看专门的多模态 benchmark，而报告并没有给出一张完整的多模态评测总表。
+
+这也解释了为什么「GPT-4 是 multimodal 模型」和「GPT-4 的考试分数很高」是两件需要分开看的事：前者说的是输入接口，后者主要测的是语言与推理。把两者混在一起，容易把语言 benchmark 的高分误读成视觉能力的证据。
+
+### 3.4 代码与数学：benchmark 之间的张力
+
+把代码与数学的数字并排看，会发现同一模型在不同难度上差别很大：
+
+- HumanEval 67.0%（0-shot）看起来不错，但 Codeforces Rating 只有 392，低于第 5 百分位，LeetCode hard 只做出 3/45<Cite n={1} />。HumanEval 是函数级、题目短、规格明确；竞赛编程与真实工程代码要求长程规划、调试与边界处理，难度不是一个量级；
+- GSM8K 92.0% 很高，但 AP Calculus BC 只落在第 43–59 百分位，AMC 10 为第 6–12 百分位，AMC 12 为第 45–66 百分位<Cite n={1} />。报告注明 AMC 2022 的人类百分位尚未公布，表中为外推值，不确定性较大；但小学应用题与竞赛数学之间的难度断层仍然清楚。
+
+这组对比比任何单个分数都更能说明「能力」的维度：GPT-4 在**规格清晰、单步或短链、可模式匹配**的任务上很强；在**需要长程搜索、验证与自我纠错**的任务上仍会明显掉下来。后来的 agentic coding 评测之所以重要，正是因为它把后者变成了主战场。
+
+## 四、污染检查：方法、发现与盲区
+
+GPT-4 报告的可信度很大程度来自它把污染检查写进了正文与附录。方法在 Appendix C<Cite n={1} />：
+
+- 对每个评测样本随机抽取 3 段 50 字符子串（样本不足 50 字符则用全样本）；
+- 若任一子串出现在处理后的训练文本中，就标记为污染；
+- 丢弃污染样本后重新评测，得到「去污染分数」；
+- 只使用问题、上下文等等价信息，**不使用答案**，部分情况下连选项也排除。
+
+这套方法有明确盲区，报告自己也列了出来：子串匹配会漏掉改写过的题目（假阴性），也会把相似但不同的题误判为污染（假阳性）；RLHF 后训练数据量远小于预训练集，报告**没有显式检查**这部分污染<Cite n={1} />。
+
+发现的污染率并不低。Appendix C 的 Table 9 中，LSAT 为 39%、GRE Writing 为 100%、AP English Literature 为 92%、AP US History 为 73%；100% 污染的考试无法给出去污染分数，只能标 N/A<Cite n={1} />。但报告的整体结论是：**污染对总结果影响很小**，去污染后多数分数不变，个别考试甚至上升（例如 LSAT 去污染后更高）<Cite n={1} />。附录还披露 BIG-bench 的一部分被不慎混入训练集，因此从报告中排除了该 benchmark<Cite n={1} />。
+
+| 考试 | 污染率 | 去污染后的变化 |
+|---|---:|---|
+| LSAT | 39% | GPT-4 163 → 169（约第 88 → 97 百分位） |
+| GRE Quantitative | 35% | GPT-4 163 → 165（约第 80 → 85 百分位） |
+| GRE Writing | 100% | 无法计算（N/A） |
+| AP English Literature | 92% | 无法计算（N/A） |
+| AP US History | 73% | GPT-4 4 → 5（第 74–89 → 89–100 百分位） |
+| AP Calculus BC | 3% | 不变（4 / 5） |
+
+这张表说明两件事：污染率高低与分数是否被抬高**没有简单对应关系**——LSAT 与 AP US History 去污染后反而更高；而 100% 污染的考试根本没有干净子集可评。因此「去污染后变化小」不等于「污染不存在」，更不等于「原分数一定被高估」。
+
+这里的正确读法是双向的：一方面，公开污染率与去污染分数，比只报一个漂亮总分更可信；另一方面，「整体影响小」是就这套子串方法能检测到的污染而言，**不能外推为「评测完全干净」**。尤其在高竞争 benchmark 上，训练数据与评测数据的边界往往比 50 字符匹配更隐蔽。
+
+对今天做评测的团队，这套方法仍可复用：先构造去污染子集，再同时报告原分数与去污染分数；对无法去污染的 benchmark，明确标注而不是省略；最后把检查方法、匹配粒度与假阳性/假阴性风险一起写出来。GPT-4 报告的示范意义在于**把不完美的方法公开**，而不是宣称得到了一个干净的数字。
+
+## 五、RLHF 与安全流程
+
+GPT-4 的后训练使用基于人类反馈的强化学习。报告只给出流程级描述，具体三步（监督微调、奖励建模、PPO）在 InstructGPT 中展开<Cite n={[1,2]} />。更值得读的是安全侧的两层补充<Cite n={1} />：
+
+1. **安全相关 RLHF 数据**：在常规偏好数据之外，加入针对不安全输入的 prompt 与示范；
+2. **规则奖励模型（RBRM）**：用一组零样本 GPT-4 分类器，根据人类写的 rubric 判断回复属于「按期望拒绝」「回避式拒绝」「包含禁止内容」还是「安全的非拒绝回答」，在 RLHF 中提供额外奖励信号。
+
+这套组合让模型同时学习「该拒绝时拒绝」和「不该拒绝时别过度拒绝」。报告给出的数字是：相比 GPT-3.5，GPT-4 对禁止内容请求的响应倾向下降 **82%**，对敏感请求按政策回应的比例提高 **29%**；在 RealToxicityPrompts 上，GPT-4 生成有毒内容的概率为 **0.73%**，GPT-3.5 为 **6.48%**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-9-safety.svg" alt="敏感与禁止提示上的错误行为率：纵轴越低越好；在敏感提示与禁止提示两组柱状图中，GPT-4 的绿色柱均低于 text-davinci-003 与 GPT-3.5，禁止提示上的差距尤其明显" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">敏感与禁止提示上的错误行为率：纵轴越低越好；在敏感提示与禁止提示两组柱状图中，GPT-4 的绿色柱均低于 text-davinci-003 与 GPT-3.5，禁止提示上的差距尤其明显</span>
+    <span className="figure-caption-source">图源：OpenAI, <em>GPT-4 Technical Report</em>（arXiv:2303.08774）Figure 9</span>
+  </figcaption>
+</figure>
+
+流程上还有两个常被忽略的环节。其一是**专家红队**：超过 50 名来自长期对齐风险、网络安全、生物风险与国际安全等领域的专家对模型做对抗测试，发现被写回缓解措施与训练数据<Cite n={1} />。其二是**系统卡与部署约束**：系统卡单独讨论偏见、虚假信息、过度依赖、隐私、网络安全与扩散风险，并给出部署侧干预<Cite n={[1,4]} />。报告也明确承认红队与规则模型不是安全证明：越狱仍然存在，模型级干预只是提高作恶难度，必须配合滥用监控与快速迭代<Cite n={1} />。
+
+RLHF 对基础能力的影响也有一个清楚的对照。报告把考试的选择题部分同时跑在基座模型与 RLHF 模型上：全部考试平均，基座为 **73.7%**，RLHF 为 **74.0%**，说明后训练**没有实质性改变基座能力**<Cite n={1} />。报告因此认为，考试能力主要来自预训练，而不是 RLHF；RLHF 更多改变的是指令遵循、拒答行为与对话可用性。这个结论对理解后来的「后训练能加多少能力」很重要：至少在这批考试上，后训练是行为塑形，不是能力注入。
+
+另一个代价藏在校准里。预训练模型在 MMLU 子集上的期望校准误差（ECE）为 **0.007**，RLHF/PPO 后变为 **0.074**；报告的原话是后训练「显著损害了校准」<Cite n={1} />。也就是说，RLHF 让回答更符合偏好，却让模型对自己答案的置信度更不可靠——这对高风险部署是实质约束，而不是脚注。
+
+## 六、争议与局限
+
+1. **不可复现是结构性限制**：架构、参数、数据、算力、训练方法全部不公开，外界无法独立验证任何训练侧声明，只能复核评测输出<Cite n={1} />；
+2. **污染检查有残余盲区**：50 字符子串无法覆盖改写、翻译与语义等价题；RLHF 数据未检查；部分考试污染率极高，去污染样本后分布也发生变化<Cite n={1} />；
+3. **能力容易被高估**：考试与 benchmark 是封闭题型，真实工作任务涉及工具、环境、长期状态与副作用；报告自己承认模型在真实场景中不如人类，且不能从经验中学习<Cite n={1} />。第三方定性研究能展示令人惊讶的能力，但不能替代可靠性评估<Cite n={3} />；
+4. **GSM8K 分数不是纯泛化**：训练集混入使 92.0% 无法当作「零污染 few-shot」证据，报告也建议不要这样读<Cite n={1} />；
+5. **安全评估不是安全证明**：RBRM 本身是模型分类器，会误判；红队覆盖有限；越狱与过度拒绝的权衡仍在；后训练还牺牲了校准<Cite n={1} />；
+6. **可预测缩放是选择性成立**：loss 与 HumanEval 通过率可以外推，不代表组合能力、长尾任务与对齐行为可预测；报告自己用 Hindsight Neglect 展示了反例<Cite n={1} />。
+
+## 七、这份报告留下的方法论
+
+把 GPT-4 报告放回 2023 年的语境，它最重要的遗产不是某个分数，而是三套可复用的动作：
+
+- **训练前登记预测**：先在小算力上拟合曲线，再在大训练开始后对照，降低「训完才知道行不行」的风险；
+- **评测与污染一起报告**：不仅给分数，还给污染率、去污染分数与检查方法的局限；
+- **能力与安全分栏**：能力评测回答「能做什么」，系统卡、红队与部署约束回答「该怎么限制」。
+
+这套模板也有成本：训练前登记预测需要一套可复现的小规模训练栈，污染检查需要训练数据访问权，系统卡需要安全团队与领域专家。对资源有限的团队，更现实的做法不是照搬全部流程，而是先保证**评测口径与污染披露**，再逐步补缩放预测与系统卡。
+
+这三件事后来成为前沿模型报告的默认结构。但 GPT-4 报告也留下了一个长期问题：当模型细节越来越不公开，**外部审计要靠什么**？报告给出的答案是「与可信任第三方共享更多细节」，而这条承诺在其后的模型发布中并没有变成统一的行业标准<Cite n={1} />。
+
+## 小结
+
+- GPT-4 报告不公开架构、参数、数据与算力，公开的是能力评测、RLHF 对齐、可预测缩放与安全流程<Cite n={1} />；
+- 可预测缩放用 1/1,000–1/10,000 算力的小模型外推 loss 与 HumanEval 通过率，但只对部分平滑指标成立，反例是 Hindsight Neglect<Cite n={1} />；
+- 模拟律师考试约前 10%、MMLU 86.4%、HumanEval 67.0%、GSM8K 92.0% 是代表数字；GSM8K 混入过训练集，应读作介于 few-shot 与 benchmark 调优之间<Cite n={1} />；
+- 污染检查用 50 字符子串匹配，LSAT 39%、GRE Writing 100% 等污染率被公开，但方法有假阳性/假阴性，RLHF 数据未检查<Cite n={1} />；
+- RLHF 加规则奖励模型把禁止内容响应降低 82%，但越狱仍存在，且后训练把 MMLU 校准误差从 0.007 推到 0.074<Cite n={1} />；
+- 报告奠定了「能力 + 安全 + 缩放」的文档范式，也把不可复现与外部审计问题留给了后来者；
+- 读这份报告的正确姿势，是把「官方声明」「可核查评测」与「不可复现细节」三者的边界分开。
+
+## 参考资料
+
+<References>
+1. OpenAI (2023). *GPT-4 Technical Report*. arXiv: [2303.08774](https://arxiv.org/abs/2303.08774). —— 本文主报告：能力评测、可预测缩放、污染检查、RLHF 与安全流程，以及 Figures 1/4/9、Tables 1/2 与 Appendix C 数字。
+2. Ouyang, L. et al. (2022). *Training Language Models to Follow Instructions with Human Feedback*. NeurIPS 2022. arXiv: [2203.02155](https://arxiv.org/abs/2203.02155). —— InstructGPT 与 RLHF 三步法，GPT-4 对齐流程的基础。
+3. Bubeck, S. et al. (2023). *Sparks of Artificial General Intelligence: Early Experiments with GPT-4*. arXiv: [2303.12712](https://arxiv.org/abs/2303.12712). —— 对 GPT-4 能力的早期系统性定性探索，用于讨论能力边界与高估风险。
+4. OpenAI (2023). *GPT-4 System Card*. [cdn.openai.com/papers/gpt-4-system-card.pdf](https://cdn.openai.com/papers/gpt-4-system-card.pdf). —— 偏见、虚假信息、隐私、网络安全等风险的系统卡与部署侧缓解措施。
+5. Wei, J. et al. (2022). *Chain-of-Thought Prompting Elicits Reasoning in Large Language Models*. NeurIPS 2022. arXiv: [2201.11903](https://arxiv.org/abs/2201.11903). —— GSM8K 思维链评测的方法背景，用于解释 92.0% 的评测口径。
+</References>

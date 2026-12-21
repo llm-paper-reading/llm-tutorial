@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="620" viewBox="0 0 1000 620" role="img" aria-labelledby="title desc">
+  <title id="title">VAE 的编码、重参数化与解码流程</title>
+  <desc id="desc">观测样本 x 经编码器得到高斯后验的均值 μ 与对数方差 log σ²，再与标准正态噪声 ε 组合成潜变量 z，最后经解码器还原为 x̂；KL 项把后验拉向先验 N(0,I)。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b" />
+    </marker>
+    <marker id="arrowPurple" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto-start-reverse" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7c3aed" />
+    </marker>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 25px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .subtitle { font: 14px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .label { font: 700 16px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .small { font: 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .tiny { font: 11px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #71717a; }
+      .box { fill: #ffffff; stroke: #d4d4d8; stroke-width: 1.6; }
+      .enc { fill: #eff6ff; stroke: #0072B2; stroke-width: 2; }
+      .dec { fill: #f0fdf4; stroke: #009E73; stroke-width: 2; }
+      .prior { fill: #faf5ff; stroke: #7c3aed; stroke-width: 2; }
+      .latent { fill: #fff7ed; stroke: #E69F00; stroke-width: 2; }
+      .eps { fill: #f0f9ff; stroke: #56B4E9; stroke-width: 2; }
+      .io { fill: #ffffff; stroke: #a1a1aa; stroke-width: 1.8; }
+      .arrow { fill: none; stroke: #52525b; stroke-width: 1.8; marker-end: url(#arrow); }
+      .dash { fill: none; stroke: #7c3aed; stroke-width: 1.8; stroke-dasharray: 6 5; marker-end: url(#arrowPurple); }
+      .pillBlue { fill: #eff6ff; stroke: #0072B2; stroke-width: 1; }
+      .pillPurple { fill: #faf5ff; stroke: #7c3aed; stroke-width: 1; }
+      .eq { font: 16px 'Cambria Math', 'Times New Roman', serif; fill: #18181b; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1000" height="620" />
+  <text class="title" x="36" y="42">VAE：编码、重参数化与解码</text>
+  <text class="subtitle" x="36" y="70">编码器输出高斯后验 qφ(z|x)；重参数化把采样变成可反传的确定性变换</text>
+  <text class="subtitle" x="36" y="92">KL 项把每个样本的后验拉向先验 N(0,I)，让潜空间可以按先验采样</text>
+
+  <rect class="prior" x="480" y="118" width="190" height="62" rx="10" />
+  <text class="label" x="575" y="145" text-anchor="middle">先验 p(z) = N(0,I)</text>
+  <text class="small" x="575" y="166" text-anchor="middle">标准正态</text>
+  <path class="dash" d="M 575 180 L 575 235" marker-start="url(#arrowPurple)" />
+  <text class="tiny" x="586" y="202" fill="#7c3aed">KL 正则</text>
+  <text class="tiny" x="586" y="218" fill="#7c3aed">qφ(z|x) → p(z)</text>
+
+  <rect class="io" x="25" y="235" width="90" height="96" rx="12" />
+  <text class="label" x="70" y="279" text-anchor="middle">x</text>
+  <text class="small" x="70" y="301" text-anchor="middle">观测样本</text>
+
+  <rect class="enc" x="150" y="225" width="160" height="116" rx="12" />
+  <text class="label" x="230" y="270" text-anchor="middle">编码器</text>
+  <text class="small" x="230" y="295" text-anchor="middle">qφ(z|x)</text>
+  <text class="tiny" x="230" y="318" text-anchor="middle">神经网络</text>
+
+  <rect class="box" x="345" y="200" width="120" height="64" rx="10" />
+  <text class="label" x="405" y="228" text-anchor="middle">μ</text>
+  <text class="small" x="405" y="248" text-anchor="middle">后验均值</text>
+
+  <rect class="box" x="345" y="312" width="120" height="64" rx="10" />
+  <text class="label" x="405" y="340" text-anchor="middle">log σ²</text>
+  <text class="small" x="405" y="360" text-anchor="middle">对数方差</text>
+
+  <rect class="latent" x="510" y="235" width="110" height="96" rx="14" />
+  <text class="label" x="565" y="280" text-anchor="middle">z</text>
+  <text class="small" x="565" y="302" text-anchor="middle">潜变量</text>
+
+  <rect class="eps" x="515" y="405" width="100" height="56" rx="10" />
+  <text class="small" x="565" y="439" text-anchor="middle">ε ~ N(0,I)</text>
+
+  <rect class="dec" x="660" y="225" width="160" height="116" rx="12" />
+  <text class="label" x="740" y="270" text-anchor="middle">解码器</text>
+  <text class="small" x="740" y="295" text-anchor="middle">pθ(x|z)</text>
+  <text class="tiny" x="740" y="318" text-anchor="middle">神经网络</text>
+
+  <rect class="io" x="860" y="235" width="90" height="96" rx="12" />
+  <text class="label" x="905" y="279" text-anchor="middle" font-family="'Cambria Math', 'Times New Roman', serif">x′</text>
+  <text class="small" x="905" y="301" text-anchor="middle">重构</text>
+
+  <path class="arrow" d="M 115 283 L 150 283" />
+  <path class="arrow" d="M 310 265 L 328 265 L 328 232 L 345 232" />
+  <path class="arrow" d="M 310 301 L 328 301 L 328 344 L 345 344" />
+  <path class="arrow" d="M 465 232 L 490 232 L 490 262 L 510 262" />
+  <path class="arrow" d="M 465 344 L 490 344 L 490 304 L 510 304" />
+  <path class="arrow" d="M 565 405 L 565 331" />
+  <path class="arrow" d="M 620 283 L 660 283" />
+  <path class="arrow" d="M 820 283 L 860 283" />
+
+  <text class="small" x="660" y="408">重参数化：把随机性移到 ε 上</text>
+  <text class="eq" x="660" y="432">z = μ + σ ⊙ ε</text>
+
+  <rect x="60" y="500" width="880" height="94" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.4" />
+  <text class="eq" x="500" y="532" text-anchor="middle">L(θ, φ; x) = E<tspan font-size="11" dy="4">qφ(z|x)</tspan><tspan dy="-4">[ log pθ(x|z) ]  −  KL( qφ(z|x) ‖ p(z) )</tspan></text>
+  <rect class="pillBlue" x="150" y="548" width="260" height="28" rx="14" />
+  <text class="small" x="280" y="567" text-anchor="middle">重构项：让 x 被还原</text>
+  <rect class="pillPurple" x="560" y="548" width="300" height="28" rx="14" />
+  <text class="small" x="710" y="567" text-anchor="middle">KL 正则：让后验靠近先验</text>
+</svg>

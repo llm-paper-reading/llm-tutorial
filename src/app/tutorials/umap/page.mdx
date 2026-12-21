@@ -1,0 +1,320 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("umap");
+
+<SearchMeta section="tutorials" slug="umap" />
+
+# 🧵 UMAP：用模糊拓扑图学流形
+
+[PCA](/tutorials/pca-dimensionality-reduction) 用一组正交方向抓住方差最大的线性结构，快、稳、可解释，但遇到卷曲的非线性流形就力不从心。t-SNE 能把局部邻域展开得很漂亮，却有两个常被忽略的短板：它主要保局部，簇与簇之间的全局布局受初始化和超参数影响很大；原始 t-SNE 也不是参数化映射，没有天然的「把新样本嵌进来」的方法<Cite n={[5,6]} />。
+
+**UMAP（Uniform Manifold Approximation and Projection）** 想补的正是这两点：先把高维数据组织成一张**带权近邻图**，再用模糊集合描述这张图的连接强度，最后在低维空间里优化一张尽可能相似的图。它既保留局部邻域，也试图保留一部分全局拓扑；论文报告其可视化质量与 t-SNE 相当，并主张保留更多全局结构、运行更快<Cite n={1} />。
+
+> 一句话直觉：**UMAP 不直接对齐点与点的距离，而是对齐「谁和谁相连、连得多强」这张图。**
+
+## 从 t-SNE 到 UMAP：到底缺了什么
+
+t-SNE 在高维用高斯核把距离变成邻居概率，在低维用 t 分布把距离变成另一组概率，然后最小化两组分布的 KL 散度<Cite n={5} />。这套目标非常擅长把局部邻域拉开，但代价是：
+
+- **全局结构没有硬约束**。不同簇之间的相对位置、簇的大小和密度，主要受初始化、perplexity 和优化过程影响，不能当作真实距离读<Cite n={[5,6]} />。
+- **没有天然的 out-of-sample 扩展**。t-SNE 优化的是每个训练点自己的低维坐标，新点来了通常要重新跑一遍，或者额外训练一个参数化映射<Cite n={5} />。
+- **对超参数和随机种子敏感**。同一份数据换个 perplexity 或种子，图的形状可能明显变化<Cite n={6} />。
+
+UMAP 的野心不是「更快的 t-SNE」，而是换一套建图与匹配的语言：用**局部自适应**的模糊隶属度吸收密度差异，用**重尾**的低维权重避免点挤成一团，再用交叉熵同时处理「图中的边」和「非边」。论文作者明确主张，这套做法在保留局部结构的同时，比 t-SNE 保留更多全局结构<Cite n={1} />。注意这只是「更多」，不是「全局距离可比」——后面会专门讲这个常见误读。
+
+## 直觉：从数据到低维布局
+
+论文用黎曼几何和代数拓扑的语言推导这套构造；对使用者而言，关键是把它们压缩成一条可操作的链路：kNN 图 → 模糊集合 → 低维图布局<Cite n={1} />。具体可以拆成四步：找近邻、把距离变成隶属度、把有向隶属度对称化、在低维优化一张相似的图。下图把这条链路放在一起：
+
+<figure className="my-6">
+  <img src="./umap-pipeline.svg" alt="UMAP 四步流程示意：高维数据中的点、每个点连接最近邻的加权 kNN 图、把有向边权对称化成模糊集合、在低维用吸引与排斥把图布局展开" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">UMAP 的四步流程：① 高维样本；② 为每个点连接 k 个近邻，边权随距离衰减；③ 把两个方向的有向隶属度对称化；④ 在低维用「吸引图上相邻点、排斥负样本」的方式布局</span>
+    <span className="figure-caption-source">图源：本站绘制，依据 McInnes et al. (2018) 的算法流程，非论文原图</span>
+  </figcaption>
+</figure>
+
+### 第一步：建加权 kNN 图
+
+给定高维样本 $X=\{x_1,\dots,x_n\}$ 和距离函数 $d$，UMAP 先为每个点找 $k$ 个最近邻，$k$ 就是超参数 `n_neighbors`<Cite n={1} />。这一步只确定「谁和谁可能相连」，还没有决定边有多强。
+
+关键点在于：**每个点用自己的局部尺度来决定边的衰减速度**。密集区域的点，稍远一点就该算「不熟」；稀疏区域的点，同样的距离可能仍然算近邻。UMAP 用两个量实现这种自适应：最近邻距离 $\rho_i$ 和局部尺度 $\sigma_i$<Cite n={1} />。
+
+### 第二步：距离 → 模糊隶属度
+
+对点 $x_i$，先取它到最近邻的距离作为**局部连通性（local connectivity）**：
+
+$$
+\rho_i=\min_{j\ne i} d(x_i,x_j).
+$$
+
+再解一个一维方程，得到尺度 $\sigma_i$：
+
+$$
+\sum_{j=1}^{k}\exp\!\left(-\frac{d(x_i,x_j)-\rho_i}{\sigma_i}\right)=\log_2 k.
+$$
+
+于是，$x_i$ 眼中 $x_j$ 的隶属度写成：
+
+$$
+w_{i|j}=
+\begin{cases}
+\exp\!\left(-\dfrac{d(x_i,x_j)-\rho_i}{\sigma_i}\right), & j \text{ 是 } x_i \text{ 的 } k \text{ 个近邻之一},\\[4pt]
+0, & \text{否则}.
+\end{cases}
+$$
+
+这里有几层值得注意的设计<Cite n={1} />：
+
+- **减去 $\rho_i$**：让最近邻的隶属度恰好为 1，把「局部密度」从绝对距离里扣掉。稠密区和稀疏区因此可以共享同一套阈值语言。
+- **用 $\sigma_i$ 解方程**：$\sigma_i$ 不是手调参数，而是由「前 $k$ 个邻居的隶属度之和等于 $\log_2 k$」反解出来。邻居越分散，$\sigma_i$ 越大，衰减越慢。
+- **只保留 $k$ 个近邻**：其余边的隶属度为 0。这让高维图保持稀疏，后续优化只需要处理 $O(nk)$ 条边。
+- **有向性**：$w_{i|j}$ 和 $w_{j|i}$ 一般不相等。$i$ 把 $j$ 当近邻，不代表 $j$ 也把 $i$ 当近邻。
+
+### 第三步：对称化，得到模糊集合
+
+UMAP 想要一张无向图，于是用**概率并（probabilistic t-conorm）**把两个方向合并<Cite n={1} />：
+
+$$
+w_{ij}=w_{i|j}+w_{j|i}-w_{i|j}w_{j|i}.
+$$
+
+等价地，$w_{ij}=1-(1-w_{i|j})(1-w_{j|i})$。只要任一方向认为两点相连，这条边就会保留；两个方向都很强时，$w_{ij}$ 接近 1。这样得到的 $w_{ij}$ 就是高维模糊图里的边权，也是低维优化要匹配的目标。
+
+### 第四步：在低维优化一张相似的图
+
+低维嵌入记为 $Y=\{y_1,\dots,y_n\}$，通常每个 $y_i\in\mathbb{R}^2$。UMAP 用一条**重尾曲线**把低维距离变成权重<Cite n={1} />：
+
+$$
+q_{ij}=\frac{1}{1+a\lVert y_i-y_j\rVert^{2b}},
+$$
+
+其中 $a,b$ 由 `min_dist` 和 `spread` 拟合得到，不是逐点学习的参数。曲线的尾部比高斯更厚：低维距离变大时，$q_{ij}$ 不会迅速掉到 0，非近邻之间仍有不可忽略的排斥力，从而避免所有点挤成一团，也让全局布局更容易展开。
+
+接下来最小化高维模糊图 $w$ 与低维模糊图 $q$ 的**交叉熵**<Cite n={1} />：
+
+$$
+\mathrm{CE}=\sum_{i\ne j}\left[
+w_{ij}\log\frac{w_{ij}}{q_{ij}}
++(1-w_{ij})\log\frac{1-w_{ij}}{1-q_{ij}}
+\right].
+$$
+
+这个目标有两项直觉：
+
+- **第一项是吸引**。对高维图中存在的边（$w_{ij}$ 大），如果低维把两点放得很远（$q_{ij}$ 小），惩罚就很大，梯度会把它们拉近。
+- **第二项是排斥**。对高维图中不存在的边（$w_{ij}$ 小），如果低维把两点放得太近（$q_{ij}$ 大），惩罚也会变大，梯度会把它们推开。
+
+真实图里非边数量是 $O(n^2)$，逐对计算不现实。UMAP 用**负采样（negative sampling）**近似第二项：每处理一条正边，就随机抽若干条非边作为负样本，默认每条正边抽 5 条<Cite n={[1,2]} />。优化用随机梯度下降，配合谱初始化或随机初始化，迭代若干轮后得到最终布局。
+
+## 两条曲线：UMAP 的「局部自适应」与「重尾」
+
+下面左图对比密集区域和稀疏区域的高维隶属度曲线，右图对比不同 `min_dist` 下的低维权重曲线：
+
+<figure className="my-6">
+  <img src="./umap-fuzzy-curves.svg" alt="左图：密集区域的隶属度随距离快速衰减，稀疏区域衰减更慢；右图：min_dist 越大，低维权重曲线在中等距离上越高，点在低维可以铺得更开" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">左：密集区域与稀疏区域的高维隶属度 $w_{i|j}$ 随距离衰减，$\rho_i$ 把最近邻的权重抬到 1，$\sigma_i$ 决定衰减快慢；右：低维权重 $q_{ij}$ 是一条重尾曲线，min_dist 越大，中等距离上的权重越高，点不必挤在一起也能满足边权</span>
+    <span className="figure-caption-source">图源：本站绘制，曲线依据 McInnes et al. (2018) 的隶属度与低维权重公式计算，非论文原图</span>
+  </figcaption>
+</figure>
+
+左图解释了 UMAP 为什么能同时处理不同密度的簇：$\rho_i$ 先把「最近邻」归一到 1，$\sigma_i$ 再根据邻域的实际分散程度调整衰减速度。稠密区域的曲线掉得快，稀疏区域的曲线拖得长，但两者在「最近邻处都为 1」这一点上是对齐的<Cite n={1} />。
+
+右图解释了 `min_dist` 的几何含义。`min_dist` 与其说是低维点之间的硬性最小距离，不如说是通过拟合 $a,b$ 改变 $q_{ij}$ 形状的软约束：较小的 `min_dist` 让 $q_{ij}$ 在近距离处迅速下降，优化器为了维持边权必须把相邻点拉得更紧，于是簇更紧凑；较大的 `min_dist` 让曲线在中等距离上仍然较高，点可以铺得更开，整体布局更舒展<Cite n={2} />。
+
+## 关键超参数怎么调
+
+UMAP 的参数不少，但真正影响布局的第一梯队只有四个：`n_neighbors`、`min_dist`、`metric`、`n_components`<Cite n={[1,2]} />。
+
+| 参数 | 默认值（umap-learn） | 作用 | 调参直觉 |
+|---|---|---|---|
+| `n_neighbors` | 15 | 每个点看多大的邻域 | 小值（如 5–10）保留细节，但容易碎；大值（如 30–50）更平滑、更重全局，但会磨掉小结构 |
+| `min_dist` | 0.1 | 低维点允许靠多近 | 小值（0–0.1）簇更紧，适合看聚类；大值（0.3–0.5）布局更舒展，适合看整体拓扑 |
+| `metric` | `euclidean` | 高维距离的度量 | 数值特征常用欧氏；文本/嵌入常用 `cosine`；必须与预处理匹配 |
+| `n_components` | 2 | 嵌入维度 | 可视化用 2 或 3；作为下游模型输入可以更高，论文指出算法对维度没有计算上的限制 |
+
+### `n_neighbors`：局部与全局的旋钮
+
+`n_neighbors` 直接决定 kNN 图里每个点连多远。小值让 UMAP 专注很细的局部结构，代价是「只见树木不见森林」，同一个大类可能被拆成几块；大值让每个点看到更大的邻域，布局更连贯、更重全局，但细粒度结构会被平滑掉<Cite n={2} />。
+
+实践上可以先取默认 15，再向两端试：如果图碎得厉害，调大；如果所有东西糊成一团，调小。不要把它理解成「簇的个数」——它只是邻域大小。
+
+### `min_dist`：簇的松紧
+
+`min_dist` 控制低维点在多大程度上被允许挤在一起<Cite n={2} />。小值让簇更紧凑，适合观察聚类边界；大值让点铺得更开，适合观察簇之间的整体关系。它和 `spread` 一起决定低维权重的尺度：`spread` 控制曲线的整体拉伸，`min_dist` 控制近距离平台的长度。
+
+### `metric`：距离错了，图就错了
+
+UMAP 的一切都从 kNN 图出发，`metric` 选错会让「近邻」本身失去意义。数值特征、经过标准化的连续变量通常用 `euclidean`；高维稀疏的文本嵌入、推荐向量常用 `cosine`；如果已经有距离矩阵，可以用 `metric="precomputed"`<Cite n={[1,2]} />。
+
+需要特别提醒：**预处理必须和 `metric` 匹配**。用欧氏距离时，先做 `StandardScaler` 之类让各特征量纲可比；用余弦相似度时，通常先做 L2 归一化，而不是随意中心化。两者混用会改变「谁是谁的近邻」，后面的图再漂亮也失去了意义。
+
+### `n_components`：不只是二维画图
+
+默认 `n_components=2` 是为了可视化，但 UMAP 并不限于二维或三维。论文指出算法对嵌入维度没有计算上的限制，因此也可以把 UMAP 当作通用的非线性降维步骤，输出 10 维、50 维特征再喂给下游分类器或聚类算法<Cite n={1} />。不过维度越高，越难用眼睛检查布局是否合理，调参时通常还是先在 2 维上看图。
+
+其余参数中，`local_connectivity`（默认 1）控制「假设多少个近邻在局部相连」，`set_op_mix_ratio`（默认 1.0）控制对称化时并集与交集的混合比例，`negative_sample_rate`（默认 5）控制每条正边抽多少负样本，`init`（默认 `auto`，在 0.6 的兼容布局下会选择 `spectral`）控制初始化方式<Cite n={2} />。这些参数通常不需要先动，等四个主参数稳定后再微调。
+
+## 训练与使用建议
+
+### 先做与 `metric` 匹配的预处理
+
+UMAP 对量纲敏感，因为所有边都来自距离<Cite n={1} />。欧氏距离下，一个取值范围远大于其他的特征会主导 kNN 图；余弦距离下，向量的模长会被忽略，但方向仍然是距离的核心。因此：
+
+- 欧氏距离：连续特征先标准化，类别特征先做合理的编码；
+- 余弦距离：先做 L2 归一化，确保「方向」而非「长度」决定近邻；
+- 缺失值、异常值先处理，kNN 图对极端点很敏感。
+
+### 监督与半监督扩展
+
+UMAP 不只能做无监督降维。把标签 `y` 一起传给 `fit`，标签会参与距离/图的构建，让同类点更倾向成为近邻；这就是**监督 UMAP**<Cite n={2} />。如果只有部分样本有标签，可以把未标注样本的标签设为 `-1`，做**半监督 UMAP**<Cite n={2} />。
+
+```python
+import umap
+from sklearn.preprocessing import StandardScaler
+
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+
+# 无监督
+reducer = umap.UMAP(
+    n_neighbors=15,
+    min_dist=0.1,
+    n_components=2,
+    metric="euclidean",
+    random_state=42,
+)
+embedding = reducer.fit_transform(X_scaled)
+
+# 监督：标签参与构图（分类标签用 categorical target metric）
+supervised = umap.UMAP(
+    n_neighbors=15,
+    min_dist=0.1,
+    target_metric="categorical",
+    target_weight=0.5,
+    random_state=42,
+)
+embedding_sup = supervised.fit_transform(X_scaled, y)
+
+# 半监督：未标注样本标为 -1
+y_masked = y.copy()
+y_masked[unlabeled_idx] = -1  # unlabeled_idx 是未标注样本的下标
+embedding_semi = umap.UMAP(
+    n_neighbors=15,
+    min_dist=0.1,
+    random_state=42,
+).fit_transform(X_scaled, y_masked)
+```
+
+`target_weight` 控制标签信息相对于原始特征的权重，默认 0.5；调大更强调类别分离，调小更接近无监督<Cite n={2} />。监督 UMAP 适合「已知类别、想让同类聚得更紧」的场景，但它仍然不是分类器，输出的是坐标，不是概率。
+
+### 用 `transform` 嵌入新样本
+
+训练好一个 UMAP 模型后，可以用 `transform` 把新样本嵌入已有的低维布局<Cite n={3} />：
+
+```python
+X_new_scaled = scaler.transform(X_new)
+new_embedding = reducer.transform(X_new_scaled)
+```
+
+要理解它的边界：`transform` **不是重新训练**，它固定住原来的低维布局，只为新点寻找合适的位置；新点的位置由它在训练集中的近邻决定，因此对远离训练分布的新样本并不可靠。若数据分布发生明显漂移，重新 `fit` 整个模型通常比强行 `transform` 更稳妥<Cite n={3} />。
+
+### 固定随机种子，但别迷信逐位复现
+
+UMAP 的布局优化（负采样 + SGD）带随机性；默认的谱初始化在不同实现和版本下也可能受随机种子影响。设置 `random_state` 可以让同一版本、同一环境下多次运行得到相同布局<Cite n={4} />。但跨版本、跨线程数、跨优化器时，不应当假设坐标逐位一致；比较两次嵌入时，更稳妥的做法是比较**近邻关系**和**局部邻域**，而不是逐个坐标对齐。
+
+如果只是想让布局稳定、减少「换个种子就换张图」的困扰，可以固定 `random_state`，并在报告结果时同时说明 UMAP 版本和关键参数。
+
+## 常见误读
+
+**误读一：簇间距离可以当全局距离读。** 这是最危险的一条。UMAP 的交叉熵只约束「边权是否匹配」，并没有逐对约束所有点对的欧氏距离，更没有要求低维距离与高维距离成比例；簇与簇之间的远近、簇的大小和形状，都可能被低维布局放大或压缩<Cite n={[1,7]} />。论文主张 UMAP 比 t-SNE 保留更多全局结构，但「更多」不等于「可比」——不要用 UMAP 图上两个簇的间距去推断它们在原始空间里的真实距离<Cite n={1} />。
+
+**误读二：不同运行/参数下的布局可以直接比较。** 换种子、换 `n_neighbors`、换 `min_dist`，布局可能旋转、翻转、拉伸，簇的相对位置也会变<Cite n={[2,4]} />。如果你要比较两次实验，应该比较「哪些点仍然是近邻」「哪些簇稳定出现」，而不是把两张图的坐标硬对齐。
+
+**误读三：簇的大小和密度有绝对含义。** UMAP 不保密度。稠密区域可能被拉开，稀疏区域可能被压缩，簇的面积不等于原始样本量或真实密度<Cite n={[1,7]} />。这也是单细胞分析等领域批评「把 UMAP 图当真实几何」的原因<Cite n={7} />。
+
+**误读四：UMAP 是聚类算法。** UMAP 输出的是低维坐标，不是簇标签，也没有「这个点属于第几类」的归属概率。图上的簇是邻域结构的可视化结果；要真正聚类，应该在 UMAP 嵌入上（或原始空间里）再跑 K-means、HDBSCAN 等算法<Cite n={[1,2]} />。
+
+**误读五：`n_neighbors` 是簇的个数。** 它只是每个点的邻域大小。把 `n_neighbors` 调成 5 不会得到 5 个簇，调成 50 也不会得到 50 个簇。
+
+**误读六：`transform` 等于重新 `fit`。** `transform` 固定原布局，只安置新点；它不会重新优化整张图，也不能保证新点与训练点之间的关系和重新训练完全一致<Cite n={3} />。
+
+## 与 PCA、t-SNE 的对比
+
+三者的目标不同：PCA 找投影方差最大的线性方向<Cite n={8} />，t-SNE 匹配高维与低维的邻域概率分布<Cite n={5} />，UMAP 匹配高维与低维的模糊图边权<Cite n={1} />。这决定了它们擅长的事情不一样。
+
+| 维度 | PCA | t-SNE | UMAP |
+|---|---|---|---|
+| 核心目标 | 最大化投影方差 | 最小化邻域概率分布的 KL 散度 | 最小化模糊图边权的交叉熵 |
+| 保留结构 | 全局线性结构 | 主要是局部邻域 | 局部邻域 + 部分全局拓扑 |
+| 新样本 | 直接投影 | 原始方法无天然 transform | `transform` 近似嵌入（固定原布局） |
+| 速度 | 很快 | 较慢，常用 Barnes-Hut 加速 | 通常更快（近似 kNN + SGD） |
+| 主要超参数 | 主成分个数 | perplexity、学习率、early exaggeration | `n_neighbors`、`min_dist`、`metric` |
+| 可复现性 | 确定性（除符号/数值细节） | 随机初始化 + SGD，需固定种子 | 随机初始化 + SGD，需固定种子 |
+| 典型用途 | 压缩、去噪、预处理 | 高维数据可视化 | 可视化、通用非线性嵌入、下游预处理 |
+
+选型上可以记一个粗略的口径：
+
+- 想要**快、稳、可解释**，且数据主要是线性结构：先用 PCA；
+- 只想**看局部邻域**、数据量不大：t-SNE 仍然是很强的可视化工具；
+- 想要**局部与部分全局兼顾**、需要把新样本嵌进已有布局、或者要把嵌入喂给下游模型：UMAP 更合适。
+
+但无论选哪个，都不要把二维图上的距离直接当成原始空间的距离。降维图是「结构的草图」，不是「几何的刻度尺」。
+
+## 常见问题 FAQ
+
+**Q：UMAP 一定比 t-SNE 好吗？**
+
+不一定。UMAP 通常更快，论文也主张它保留更多全局结构，但两者的目标、超参数和失败模式不同<Cite n={1} />。数据量小、只关心局部邻域时，t-SNE 可能更直观；需要 `transform` 新样本、或者要把嵌入用于下游任务时，UMAP 的工程接口更方便。最稳妥的做法是在自己的数据上各跑一次，比较近邻保留率和下游指标，而不是只看图好不好看。
+
+**Q：`n_neighbors` 越大越好吗？**
+
+不是。小值保留细节但容易碎，大值更平滑但会磨掉小结构<Cite n={2} />。它没有「正确值」，只有与你的问题匹配的值：想看细粒度子群就调小，想看整体骨架就调大。
+
+**Q：为什么必须先标准化或归一化？**
+
+因为 UMAP 的图完全由距离决定。量纲大的特征会主导近邻选择，让其他特征几乎不参与<Cite n={1} />。欧氏距离下用标准化，余弦距离下用 L2 归一化；关键不是「一定要用某个 scaler」，而是「预处理要和 `metric` 说同一种语言」。
+
+**Q：UMAP 能直接用来聚类吗？**
+
+不能直接。它输出坐标，不输出簇标签。常见做法是在 UMAP 嵌入上跑 HDBSCAN 或 K-means，但要注意：在嵌入上聚类会把降维的失真带进聚类结果，必要时应在原始空间或较低维的 PCA 空间里验证<Cite n={[1,2]} />。
+
+**Q：`transform` 和 `fit_transform` 有什么区别？**
+
+`fit_transform` 会重新构建 kNN 图并优化整个低维布局；`transform` 固定已有布局，只把新点放进去<Cite n={3} />。前者适合训练阶段，后者适合推理阶段；如果新数据分布和训练数据差很远，`transform` 的位置可能不可信。
+
+**Q：为什么每次画的 UMAP 图都不一样？**
+
+初始化、负采样和 SGD 都带随机性。固定 `random_state` 可以让同一环境下多次运行一致<Cite n={4} />；但换参数、换版本、换线程数后，布局仍可能变化。比较时看近邻关系和稳定出现的簇，不要逐坐标对齐。
+
+**Q：监督 UMAP 和普通 UMAP 有什么区别？**
+
+普通 UMAP 只用特征建图；监督 UMAP 把标签也纳入距离/图的构建，让同类点更倾向成为近邻<Cite n={2} />。它适合「已知类别、想让同类更紧」的场景，但输出仍然是坐标，不是分类概率；标签很少时，半监督用法（未标注设为 `-1`）通常更实际。
+
+## 小结
+
+| 要点 | 说明 |
+|---|---|
+| 核心思想 | 用模糊 kNN 图描述高维拓扑，再在低维优化一张相似的图 |
+| 高维侧 | $\rho_i$ 吸收局部密度，$\sigma_i$ 由邻域隶属度之和反解 |
+| 低维侧 | 重尾权重 $q_{ij}$ + 交叉熵，正边吸引、负样本排斥 |
+| 关键参数 | `n_neighbors` 管邻域大小，`min_dist` 管簇的松紧，`metric` 管「谁算近邻」 |
+| 能信什么 | 局部邻域、近邻关系、稳定出现的簇 |
+| 不能信什么 | 簇间距离、簇的大小/密度、绝对坐标 |
+| 工程建议 | 预处理匹配 `metric`、固定 `random_state`、新样本用 `transform` 但要警惕分布漂移 |
+
+> 🎯 一句话：**UMAP 用「模糊图」代替「距离表」，把降维变成图匹配；它比 t-SNE 多保留一些全局结构，但二维图上的簇间距离仍然不是原始空间的真实距离。**
+
+## 参考资料
+
+<References>
+1. McInnes, L., Healy, J., Melville, J. (2018). *UMAP: Uniform Manifold Approximation and Projection for Dimension Reduction*. arXiv: [1802.03426](https://arxiv.org/abs/1802.03426). —— UMAP 的原始论文：模糊单纯集、局部自适应隶属度、低维重尾权重、交叉熵目标与负采样，以及「与 t-SNE 可视化质量相当、主张保留更多全局结构」的表述；本篇算法与公式的主要来源。
+2. McInnes, L. et al. *UMAP: Uniform Manifold Approximation and Projection — User Guide*（umap-learn 文档）。Basic UMAP Parameters: [umap-learn.readthedocs.io/en/latest/parameters.html](https://umap-learn.readthedocs.io/en/latest/parameters.html)；Supervised Dimension Reduction and Metric Learning: [umap-learn.readthedocs.io/en/latest/supervised.html](https://umap-learn.readthedocs.io/en/latest/supervised.html). —— `n_neighbors`、`min_dist`、`metric`、`n_components` 等参数的默认值与语义，以及监督/半监督 UMAP 的用法；本篇超参数与监督扩展部分的来源。
+3. McInnes, L. et al. *Transforming New Data with UMAP*（umap-learn 文档）. [umap-learn.readthedocs.io/en/latest/transform.html](https://umap-learn.readthedocs.io/en/latest/transform.html). —— `fit` 与 `transform` 的区别、新样本嵌入已有布局的流程与适用边界；本篇 `transform` 部分的来源。
+4. McInnes, L. et al. *UMAP Reproducibility*（umap-learn 文档）. [umap-learn.readthedocs.io/en/latest/reproducibility.html](https://umap-learn.readthedocs.io/en/latest/reproducibility.html). —— `random_state`、布局优化器与可复现性的关系；本篇随机种子与复现建议的来源。
+5. van der Maaten, L., Hinton, G. (2008). *Visualizing Data using t-SNE*. Journal of Machine Learning Research, 9: 2579–2605. [jmlr.org/papers/v9/vandermaaten08a.html](https://www.jmlr.org/papers/v9/vandermaaten08a.html). —— t-SNE 的邻域概率、KL 目标与非参数化嵌入方式；本篇 t-SNE 对比与动机部分的来源。
+6. Wattenberg, M., Viégas, F., Johnson, I. (2016). *How to Use t-SNE Effectively*. Distill. [distill.pub/2016/misread-tsne](https://distill.pub/2016/misread-tsne/). —— t-SNE 对超参数、随机种子和全局布局的敏感性，以及常见误读；本篇「t-SNE 的全局结构没有硬约束」与小节误读讨论的来源。
+7. Chari, T., Pachter, L. (2023). *The Specious Art of Single-Cell Genomics*. PLOS Computational Biology, 19(8): e1011288. [doi.org/10.1371/journal.pcbi.1011288](https://doi.org/10.1371/journal.pcbi.1011288). —— 对单细胞分析中过度解读 UMAP/t-SNE 簇间距离、簇大小与密度提出批评；本篇「常见误读」的证据来源。
+8. Jolliffe, I. T., Cadima, J. (2016). *Principal Component Analysis: A Review and Recent Developments*. Philosophical Transactions of the Royal Society A, 374: 20150202. [doi.org/10.1098/rsta.2015.0202](https://doi.org/10.1098/rsta.2015.0202). —— PCA 的方差最大化视角与线性投影性质；本篇 PCA 对比部分的来源。
+</References>

@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("ce-kl-nll-equivalence");
 
+<SearchMeta section="tutorials" slug="ce-kl-nll-equivalence" />
+
+
 # 🟰 一个恒等式：交叉熵 = KL = NLL
 
 在分类和语言模型的代码里，你会反复看到同一行损失：`-log(预测给正确类的概率)`。它有时被叫「交叉熵」，有时叫「KL 散度」，有时叫「负对数似然（NLL）」。**这三个名字，在 one-hot 标签下指向的是同一个数。** 这一篇把它们为什么相等，一步步算清楚。

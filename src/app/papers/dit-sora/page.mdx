@@ -1,0 +1,367 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# DiT 与 Sora：视频生成的扩散 Transformer
+
+2022 年，Peebles 与 Xie 发表 **Diffusion Transformer（DiT）**：把扩散模型的 U-Net 骨干换成 Transformer，在潜空间的 patch 上做去噪。DiT-XL/2 在 ImageNet 256×256 上、配合 classifier-free guidance 取得 **FID 2.27**，并展示了「Gflops 越大、FID 越低」的 scaling 性质<Cite n={1} />。
+
+2024 年，OpenAI 的 Sora 技术报告把这个思路推到视频：把视频和图像编码成 **spacetime patches**，用 diffusion transformer 在可变时长、分辨率与宽高比上训练，生成最长约一分钟的高保真视频<Cite n={2} />。Sora 没有公开架构细节，但「潜空间 patch + Transformer + 扩散」这条路线已经非常清晰。
+
+这篇笔记分两条线：前半部分逐层拆 DiT 的动机、patchify、adaLN-Zero 与 scaling 实验；后半部分读 Sora 报告，区分它明确说了什么、没有说什么，并把 DiT、Sora 与其他视频生成路线放在一起比较。
+
+> 📌 前置：扩散模型基础见 [DDPM](/papers/ddpm)，Transformer 注意力见 [Transformer](/papers/attention-transformer)，ViT 的 patch 化见 [ViT](/papers/vit)；关于「用计算量预测模型质量」的一般讨论，可对照 [Scaling Laws](/papers/scaling-laws)。
+
+<figure className="my-6">
+  <img src="./fig-2-results.svg" alt="DiT 在 ImageNet 256×256 上的结果：左图气泡面积为扩散模型 Gflops，展示 DiT-S/B/L/XL 随规模增大 FID 下降；右图把 DiT-XL/2 与 LDM、ADM 等 U-Net 模型按 Gflops 与 FID 对比，DiT-XL/2 以更低计算量取得更低 FID" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DiT 在 ImageNet 256×256 上的结果：左图气泡面积为扩散模型 Gflops，展示 DiT-S/B/L/XL 随规模增大 FID 下降；右图把 DiT-XL/2 与 LDM、ADM 等 U-Net 模型按 Gflops 与 FID 对比，DiT-XL/2 以更低计算量取得更低 FID</span>
+    <span className="figure-caption-source">图源：Peebles &amp; Xie, <em>Scalable Diffusion Models with Transformers</em>（arXiv:2212.09748）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 一、动机：U-Net 的归纳偏置限制了扩散模型的 scaling
+
+### 1.1 扩散模型的主干一直是 U-Net
+
+DDPM 用神经网络预测每一步的噪声 $\epsilon_\theta(x_t,t)$，训练目标是预测噪声与真实噪声之间的均方误差<Cite n={5} />。在图像生成里，这个网络长期由卷积 U-Net 担任：下采样、上采样、跳连，再加上 ResNet block 与注意力层。
+
+U-Net 的强势有历史原因。它把「局部卷积 + 多尺度」写进了结构，天然适合图像；在 ADM、LDM 等工作中，U-Net 的通道数、深度、注意力位置又被反复调优，形成了一套很强的工程配方。问题在于：这套配方把「怎么 scaling」和「卷积 U-Net 长什么样」绑在了一起。想继续变大，只能在 U-Net 的框架里加宽、加深或加注意力，而不是像语言模型那样简单地堆 Transformer block。
+
+### 1.2 Latent Diffusion：先把像素压到潜空间
+
+Latent Diffusion 的关键一步是把扩散过程搬到潜空间<Cite n={3} />。设 VAE 编码器为 $\mathcal{E}$、解码器为 $\mathcal{D}$，图像 $x$ 先被压成潜变量
+
+$$
+z=\mathcal{E}(x),
+$$
+
+在 $z$ 上做前向加噪与反向去噪，最后用 $x'=\mathcal{D}(z')$ 解码回像素。DiT 沿用这套「两阶段」结构：VAE 只负责压缩与重建，扩散模型只负责在潜空间里建模分布。
+
+DiT 论文使用的是现成的 Stable Diffusion VAE，下采样因子为 8：一张 $256\times256\times3$ 的图像变成 $32\times32\times4$ 的潜变量；$512\times512$ 图像对应的潜变量是 $64\times64\times4$<Cite n={1} />。这带来两个直接后果：
+
+1. 扩散模型处理的序列长度由潜空间分辨率决定，而不是像素分辨率；
+2. VAE 的重建质量与压缩率成为生成质量的天花板之一。
+
+### 1.3 为什么换成 Transformer
+
+Transformer 在语言、视觉与多模态里都展现了稳定的 scaling：增加深度、宽度或 token 数，loss 往往平滑下降<Cite n={4} />。DiT 的假设很直接：如果扩散模型的去噪网络也换成标准 Transformer，是否同样能获得可预测的 scaling？
+
+这个假设要成立，需要解决两件事：
+
+- **输入怎么变成 token**：潜空间是二维特征图，不是天然序列；
+- **条件怎么注入**：扩散模型必须知道时间步 $t$ 与类别 $c$，而标准 Transformer block 没有为这种条件设计接口。
+
+DiT 的答案分别是 patchify 与 adaLN-Zero。
+
+## 二、DiT 方法：把潜空间切成 patch，用 adaLN-Zero 注入条件
+
+### 2.1 Patchify：从特征图到 token 序列
+
+给定潜变量 $z\in\mathbb{R}^{I\times I\times C}$，patch 大小为 $p\times p$，DiT 把它切成
+
+$$
+T=\left(\frac{I}{p}\right)^2
+$$
+
+个不重叠的 patch，每个 patch 展平后线性投影到 $d$ 维，得到 token 序列。随后加上标准 ViT 的频率位置编码，送入 $N$ 个 DiT block<Cite n={1} />。
+
+以 $I=32$、$p=2$ 为例，token 数是 $16\times16=256$；$p=4$ 时是 $8\times8=64$；$p=8$ 时只有 $4\times4=16$。patch 越小，序列越长、注意力计算越贵，但模型能保留更细的空间信息。DiT 的 scaling 实验正是同时扫模型规模与 patch size。
+
+每个 DiT block 输出与输入同形状的 token 序列。最后接一个线性 decoder，把每个 token 解码成 $p\times p\times 2C$ 的张量：前 $C$ 个通道是预测噪声，后 $C$ 个通道是预测对角协方差。再按 patch 位置重排，就回到潜空间的特征图<Cite n={1} />。
+
+### 2.2 条件注入：从 in-context 到 adaLN-Zero
+
+DiT 比较了四种条件注入方式<Cite n={1} />：
+
+| 方式 | 做法 | 额外 Gflops（XL/2） |
+|---|---|---:|
+| In-context | 把时间步与类别 embedding 作为额外 token 拼进序列 | 119.4 |
+| Cross-attention | 在 block 里加交叉注意力，让 token 查询条件 | 137.6 |
+| adaLN | 用条件回归 LayerNorm 的 $\gamma,\beta$ | 118.6 |
+| adaLN-Zero | 在 adaLN 基础上再回归残差缩放 $\alpha$，并把输出层初始化为零 | 118.6 |
+
+交叉注意力带来约 15% 的额外 Gflops，而 adaLN 几乎不增加成本。adaLN 的做法是：把时间步 embedding 与类别 embedding 相加，经过 MLP 回归出每个 block 的 scale 与 shift：
+
+$$
+\gamma,\beta=\mathrm{MLP}(e_t+e_c),
+$$
+
+然后用它们调制 LayerNorm：
+
+$$
+\mathrm{adaLN}(h)=\gamma\odot\mathrm{LN}(h)+\beta.
+$$
+
+adaLN-Zero 再多回归一个残差门控 $\alpha$：
+
+$$
+h'=h+\alpha\odot\mathrm{Block}(\mathrm{adaLN}(h)).
+$$
+
+关键在初始化：MLP 的最后一层置零，于是 $\alpha,\gamma,\beta$ 初始都为 0，整个 DiT block 初始等价于恒等映射。论文指出，这让训练更稳定，最终 FID 也更好<Cite n={1} />。这是一个很小的设计，却把「深 Transformer + 扩散」的训练难度降了下来。
+
+<figure className="my-6">
+  <img src="./fig-3-architecture.svg" alt="DiT 架构：左侧是条件 latent diffusion 的流程，输入潜变量经 patchify 与线性投影进入 DiT block；右侧是 DiT block，包含 adaLN-Zero 条件注入、多头自注意力与 MLP，并对比 cross-attention 与 in-context 两种条件方式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DiT 架构：左侧是条件 latent diffusion 的流程，输入潜变量经 patchify 与线性投影进入 DiT block；右侧是 DiT block，包含 adaLN-Zero 条件注入、多头自注意力与 MLP，并对比 cross-attention 与 in-context 两种条件方式</span>
+    <span className="figure-caption-source">图源：Peebles &amp; Xie, <em>Scalable Diffusion Models with Transformers</em>（arXiv:2212.09748）Figure 3</span>
+  </figcaption>
+</figure>
+
+### 2.3 模型配置：S、B、L、XL 与 patch size
+
+DiT 沿用 ViT 的 S/B/L 配置，并增加一个 XL<Cite n={1} />：
+
+| 模型 | 层数 | 隐藏维 | 注意力头 | Gflops（$I=32$，$p=4$） |
+|---|---:|---:|---:|---:|
+| DiT-S | 12 | 384 | 6 | 1.4 |
+| DiT-B | 12 | 768 | 12 | 5.6 |
+| DiT-L | 24 | 1024 | 16 | 19.7 |
+| DiT-XL | 28 | 1152 | 16 | 29.1 |
+
+同一模型换更小的 patch，参数几乎不变，但 token 数增加、Gflops 上升。例如 DiT-XL 在 $p=2$ 时达到 118.6 Gflops，参数量约 675M<Cite n={1} />。这给后面的 scaling 分析提供了一个干净的自变量：可以固定参数量、只改变计算量。
+
+### 2.4 训练配方
+
+DiT 的训练配方刻意保持简单<Cite n={1} />：
+
+- 常数学习率 $1\times10^{-4}$，不使用 weight decay；
+- batch size 256，只做水平翻转增强；
+- 不使用学习率 warmup，也没有发现需要额外的正则化；
+- 维护一个 decay 为 0.9999 的 EMA 权重，报告 EMA 模型的结果；
+- 采样默认使用 250 步 DDPM，评估沿用 ADM 的 TensorFlow evaluation suite；
+- 条件生成使用 classifier-free guidance，训练时以一定概率把类别替换为 null embedding<Cite n={6} />。
+
+论文特别提到，很多 ViT 训练需要 warmup 或强正则，但 DiT 在扩散目标下不需要；训练曲线在所有模型配置上都比较稳定。这一点对「把 Transformer 当扩散骨干」很关键：它说明 DiT 不是靠复杂的训练技巧才成立。
+
+## 三、Scaling：Gflops 比参数量更能预测生成质量
+
+### 3.1 三条 scaling 轴
+
+DiT 的 scaling 实验沿三条轴展开<Cite n={1} />：
+
+1. **加深加宽**：从 S 到 XL，层数与隐藏维同时增加；
+2. **减小 patch**：$p$ 从 8 到 4 再到 2，token 数增加，Gflops 上升；
+3. **延长训练**：从 400K 步到数百万步。
+
+论文的核心结论是：**模型质量与总 Gflops 强相关，而不是单纯与参数量相关**。当两个配置的 Gflops 接近时，即使参数量不同，FID 也往往接近；反之，参数量相同但 token 数更多的模型，FID 明显更好。
+
+### 3.2 训练全程都在变好
+
+Figure 6 把 12 个 DiT 配置的 FID-50K 训练曲线画在一起：上排固定 patch size、比较模型大小，下排固定模型大小、比较 patch size<Cite n={1} />。两个方向都得到同一个结论：scaling 带来的提升不是只在训练末期出现，而是在整个训练过程中都存在。
+
+这比「最后谁更好」更有信息量。它意味着大模型不是靠更长的训练才追上来，而是在相同训练步数下就已经更优；换句话说，Gflops 的提升改变的是整个优化轨迹，而不是终点的一次侥幸。
+
+### 3.3 Gflops 与 FID 的相关系数为 -0.93
+
+把 12 个模型在 400K 步时的前向 Gflops 与 FID-50K 画成散点，线性拟合的相关系数是 **-0.93**<Cite n={1} />。这是一个很强的负相关：计算量越大，FID 越低。
+
+论文还给了两个具体例子：DiT-S/2 与 DiT-B/4 的 Gflops 相近，FID 也相近；而同样参数量的模型，通过减小 patch 增加 token 数后，FID 显著改善。作者由此强调：**参数计数不是好的复杂度代理，Gflops 才是**。这一点与「只比参数量」的模型报告习惯形成了对照。
+
+<figure className="my-6">
+  <img src="./fig-8-gflops.svg" alt="Transformer Gflops 与 FID-50K 的相关性：12 个 DiT 配置在 400K 训练步时的前向 Gflops 与 FID-50K 散点，虚线为线性拟合，相关系数为 -0.93" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Transformer Gflops 与 FID-50K 的相关性：12 个 DiT 配置在 400K 训练步时的前向 Gflops 与 FID-50K 散点，虚线为线性拟合，相关系数为 -0.93</span>
+    <span className="figure-caption-source">图源：Peebles &amp; Xie, <em>Scalable Diffusion Models with Transformers</em>（arXiv:2212.09748）Figure 8</span>
+  </figcaption>
+</figure>
+
+### 3.4 主结果：ImageNet 256×256 与 512×512
+
+DiT-XL/2 在 ImageNet 256×256 上的结果如下<Cite n={1} />：
+
+| 设置 | FID↓ | sFID↓ | IS↑ | Precision↑ | Recall↑ |
+|---|---:|---:|---:|---:|---:|
+| DiT-XL/2（无 guidance） | 9.62 | 6.85 | 121.50 | 0.67 | 0.67 |
+| DiT-XL/2-G（cfg=1.25） | 3.22 | 5.28 | 201.77 | 0.76 | 0.62 |
+| DiT-XL/2-G（cfg=1.50） | **2.27** | 4.60 | 278.24 | 0.83 | 0.57 |
+
+作为对照，此前的 LDM-4-G（cfg=1.50）FID 是 3.60。DiT-XL/2 把当时的最好成绩从 3.60 推到 **2.27**，前向计算量为 118.6 Gflops：它略高于 LDM-4 的 103.6 Gflops，但远低于像素空间 ADM 的 1120 Gflops 与 ADM-U 的 742 Gflops<Cite n={1} />。论文的表述是「相对 LDM-4 有竞争力，相对像素空间 U-Net 显著更省」。
+
+512×512 上，DiT-XL/2 训练 3M 步，前向 Gflops 为 524.6；无 guidance 时 FID 12.03，cfg=1.25 时 4.64，cfg=1.50 时 **3.04**<Cite n={1} />。这说明 DiT 的 scaling 不只在一个分辨率上成立。
+
+还有两个值得记住的数字：
+
+- 只训练 2.35M 步（与 ADM 的训练量相近）时，DiT-XL/2 仍然取得 FID 2.55，超过此前所有扩散模型<Cite n={1} />；
+- 采样步数增加到 1000 步并不能弥补模型容量的不足：DiT-L/2 用 1000 步、80.7 Tflops 采样，FID-10K 为 25.9；DiT-XL/2 只用 128 步、15.2 Tflops，FID-10K 为 23.7<Cite n={1} />。
+
+这两点共同说明：**训练时的模型计算量比推理时的采样计算量更关键**。对视频生成尤其重要，因为视频的 token 数远大于图像，靠增加采样步数硬堆质量并不划算。
+
+## 四、Sora：把 patch 从空间扩展到时空
+
+### 4.1 统一表示：视频也是 patch 序列
+
+Sora 报告的第一句话就把目标说清楚了：在可变时长、分辨率与宽高比的视频和图像上，联合训练文本条件的扩散模型；模型是一个 transformer，作用于视频与图像潜变量的 **spacetime patches**<Cite n={2} />。
+
+流程可以拆成三步：
+
+1. **视频压缩网络**：把原始视频压到低维潜空间，压缩同时发生在空间与时间两个维度；另有一个 decoder 把潜变量还原成像素<Cite n={2} />；
+2. **spacetime patch 化**：在压缩后的潜变量上切 patch，每个 patch 作为一个 transformer token；图像被视为只有一帧的视频，因此图像与视频共享同一套表示<Cite n={2} />；
+3. **扩散 transformer**：输入带噪 patch 与文本条件，预测干净 patch；训练目标是去噪，采样时从随机噪声逐步去噪<Cite n={2} />。
+
+这套表示的关键是「统一」：不同分辨率、不同时长、不同宽高比的视觉数据，不再需要先 resize、crop 或 trim 到固定尺寸，而是各自切成 patch 序列。模型看到的 token 数可变，但 token 的语义一致。
+
+<figure className="my-6">
+  <img src="./sora-spacetime-patches.png" alt="Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示</span>
+    <span className="figure-caption-source">图源：OpenAI, <em>Video Generation Models as World Simulators</em>（2024）报告中的 spacetime patches 示意图</span>
+  </figcaption>
+</figure>
+
+### 4.2 可变时长、分辨率与宽高比
+
+过去很多视频生成系统会把数据统一到固定尺寸，例如 4 秒、256×256。Sora 报告明确反对这种做法：在原生尺寸上训练带来两个好处<Cite n={2} />：
+
+- **采样灵活**：同一个模型可以生成 1920×1080 的横屏、1080×1920 的竖屏，以及两者之间的任意比例；也可以先在低分辨率上快速原型，再生成高分辨率版本；
+- **构图更好**：论文对比了「把所有视频裁成正方形」的版本与原生宽高比版本，前者有时会把主体裁掉一部分，后者的构图与取景更自然。
+
+推理时，Sora 通过「把随机初始化的 patch 排成合适大小的网格」来控制生成视频的尺寸<Cite n={2} />。这句话信息量很大：它意味着模型不是为某个固定分辨率训练一个专门的输出头，而是在 patch 序列层面工作，输出网格的大小可以在采样时指定。
+
+### 4.3 文本理解：重标注与提示词扩写
+
+Sora 沿用 DALL·E 3 的 **re-captioning** 技术<Cite n={2} />：
+
+1. 先训练一个描述能力很强的 captioner；
+2. 用它为训练集中的所有视频重新生成详细文本描述；
+3. 再用 GPT 把用户的短提示扩写成更详细的长描述，送给视频模型。
+
+报告称，使用高描述性的视频 caption 能同时提升文本忠实度与视频整体质量<Cite n={2} />。这与多模态训练的普遍经验一致：文本监督的质量，往往比文本数量更决定下游表现。
+
+### 4.4 能力：不止文生视频
+
+Sora 报告展示了多类能力<Cite n={2} />：
+
+- **文本到视频**：根据文本提示生成视频；
+- **图像到视频**：以已有图像为条件，让静态图动起来，包括 DALL·E 生成的图像；
+- **视频延展**：向前或向后延长时间轴，可以把一段视频扩展成无缝循环；
+- **视频到视频编辑**：使用 SDEdit 一类方法，零样本改变视频风格与环境；
+- **视频连接**：在两段不同主题的视频之间做插值，生成平滑过渡；
+- **图像生成**：把 patch 排成只有一帧的空间网格，即可生成图像，最高支持 2048×2048。
+
+这些能力共享同一个模型与同一套 patch 表示，而不是为每个任务训练一个专用系统。报告把这种「一个通用模型 + 多种提示方式」视为 scaling 视频模型的直接收益。
+
+### 4.5 涌现的模拟能力
+
+Sora 报告最受关注的部分是「emerging simulation capabilities」：当视频模型规模足够大时，出现了一些没有被显式设计的能力<Cite n={2} />：
+
+1. **3D 一致性**：镜头移动与旋转时，人物与场景元素在三维空间中保持一致；
+2. **长程一致性与对象恒存**：物体被遮挡或离开画面后仍然存在，同一个角色可以在多个镜头中保持外观；
+3. **与世界交互**：画家在画布上留下持续存在的笔触，人咬一口汉堡后留下咬痕；
+4. **模拟数字世界**：在 Minecraft 场景中同时控制玩家并渲染世界动态。
+
+报告强调，这些能力没有依赖 3D、物体等显式归纳偏置，而是规模带来的现象<Cite n={2} />。这句话需要谨慎读：它是报告作者的观察与解释，不是受控实验证明的因果结论。
+
+### 4.6 局限：它还不是一个可靠的物理模拟器
+
+同一份报告也明确列出了失败模式<Cite n={2} />：
+
+- 不能准确模拟很多基本物理交互，例如玻璃碎裂；
+- 吃东西等交互不总是带来正确的物体状态变化；
+- 长视频中会出现不一致；
+- 物体可能自发出现。
+
+因此，Sora 报告的说法是「有潜力成为通用物理世界模拟器」，而不是「已经是」。把它称为 world simulator 时，最好保留报告自己的限定语：它模拟的是视频中可见的部分规律，不是可验证的物理引擎。
+
+### 4.7 报告没有说什么
+
+Sora 报告在开头就声明：**模型与实现细节不在报告中**<Cite n={2} />。具体来说，公开材料没有给出：
+
+- 模型参数量、层数、隐藏维；
+- 视频压缩网络的结构与压缩率；
+- 训练数据规模、来源与配比；
+- 训练算力、batch size、优化器与训练步数；
+- 文本编码器的具体结构；
+- 采样器、guidance 设置与推理成本。
+
+所以，任何关于「Sora 用了多少参数、多少 token、多少 GPU」的具体数字，如果没有官方来源，都只能视为推测。把 Sora 当作一篇「系统方向报告」而不是「可复现论文」，是更稳妥的读法。
+
+## 五、DiT、Sora 与其他视频生成路线的关系
+
+### 5.1 从 DiT 到 Sora 的继承关系
+
+把两条线并排看，Sora 继承的是 DiT 的三个核心决定<Cite n={[1,2]} />：
+
+| 维度 | DiT（图像） | Sora（视频） |
+|---|---|---|
+| 生成空间 | VAE 潜空间 | 视频压缩网络的潜空间 |
+| 基本单元 | 空间 patch | spacetime patch |
+| 骨干 | Transformer block | diffusion transformer |
+| 条件 | 时间步 + 类别，adaLN-Zero | 文本（及图像/视频提示） |
+| 分辨率 | 固定 256/512 | 可变时长、分辨率、宽高比 |
+
+差异主要在「时间」这一维：DiT 的 patch 是二维的，Sora 的 patch 是三维的；DiT 的条件是类别标签，Sora 的条件是更复杂的文本与视觉提示。报告没有说明 Sora 是否使用 adaLN-Zero，因此不能把 DiT 的条件注入方式直接套到 Sora 上。
+
+### 5.2 其他视频生成路线
+
+在 Sora 之前，视频扩散主要有几条路线<Cite n={[7,8]} />：
+
+- **像素空间视频扩散**：Video Diffusion Models 直接在像素上做扩散，用 3D U-Net 同时建模空间与时间；优点是概念简单，缺点是高分辨率视频的像素量太大<Cite n={7} />；
+- **级联视频扩散**：Imagen Video 用多个扩散模型逐级超分，从低分辨率生成到高分辨率，配合时空分离的 3D U-Net 结构<Cite n={8} />；
+- **自回归视频生成**：先用 VQ-VAE 把视频离散成 token，再用 Transformer 自回归预测下一个 token；它与扩散路线在「token 化」上相似，但生成目标不同；
+- **潜空间视频扩散**：把视频 VAE 与潜空间扩散结合，降低高分辨率视频的计算量，为 Sora 的潜空间路线提供了直接背景<Cite n={[2,3]} />。
+
+Sora 的位置可以概括为：**潜空间 + patch 化 + diffusion transformer + 原生可变尺寸**。它不是第一个做视频扩散的，也不是第一个用 Transformer 的，而是把这些选择组合到一个足够大的模型上，并用统一的 patch 表示处理异构视觉数据。
+
+### 5.3 为什么「patch + Transformer」适合视频
+
+视频的核心困难是 token 数：一段 1080p、60 秒、30fps 的视频，像素量是图像的上千倍。直接在像素上做注意力不可行，因此必须压缩。Sora 的路线是「先压缩、再 patch 化、再 Transformer」<Cite n={2} />：
+
+1. 压缩网络把视频压到低维潜空间，降低 token 数；
+2. patch 化把三维潜变量变成可变长序列，适配 Transformer；
+3. 注意力在 patch 序列上建模长程依赖，替代 3D 卷积的局部感受野。
+
+这与 DiT 在图像上的论证是同一套逻辑：把归纳偏置从卷积换成「数据 + 注意力 + 规模」，让 scaling 成为主要变量<Cite n={1} />。差别在于视频多了一个时间轴，patch 的排列方式、位置编码与注意力掩码都更复杂，而 Sora 报告没有公开这些细节。
+
+## 六、局限与批判
+
+### 6.1 DiT 路线的局限
+
+1. **计算成本**：高分辨率、长视频的 token 数很大，标准注意力的成本随序列长度平方增长；DiT 的 512×512 模型已经是 524.6 Gflops，视频只会更高<Cite n={1} />；
+2. **VAE 瓶颈**：潜空间的压缩率与重建质量直接决定生成上限；VAE 阶段没有与扩散模型联合优化，误差会传递<Cite n={3} />；
+3. **条件能力有限**：DiT 的条件是类别标签，真正的文本、布局、运动控制需要更复杂的条件机制；
+4. **评估单一**：主结果以 FID 为主，FID 与人类感知并不总是一致；视频还需要时间一致性、运动合理性等指标。
+
+### 6.2 Sora 报告的证据强度
+
+Sora 的证据主要是定性展示，而不是受控实验<Cite n={2} />：
+
+- 没有与基线在统一 benchmark 上的定量对比；
+- 没有消融，无法判断某个能力来自数据、模型规模还是某条训练技巧；
+- 没有公开失败率，展示的是精选样本；
+- 「涌现」是观察性描述，不是机制解释。
+
+这不意味着报告没有价值。它把「视频生成可以朝通用视觉模拟器走」这个方向讲清楚了，也给出了工程上的关键选择：统一表示、原生尺寸训练、大规模扩散 Transformer。但如果要判断这条路线在具体任务上的可靠性，还需要第三方复现与独立评测。
+
+### 6.3 数据与版权问题
+
+视频训练数据的规模远大于图像，来源、授权与版权问题也更复杂。Sora 报告没有公开数据来源与配比<Cite n={2} />，这使得外部无法评估数据偏差、版权风险与可复现性。对准备使用这类模型的产品团队，这是比模型结构更现实的约束。
+
+## 七、小结
+
+- **DiT 用 Transformer 替换 U-Net**：潜空间 patch 化 + 标准 Transformer block + adaLN-Zero 条件注入，让扩散模型可以像语言模型一样按 Gflops scaling<Cite n={1} />；
+- **Gflops 与 FID 强相关**：12 个配置的相关系数为 -0.93；DiT-XL/2 在 ImageNet 256×256 上取得 FID 2.27，512×512 上取得 3.04<Cite n={1} />；
+- **模型计算量比采样计算量更关键**：增加采样步数不能弥补模型容量不足<Cite n={1} />；
+- **Sora 把 patch 扩展到时空**：视频压缩到潜空间后切成 spacetime patches，用 diffusion transformer 在可变时长、分辨率与宽高比上训练，生成最长约一分钟的视频<Cite n={2} />；
+- **Sora 的能力是定性的**：3D 一致性、长程一致性与简单世界交互是报告展示的涌现现象；物理规律、状态变化与长视频一致性仍是明确局限<Cite n={2} />；
+- **Sora 没有公开实现细节**：参数、数据、算力、压缩网络与采样设置均未披露，路线可复现性有限<Cite n={2} />；
+- **放到视频生成谱系里**：像素空间扩散、级联扩散、自回归 token 生成与潜空间扩散各有取舍，Sora 代表的是「潜空间 + patch + Transformer」这条线的规模化版本<Cite n={[3,7,8]} />。
+
+DiT 的贡献是把扩散模型的 scaling 变量从「U-Net 怎么设计」变成「Gflops 有多大」；Sora 的贡献是把这个问题从图像扩展到视频，并给出了一个足够简洁的统一表示。两者都还没有解决可靠性、可控性与成本问题，但它们把「视频生成」从专用管线推向了通用模型范式。
+
+## 参考资料
+
+<References>
+1. Peebles, W., Xie, S. (2023). *Scalable Diffusion Models with Transformers*. ICCV 2023. arXiv: [2212.09748](https://arxiv.org/abs/2212.09748). —— 主论文：DiT 架构、patchify、adaLN-Zero、模型配置、Gflops scaling、ImageNet 256/512 结果与 Figure 2/3/6/8。
+2. OpenAI (2024). *Video Generation Models as World Simulators*. 技术报告，2024-02. [openai.com/index/video-generation-models-as-world-simulators](https://openai.com/index/video-generation-models-as-world-simulators/) —— Sora 的 spacetime patches、视频压缩网络、可变时长/分辨率/宽高比、重标注、能力与局限；明确不包含模型实现细节。
+3. Rombach, R., Blattmann, A., Lorenz, D., Esser, P., Ommer, B. (2022). *High-Resolution Image Synthesis with Latent Diffusion Models*. CVPR 2022. arXiv: [2112.10752](https://arxiv.org/abs/2112.10752). —— Latent Diffusion 与潜空间扩散的基础，DiT 使用的 VAE 与两阶段结构。
+4. Dosovitskiy, A. et al. (2021). *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale*. ICLR 2021. arXiv: [2010.11929](https://arxiv.org/abs/2010.11929). —— ViT 的 patch 化与 Transformer scaling 背景，DiT 的模型配置沿用其 S/B/L 设计。
+5. Ho, J., Jain, A., Abbeel, P. (2020). *Denoising Diffusion Probabilistic Models*. NeurIPS 2020. arXiv: [2006.11239](https://arxiv.org/abs/2006.11239). —— DDPM 的噪声预测目标与扩散训练框架。
+6. Ho, J., Salimans, T. (2022). *Classifier-Free Diffusion Guidance*. arXiv: [2207.12598](https://arxiv.org/abs/2207.12598). —— DiT 条件采样使用的 classifier-free guidance。
+7. Ho, J. et al. (2022). *Video Diffusion Models*. NeurIPS 2022. arXiv: [2204.03458](https://arxiv.org/abs/2204.03458). —— 像素空间视频扩散与 3D U-Net 路线，用于对照 Sora 的潜空间 patch 路线。
+8. Ho, J. et al. (2022). *Imagen Video: High Definition Video Generation with Diffusion Models*. arXiv: [2210.02303](https://arxiv.org/abs/2210.02303). —— 级联视频扩散路线，用于对照 Sora 的统一 patch 表示。
+</References>

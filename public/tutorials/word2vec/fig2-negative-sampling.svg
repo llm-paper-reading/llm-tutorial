@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="570" viewBox="0 0 1000 570" role="img" aria-labelledby="title desc">
+  <title id="title">完整 Softmax、层次 Softmax 与负采样的计算方式对比</title>
+  <desc id="desc">完整 Softmax 对词表中所有词逐一打分并归一化，代价为 O(V)；层次 Softmax 沿 Huffman 树做二分类，代价为 O(log V)；负采样只区分一个正样本与 K 个噪声词，代价为 O(K)。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b" />
+    </marker>
+    <marker id="arrow-orange" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#E69F00" />
+    </marker>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .subtitle { font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .panel-title { font: 700 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .label { font: 700 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #18181b; }
+      .small { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #52525b; }
+      .tiny { font: 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #71717a; }
+      .panel { fill: #ffffff; stroke: #e4e4e7; stroke-width: 1.5; }
+      .blue-box { fill: #eff6ff; stroke: #0072B2; stroke-width: 1.8; }
+      .green-box { fill: #ecfdf5; stroke: #009E73; stroke-width: 1.8; }
+      .orange-box { fill: #fff7ed; stroke: #E69F00; stroke-width: 2; }
+      .red-box { fill: #fef2f2; stroke: #dc2626; stroke-width: 1.6; stroke-dasharray: 5 4; }
+      .arrow { fill: none; stroke: #52525b; stroke-width: 1.8; marker-end: url(#arrow); }
+      .arrow-hot { fill: none; stroke: #E69F00; stroke-width: 3; marker-end: url(#arrow-orange); }
+      .cost { fill: #f8fafc; stroke: #d4d4d8; stroke-width: 1; }
+      .node { fill: #ffffff; stroke: #52525b; stroke-width: 1.6; }
+      .node-hot { fill: #fff7ed; stroke: #E69F00; stroke-width: 2.4; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1000" height="570" rx="20" />
+  <text class="title" x="40" y="44">输出层怎么算：完整 Softmax、层次 Softmax 与负采样</text>
+  <text class="subtitle" x="40" y="68">三者都在回答「给定中心词，某个上下文词像不像真的」，区别是每次更新要碰多少词。</text>
+
+  <!-- 完整 Softmax -->
+  <rect class="panel" x="30" y="96" width="300" height="400" rx="16" />
+  <text class="panel-title" x="52" y="128">完整 Softmax</text>
+  <text class="small" x="52" y="150">对词表 V 中所有词打分。</text>
+
+  <rect class="blue-box" x="145" y="180" width="70" height="30" rx="7" />
+  <text class="small" x="180" y="200" text-anchor="middle">v_c</text>
+  <path class="arrow" d="M180 210 V240" />
+
+  <rect x="75" y="242" width="210" height="108" rx="10" fill="#ffffff" stroke="#a1a1aa" stroke-width="1.4" />
+  <text class="small" x="180" y="268" text-anchor="middle">对 V 个词逐一打分</text>
+  <text class="tiny" x="180" y="290" text-anchor="middle">分母要遍历整个词表</text>
+  <text class="tiny" x="180" y="318" text-anchor="middle">p = exp(s_o) / Σ_w exp(s_w)</text>
+
+  <path class="arrow" d="M180 350 V378" />
+  <rect class="green-box" x="105" y="382" width="150" height="34" rx="8" />
+  <text class="small" x="180" y="404" text-anchor="middle">p(w | c)</text>
+
+  <rect class="cost" x="75" y="440" width="210" height="30" rx="8" />
+  <text class="small" x="180" y="460" text-anchor="middle">计算量：O(V)</text>
+
+  <!-- 层次 Softmax -->
+  <rect class="panel" x="350" y="96" width="300" height="400" rx="16" />
+  <text class="panel-title" x="372" y="128">层次 Softmax</text>
+  <text class="small" x="372" y="150">沿 Huffman 树走一条路径。</text>
+
+  <rect class="blue-box" x="465" y="180" width="70" height="30" rx="7" />
+  <text class="small" x="500" y="200" text-anchor="middle">v_c</text>
+  <path class="arrow" d="M500 210 V228" />
+
+  <circle class="node" cx="500" cy="242" r="12" />
+  <text class="tiny" x="500" y="246" text-anchor="middle">σ</text>
+
+  <path d="M489 251 L446 284" fill="none" stroke="#52525b" stroke-width="1.8" />
+  <path class="arrow-hot" d="M511 251 L554 284" />
+
+  <circle class="node" cx="435" cy="295" r="11" />
+  <text class="tiny" x="435" y="299" text-anchor="middle">σ</text>
+  <circle class="node-hot" cx="565" cy="295" r="11" />
+  <text class="tiny" x="565" y="299" text-anchor="middle">σ</text>
+
+  <path d="M429 304 L404 336" fill="none" stroke="#52525b" stroke-width="1.8" />
+  <path d="M441 304 L456 336" fill="none" stroke="#52525b" stroke-width="1.8" />
+  <path d="M559 304 L544 336" fill="none" stroke="#52525b" stroke-width="1.8" />
+  <path class="arrow-hot" d="M571 304 L596 336" />
+
+  <rect x="378" y="340" width="44" height="24" rx="6" fill="#ffffff" stroke="#a1a1aa" />
+  <text class="tiny" x="400" y="356" text-anchor="middle">the</text>
+  <rect x="438" y="340" width="44" height="24" rx="6" fill="#ffffff" stroke="#a1a1aa" />
+  <text class="tiny" x="460" y="356" text-anchor="middle">quick</text>
+  <rect x="518" y="340" width="44" height="24" rx="6" fill="#ffffff" stroke="#a1a1aa" />
+  <text class="tiny" x="540" y="356" text-anchor="middle">brown</text>
+  <rect class="orange-box" x="578" y="340" width="44" height="24" rx="6" />
+  <text class="tiny" x="600" y="356" text-anchor="middle">fox</text>
+
+  <text class="tiny" x="500" y="386" text-anchor="middle">每个内部节点做一次二分类，路径长度约为 log V</text>
+  <text class="tiny" x="500" y="410" text-anchor="middle">p(fox | c) = Π 路径上的 σ(·)</text>
+
+  <rect class="cost" x="375" y="440" width="250" height="30" rx="8" />
+  <text class="small" x="500" y="460" text-anchor="middle">计算量：O(log V)，Huffman 树</text>
+
+  <!-- 负采样 -->
+  <rect class="panel" x="670" y="96" width="300" height="400" rx="16" />
+  <text class="panel-title" x="692" y="128">负采样</text>
+  <text class="small" x="692" y="150">只区分正样本与 K 个噪声词。</text>
+
+  <rect class="blue-box" x="805" y="180" width="70" height="30" rx="7" />
+  <text class="small" x="840" y="200" text-anchor="middle">v_c</text>
+
+  <text class="tiny" x="742" y="238" text-anchor="middle">正样本</text>
+  <rect class="green-box" x="690" y="245" width="105" height="50" rx="9" />
+  <text class="small" x="742" y="266" text-anchor="middle">fox · jumps</text>
+  <text class="tiny" x="742" y="284" text-anchor="middle">σ(+)，标签 1</text>
+
+  <text class="tiny" x="882" y="225" text-anchor="middle">从 P_n(w) 采样</text>
+  <rect class="red-box" x="825" y="238" width="115" height="132" rx="10" />
+  <text class="tiny" x="882" y="262" text-anchor="middle">n₁　σ(−)</text>
+  <text class="tiny" x="882" y="302" text-anchor="middle">n₂　σ(−)</text>
+  <text class="tiny" x="882" y="342" text-anchor="middle">n₃　σ(−)</text>
+
+  <path class="arrow" d="M805 210 C780 220 755 225 748 243" />
+  <path class="arrow" d="M805 210 C838 218 875 220 882 236" />
+
+  <text class="tiny" x="742" y="322" text-anchor="middle">正样本与负样本</text>
+  <text class="tiny" x="742" y="342" text-anchor="middle">各做一次二分类</text>
+
+  <rect class="cost" x="690" y="440" width="250" height="30" rx="8" />
+  <text class="small" x="815" y="460" text-anchor="middle">计算量：O(K)，K 远小于 V</text>
+
+  <text class="small" x="500" y="530" text-anchor="middle">负采样目标：L = −log σ(u_oᵀv_c) − Σᵢ log σ(−u_nᵢᵀv_c)，噪声分布 P_n(w) ∝ U(w)³ᐟ⁴ / Z</text>
+</svg>

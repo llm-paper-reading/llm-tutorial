@@ -1,0 +1,197 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("mean-shift");
+
+<SearchMeta section="tutorials" slug="mean-shift" />
+
+# 🎯 Mean Shift
+
+K-means 要先定 K，DBSCAN 要先定 ε 和 MinPts。Mean Shift 换了一个更「物理」的思路：把数据看成一片密度地形，让每个点沿着密度上升的方向**爬到最近的山顶**。山顶就是簇的中心，爬到同一个山顶的点就属于同一个簇<Cite n={[1,2]} />。
+
+它不需要预设簇数，也不需要显式的距离阈值；真正决定结果的参数只有一个——**带宽（bandwidth）**，也就是「看多远范围内的密度」。
+
+## 从核密度估计开始
+
+Mean Shift 的第一步是用<strong>核密度估计（Kernel Density Estimation，KDE）</strong>把离散样本变成一条平滑的密度曲线：
+
+$$
+\hat p(x)=\frac{1}{nh}\sum_{i=1}^{n}K\!\left(\frac{x-x_i}{h}\right),
+$$
+
+其中 $h$ 是带宽，$K(\cdot)$ 是核函数。直观上，就是在每个样本点上放一个「小鼓包」，把所有鼓包叠起来，得到密度地形<Cite n={1} />。
+
+常用的核有两种：
+
+- **扁平核（flat kernel）**：距离在 $h$ 以内记 1，以外记 0。`scikit-learn` 的 `MeanShift` 默认用它<Cite n={4} />。
+- **高斯核（Gaussian kernel）**：距离越远权重越小，密度曲线更平滑。
+
+## Mean Shift 向量：往密度高的方向走
+
+在点 $x$ 处，Mean Shift 向量定义为「邻域内样本的加权平均」减去当前位置：
+
+$$
+m(x)=\frac{\sum_{i=1}^{n}x_i\,K\!\left(\frac{x-x_i}{h}\right)}
+{\sum_{i=1}^{n}K\!\left(\frac{x-x_i}{h}\right)}-x.
+$$
+
+然后反复执行
+
+$$
+x\leftarrow x+m(x),
+$$
+
+点就会一步步向密度更高的方向移动，直到 $m(x)\approx0$——此时它停在密度的一个**局部极大值**，也就是**峰（mode）**<Cite n={[2,3]} />。
+
+把许多种子点分别跑这个过程，收敛到同一个峰的点归为一簇；收敛到不同峰的点属于不同簇。峰之间的距离小于某个阈值时，还可以把相邻的峰合并。
+
+## 动手看：带宽如何改变峰的数量
+
+下面的演示是一维数据：左侧两个靠得很近的簇、中间一个簇、右侧一个簇，外加几个离群点。拖动带宽、切换核函数，再点「自动漂移」或「跑到收敛」，观察种子点如何爬向最近的峰：
+
+<MeanShiftViz />
+
+重点观察：
+
+- **带宽小**：密度曲线出现很多小峰，种子点各自停在附近，簇被切得很碎；
+- **带宽大**：相邻的峰被「抹平」，种子点汇聚到少数几个大峰，簇被合并；
+- **离群点**：在密度地形上只是一个很矮的小鼓包，带宽稍大就不会形成独立的峰。
+
+## 算法流程
+
+把上面的过程整理成伪代码：
+
+```
+选择带宽 h 和核函数 K
+初始化种子点（可以是每个样本，也可以是网格上的点）
+对每个种子点 s:
+    repeat:
+        计算 s 的邻域内样本的加权平均 m
+        s ← s + m
+    until |m| 足够小
+把收敛到同一峰（或距离很近的峰）的种子合并
+把每个样本分配给最近的峰
+```
+
+`scikit-learn` 的实现用扁平核，并且可以用 `bin_seeding=True` 先把数据分箱、只在非空箱里放种子，减少种子数量，提升速度<Cite n={4} />。
+
+复杂度方面，朴素实现每次迭代都要计算所有点对的距离，最坏 $O(n^2)$ 每轮；数据大时通常配合分箱、空间索引或采样。它不像 K-means 那样能轻松扩展到百万级样本。
+
+## 用 scikit-learn 实现
+
+`MeanShift` 的 `bandwidth` 可以直接给，也可以用 `estimate_bandwidth` 从数据中估一个：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.cluster import MeanShift, estimate_bandwidth
+from sklearn.datasets import make_blobs
+
+X, _ = make_blobs(n_samples=300, centers=3, cluster_std=0.8, random_state=0)
+
+bandwidth = estimate_bandwidth(X, quantile=0.2, n_samples=300)
+print("估计的带宽:", round(bandwidth, 3))
+
+ms = MeanShift(bandwidth=bandwidth, bin_seeding=True)
+ms.fit(X)
+
+labels = ms.labels_
+centers = ms.cluster_centers_
+print("簇数:", len(centers))
+print("每簇点数:", np.bincount(labels))
+
+plt.figure(figsize=(6, 4))
+plt.scatter(X[:, 0], X[:, 1], c=labels, cmap="viridis", s=15)
+plt.scatter(centers[:, 0], centers[:, 1], c="red", marker="x", s=120)
+plt.title("Mean Shift")
+plt.show()
+`} />
+
+`estimate_bandwidth` 的 `quantile` 控制「用多大范围的邻域来估带宽」：值越大，带宽越大，簇越少<Cite n={5} />。它不是万能公式，最终还是要结合数据和可视化调整。
+
+## 带宽：唯一但关键的参数
+
+Mean Shift 的结果几乎完全由带宽决定：
+
+| 带宽 | 密度地形 | 结果 |
+|---|---|---|
+| 太小 | 很多小峰 | 簇多、碎片化，离群点也可能成簇 |
+| 合适 | 每个真实群体一个峰 | 簇数与数据结构匹配 |
+| 太大 | 相邻峰被抹平 | 簇少，甚至所有点合成一个簇 |
+
+选择带宽的常见做法：
+
+1. 用 `estimate_bandwidth` 给一个起点；
+2. 在附近扫几个值，画密度曲线或聚类结果；
+3. 用轮廓系数、稳定性或业务指标评估；
+4. 如果数据尺度不同，先标准化。
+
+## 和其他聚类方法对比
+
+| | K-means | GMM | DBSCAN | Mean Shift |
+|---|---|---|---|---|
+| 需要预设簇数 | 是 | 是 | 否 | 否 |
+| 核心参数 | K | K、协方差类型 | eps、MinPts | 带宽 h |
+| 簇形状 | 球形 | 椭圆 | 任意（密度连通） | 密度峰周围的区域，可非凸 |
+| 噪声处理 | 无 | 软吸收 | 显式 -1 | 默认把所有点分到某个峰；`cluster_all=False` 可留下 -1 |
+| 大规模 | 很好 | 中 | 中 | 较差（每轮邻域计算） |
+| 典型场景 | 大样本、球形簇 | 软聚类 | 任意形状、含噪声 | 图像分割、目标跟踪、密度峰明显的数据 |
+
+和 DBSCAN 的区别可以这样记：**DBSCAN 用「密度是否连成一片」定义簇，Mean Shift 用「密度往哪个峰爬」定义簇**。DBSCAN 对密度不均更敏感，Mean Shift 对带宽更敏感。
+
+## 典型应用
+
+- **图像分割**：把像素的颜色、位置拼成特征向量，在特征空间里做 Mean Shift，得到颜色/纹理一致的区域。
+- **目标跟踪**：在上一帧目标附近放种子，用 Mean Shift 迭代到当前帧的密度峰，就是经典的 Mean Shift 跟踪<Cite n={2} />。
+- **模式寻找**：不一定要做硬聚类，也可以只用它找密度峰、做峰值检测。
+- **点云/空间数据**：对密度峰明显、簇数未知的数据，Mean Shift 是一个直观的基线。
+
+## 常见问题 FAQ
+
+**Q：带宽怎么选？**
+先用 `estimate_bandwidth` 估一个值，再在附近扫几个数量级；结合密度曲线、聚类结果和业务指标判断。没有放之四海而皆准的公式<Cite n={5} />。
+
+**Q：扁平核和高斯核有什么区别？**
+扁平核只看「在不在带宽内」，计算简单，`scikit-learn` 默认用它；高斯核按距离加权，密度曲线更平滑，但每次要算所有点的核值。对结果的影响通常不如带宽大。
+
+**Q：Mean Shift 能处理噪声吗？**
+默认 `cluster_all=True`，所有点都会被分到某个峰，即使它离所有峰都很远；设 `cluster_all=False` 后，不在任何种子带宽内的点会被标为 -1<Cite n={4} />。如果你需要显式噪声，DBSCAN / HDBSCAN 更直接。
+
+**Q：为什么它比 K-means 慢？**
+K-means 每轮只算「点到中心」的距离；Mean Shift 每轮要为每个种子计算邻域内所有点的核加权平均，种子多、维度高时开销明显。`bin_seeding`、采样和空间索引可以缓解，但大规模数据通常还是选 K-means / MiniBatch K-means。
+
+**Q：Mean Shift 和 DBSCAN 怎么选？**
+簇是「密度峰周围的团」、想自动定簇数 → Mean Shift；簇是「任意形状的密度连通区域」、需要显式噪声 → DBSCAN / HDBSCAN。两者都对密度尺度敏感，只是敏感的参数不同。
+
+## 动手作业
+
+1. **扫带宽**：把 `bandwidth` 改成估计值的 0.5×、1×、2×，记录簇数和每簇点数。
+2. **换核函数**：在交互演示里切换扁平核 / 高斯核，观察密度曲线和峰的位置变化。
+3. **加离群点**：在数据里手动加入几个远离群体的点，比较 `cluster_all=True` 和 `False` 的结果。
+4. **思考题**：如果所有特征都乘以 10，Mean Shift 的结果会变吗？带宽需要怎么调整？
+
+## 小结
+
+- Mean Shift 用核密度估计把数据变成密度地形，让种子点沿密度梯度爬到峰。
+- 不需要预设簇数，核心参数是带宽；带宽小则峰多、簇碎，带宽大则峰少、簇合并。
+- 优点是直观、能发现任意形状的密度峰；缺点是大规模数据上较慢，且对带宽敏感。
+- 需要显式噪声或密度差异很大时，优先考虑 DBSCAN / HDBSCAN。
+
+> 💡 下一篇可以接着看 [密度峰值聚类](/tutorials/dpc-clustering)：它同样从「密度峰」出发，但用局部密度 ρ 和到更高密度点的距离 δ 画决策图，把「选峰」变成一件可以肉眼判断的事。
+
+## 延伸阅读
+
+- **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[DBSCAN 密度聚类](/tutorials/dbscan-clustering)、[密度峰值聚类](/tutorials/dpc-clustering)。
+- **经典论文**：Fukunaga & Hostetler (1975) —— Mean Shift 的早期形式；Comaniciu & Meer (2002) —— 把它系统化为特征空间分析工具；Cheng (1995) —— 模式寻找与聚类的经典分析。
+- **官方文档**：scikit-learn `MeanShift` 与 `estimate_bandwidth`。
+
+## 参考资料
+
+<References>
+1. Fukunaga, K., Hostetler, L. D. (1975). *The Estimation of the Gradient of a Density Function, with Applications in Pattern Recognition*. IEEE Transactions on Information Theory, 21(1), 32–40. [doi:10.1109/TIT.1975.1055330](https://doi.org/10.1109/TIT.1975.1055330) —— Mean Shift 的早期形式与密度梯度估计。
+2. Comaniciu, D., Meer, P. (2002). *Mean Shift: A Robust Approach Toward Feature Space Analysis*. IEEE Transactions on Pattern Analysis and Machine Intelligence, 24(5), 603–619. [doi:10.1109/34.1000236](https://doi.org/10.1109/34.1000236) —— Mean Shift 的系统化处理、收敛性与特征空间应用。
+3. Cheng, Y. (1995). *Mean Shift, Mode Seeking, and Clustering*. IEEE Transactions on Pattern Analysis and Machine Intelligence, 17(8), 790–799. [doi:10.1109/34.400568](https://doi.org/10.1109/34.400568) —— 把 Mean Shift 与模式寻找、聚类联系起来的经典分析。
+4. scikit-learn developers. *sklearn.cluster.MeanShift*（API，1.10.0）。[API](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.MeanShift.html) —— `bandwidth`、`bin_seeding`、`cluster_all` 等参数。
+5. scikit-learn developers. *sklearn.cluster.estimate_bandwidth*（API，1.10.0）。[API](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.estimate_bandwidth.html) —— 基于分位数估计带宽的接口。
+</References>

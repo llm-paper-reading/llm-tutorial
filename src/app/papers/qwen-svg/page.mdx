@@ -1,0 +1,226 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Qwen-SVG：用纯代码统一视觉、语言与音频生成
+
+语言有显式的词、短语和语法；图像是像素网格，音频是波形，视频是像素随时间的序列。多模态模型通常把视觉和音频压进隐空间，再花大量算力去和语言对齐——隐空间里的语义并不透明<Cite n={1} />。
+
+Qwen-SVG 的出发点是：**能不能用「可执行代码」作为三种模态的共享表示？** 代码的元素直接说明「渲染什么」，参数又暴露了可调的自由度：文字可以是字体排版或书法轮廓，图像可以是路径与渐变，视频可以是关键帧动画，音频可以是余弦系数与增益。模型只做一件事：**根据条件生成代码**；渲染交给一个纯 JavaScript renderer<Cite n={1} />。
+
+这篇精读按「动机 → 为什么是代码 → 四种表示（含 CodeAudio 细节）→ 九种任务 → 定性结果 → 局限」展开。需要先说明：这是一篇**表示与系统设计**论文，不是刷榜论文；全文没有统一的定量 benchmark，也没有训练细节，读的时候要把它当作「新接口提案 + 可行性演示」。
+
+> 📌 前置：像素扩散与 DiT 路线见 [DiT 与 Sora](/papers/dit-sora)，多模态模型的另一条统一路线见 [Qwen3-VL](/papers/qwen3-vl)。前者把图像压进 latent 再扩散，后者把视觉 token 接进语言模型；Qwen-SVG 则试图让三种模态都说同一种「代码语言」。
+
+<figure className="my-6">
+  <img src="./fig-1-unified-code.png" alt="Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物和照片级场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物与场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成</span>
+    <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、动机：隐空间对齐的语义鸿沟
+
+主流多模态生成走的是「编码—对齐—生成」路线<Cite n={1} />：
+
+- 图像/视频用 VAE 或 ViT 压成 latent；
+- 音频用 codec 或 mel 频谱压成离散/连续 token；
+- 再训练一个模型把这些 latent 与语言对齐。
+
+这条路线有效，但有两个代价。其一是**语义不透明**：latent 的每一维没有明确含义，出了问题很难定位是哪个元素、哪个频率、哪个物体错了。其二是**对齐成本高**：不同模态的表示空间差异大，需要大量数据与算力学对齐<Cite n={1} />。
+
+Qwen-SVG 的假设是：如果三种模态都能写成**人类可读、可执行**的代码，那么「对齐」就不再是隐空间之间的对齐，而是**同一个代码生成问题**的不同条件形式<Cite n={1} />。语言本来就是离散符号，天然适合代码；视觉用 SVG 的路径、渐变与关键帧；音频则新设计一套基于 MDCT 的代码表示。三种模态共享的不只是「都是 token」，而是**每个 token 都有渲染语义**。
+
+## 二、为什么「可执行代码」能当共享表示
+
+代码作为共享表示有三个直接好处<Cite n={1} />：
+
+1. **可解释**：`<text>` 说明字幕的文字与字体，`<path>` 描述物体轮廓，keyframes 说明某个元素如何运动，`<cosine>` 的系数决定某个频率分量的强弱。看到代码就知道「渲染什么」。
+2. **可编辑、可追溯**：改一个 control point 就改变一段墨迹的曲率，改一个 opacity stop 就改变玻璃的透明度，改一个 keyframe 就改变运动轨迹。元素与视觉/听觉结果之间有明确的对应关系。
+3. **与自回归语言模型同构**：代码是离散序列，模型可以直接用下一 token 预测来生成，不需要额外的扩散头或模态专用解码器<Cite n={1} />。
+
+代价也同样明确：代码会很长，复杂场景需要大量路径与关键帧；渲染依赖一个外部 renderer；代码语法错误会直接导致渲染失败。论文的定位是先把「表示是否可行」演示出来，工程鲁棒性留给后续工作。
+
+## 三、CodeLanguage：文字即代码
+
+CodeLanguage 有两条路径<Cite n={1} />：
+
+- **字体排版**：用 `<text>` 存储 Unicode 字符串，加上字体、字号、字距、颜色、位置等属性。文字仍可编辑——换字符就是改诗，换字体/字距就是改排版。
+- **书法/艺术字**：用 `<path>` 直接存储字形轮廓。每个字可以带 `data-text` / `data-char-index` / `data-glyph-name`，既保留语义又可缩放；路径里的 `M` 定起点、`Q` 画二次 Bézier、`Z` 闭合轮廓，移动控制点就改变墨迹边界<Cite n={[1,3]} />。
+
+论文展示了英文诗排版（Instrument Serif Italic）、中文对联与多种书法字体（字酷堂板桥体、毛泽东字体、方正狂草等），输出仍是可编辑的 SVG 代码<Cite n={1} />。一个容易忽略的细节是 `transform="matrix(...)"`：它把字形从字体坐标系放到画布上的指定位置，因此「字形轮廓」与「版面布局」是解耦的——同一套轮廓可以复用在不同位置与尺度。
+
+用 `<text>` 还是 `<path>`，本质是**可编辑性与保真度的取舍**：`<text>` 保留字符串语义、文件小、可搜索，但依赖字体；`<path>` 不依赖字体、形状完全可控，但丢失了「这是一句话」的显式结构，只剩 `data-text` 作为补丁。
+
+## 四、CodeImage：对象、路径与材质
+
+CodeImage 用 SVG 的 `<g>`、`<path>`、`<ellipse>`、`<linearGradient>`、`clip-path` 等元素描述对象<Cite n={[1,3]} />：
+
+- **分组**把对象与部件组织成树：`g-bouquet`、`g-cup`、`g-saucer`、`g-cut-orange`、`g-front-grille`；
+- **路径**定义轮廓与形状，`C` 画三次 Bézier、`Q` 画二次 Bézier、`L` 画直线；
+- **渐变**定义光照、阴影与材质，例如花瓣从浅紫到深紫、茶水从琥珀到深褐、玻璃边缘的高光与透明度；
+- **命名与元数据**把 prompt 里的对象和代码结构对应起来，如 `data-role="object"`、`data-object-id="cut-orange"`。
+
+论文的示例覆盖静物、建筑、交通工具、室内场景等，说明它不只做简单图标，而是尝试照片级场景的矢量重绘<Cite n={1} />。从表示的角度看，CodeImage 的关键不是「SVG 能画图」——这早就成立——而是**把图像分解成有名字、有层级、有材质的对象**，让生成模型可以逐对象地组织代码。Qwen-SVG 出自 Qwen-Image 团队，图像生成的底座与数据经验可参考 Qwen-Image 技术报告<Cite n={2} />。
+
+## 五、CodeVideo：运动即关键帧
+
+CodeVideo 在 CodeImage 的基础上加 `<animateTransform>` 或 CSS `@keyframes`<Cite n={1} />：
+
+- 平移、旋转、缩放、形变都写成关键帧；
+- 离散的状态切换用 `steps(1,end)`，例如在 0.375 s 突然露出「手贴脸」的手臂路径；
+- 旋转需要 `transform-origin` 与 `transform-box: view-box` 指定枢轴，否则默认绕元素左上角转；
+- 透明度关键帧可以控制元素的出现/消失，例如 45.45% 时收起双臂、显示另一套姿态。
+
+论文的示例包括：头部绕固定枢轴倾斜 −12° 并保持 1.50–1.92 s；木牌平移到 (792, 331) 并旋转 122° 滚过画面；深色汽车从 `translate(218,99) scale(1)` 变到 `translate(535,118) scale(2.16)`，在右移的同时逼近镜头<Cite n={1} />。
+
+这让「文生视频」「图生视频」「视频生视频」都变成「生成一段带运动代码」的问题：参考图/参考视频提供外观与布局，文本指定哪些元素怎么动，输出是**可逐元素编辑**的动画，而不是一整块像素。
+
+## 六、CodeAudio：把音频写成可读的余弦系数
+
+音频不能直接写成路径，Qwen-SVG 为此设计了 **CodeAudio**，核心是 **C-DCT（code-oriented discrete cosine transform）**，底层用 **MDCT（modified discrete cosine transform）**<Cite n={[1,4]} />。
+
+### 6.1 与 CodeImage 的同构：控制点 ↔ 余弦系数
+
+论文用一个很漂亮的类比解释 CodeAudio：二次 Bézier 段的中点由控制点加权决定，移动控制点 6 个单位，中点上升 3 个单位；同理，一个音频帧的波形由若干「窗化余弦」加权求和，改变某个频率 bin 的系数，就改变该频率分量的振幅<Cite n={1} />。Bézier 的 Bernstein 基与音频的窗化余弦基，都是「固定基函数 × 可调权重」的表示。
+
+<figure className="my-6">
+  <img src="./fig-6-bezier-cosine.svg" alt="CodeImage 的二次 Bézier 段与 CodeAudio 的窗化余弦之间的类比：左图移动内部控制点 6 个单位，曲线中点上升 3 个单位而两端固定；右图在 3.296 s 把系数 27:-3 改为 27:-6，在增益不变时把 429.7 Hz 分量的振幅放大四倍" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">CodeImage 的二次 Bézier 段与 CodeAudio 的窗化余弦之间的类比：左图移动内部控制点 6 个单位，曲线中点上升 3 个单位而两端固定；右图在 3.296 s 把系数 27:-3 改为 27:-6，在增益不变时把 429.7 Hz 分量的振幅放大四倍</span>
+    <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 6</span>
+  </figcaption>
+</figure>
+
+### 6.2 MDCT 参数：16 kHz、64 ms 窗、32 ms hop、N=512
+
+CodeAudio 用 MDCT 把重叠的音频窗分解成余弦分量<Cite n={[1,4]} />。设窗长为 $2N$、hop 为 $N$，采样率 $f_s=16$ kHz、$N=512$，则窗长 $2N=1024$ 个采样点，对应 **64 ms**；hop 为 512 点，对应 **32 ms**。帧 $m$ 从输出采样 $(m-1)N$ 开始，局部偏移 $r=n-(m-1)N$，基函数为：
+
+$$
+\psi_{m,k}[n]=w[r]\cos\!\left[\frac{\pi}{N}\left(r+\frac12+\frac{N}{2}\right)\left(k+\frac12\right)\right],\qquad w[r]=\sin\!\left[\frac{\pi}{2N}\left(r+\frac12\right)\right]
+$$
+
+这是一个正弦窗，两端渐隐、窗外为零。bin $k$ 的中心频率为：
+
+$$
+f_k=\left(k+\frac12\right)\frac{f_s}{2N}=\left(k+\frac12\right)\times 15.625\ \text{Hz}
+$$
+
+因此 $k=27$ 对应约 429.7 Hz，$k=44$ 对应约 695 Hz，$k=66$ 对应约 1039 Hz——正好对上论文图中的三个示例分量<Cite n={1} />。
+
+### 6.3 代码结构：`<cosine>`、`<band>`、增益与量化
+
+一份 CodeAudio 长这样<Cite n={1} />：
+
+```
+<audio rate="16000" samples="117440" profile="mdct-r16000-h512-q9-legacybg">
+  <g at="0.512s" gainDb="-13">
+    <cosine at="0.96s" gainOffsetDb="0" bins="21:6 44:9 66:6"/>
+    <band lo="19" hi="32" knots="... 3.296s:-40 ..."/>
+  </g>
+</audio>
+```
+
+- `<audio>` 声明采样率、总采样数与 profile；
+- `<cosine>` 用 `at` 给出帧在 hop 网格上的绝对时间，`bins` 的每一段从某个 bin 索引开始，后跟最多 16 个连续 bin 的有符号量化系数（如 `21:6` 表示 bin 21 的系数为 6）；
+- `<band>` 记录背景分量：11 个固定频带的能量包络，用「时间–dB」节点（knots）表示，解码器在 dB 域插值；主系数为零的 bin 用随机序列填充<Cite n={1} />；
+- **增益**分两层：每 16 帧一组的组增益 `gainDb`，加上每帧的 `gainOffsetDb`，两者相加得到该帧的 dB 增益 $g_m$。
+
+在 q9 profile 下，量化系数 $q_{m,k}\in\{-9,\dots,9\}$（19 个电平），解码权重为：
+
+$$
+\hat a_{m,k}=\operatorname{sgn}(q_{m,k})\left(10^{g_m/20}\frac{|q_{m,k}|}{9}\right)^2
+$$
+
+所以把一个系数从 $-3$ 改成 $-6$、增益不变，振幅变为原来的 $(6/3)^2=4$ 倍<Cite n={1} />。这也说明 q9 是**相当粗的量化**：每个频率分量只有 19 个幅度档位，靠大量分量叠加与感知掩蔽来弥补。
+
+### 6.4 JS renderer：从代码合成波形
+
+播放时，一个纯 JavaScript renderer 解析 `<audio>`/`<cosine>`/`<band>`，对主分量做逆变换、对背景分量做频带填充，再把所有重叠窗的贡献 **overlap-add**，丢弃第一个 hop，返回声明的采样数；若启用峰值限制且波形超过阈值，则整体缩放输出<Cite n={1} />。整条链路不需要神经网络解码器，浏览器就能出声。
+
+<figure className="my-6">
+  <img src="./fig-7-cdct.svg" alt="C-DCT 音频编码流程：波形被切成 64 ms 窗、32 ms hop；放大窗内用三组余弦分量（336 Hz/k=21/q=6、695 Hz/k=44/q=9、1039 Hz/k=66/q=6）拟合局部振荡；右侧把声学参数写成 SVG 代码，&lt;cosine&gt; 行用 at 定位时间、用 bins 存频率索引与量化系数，&lt;band&gt; 存背景频带包络" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">C-DCT 音频编码流程：波形被切成 64 ms 窗、32 ms hop；放大窗内用三组余弦分量（336 Hz/k=21/q=6、695 Hz/k=44/q=9、1039 Hz/k=66/q=6）拟合局部振荡；右侧把声学参数写成 SVG 代码，&lt;cosine&gt; 行用 at 定位时间、用 bins 存频率索引与量化系数，&lt;band&gt; 存背景频带包络</span>
+    <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 7</span>
+  </figcaption>
+</figure>
+
+与 EnCodec 等神经编解码器把波形压成离散 acoustic codes 不同，CodeAudio 保留的是**人类可读的余弦系数、增益与频带能量**<Cite n={[1,5]} />。可读性换来的是可编辑性：改一个 bin 的系数就能改一个频率分量，而 neural codec 的 code 没有这种局部语义。
+
+## 七、一份代码文档，九种条件生成任务
+
+用同一套表示，Qwen-SVG 把多模态生成写成九种条件代码生成任务<Cite n={1} />：
+
+| # | 条件 | 输出 | 典型能力 |
+|---|---|---|---|
+| 1 | 自然语言 | CodeLanguage | 文字排版、书法/艺术字 |
+| 2 | 自然语言 | CodeImage | 文生矢量图 |
+| 3 | 自然语言 + 像素图 | CodeImage | 图生矢量图（重绘） |
+| 4 | 自然语言 | CodeVideo | 文生动画 |
+| 5 | 自然语言 + 像素图 | CodeVideo | 图生动画 |
+| 6 | 自然语言 + 像素视频 | CodeVideo | 视频转矢量动画 |
+| 7 | 自然语言 | CodeAudio | 语音、音效、音乐 |
+| 8 | 自然语言 | CodeVideo + CodeAudio | 文生音视频 |
+| 9 | 自然语言 + 像素图 | CodeVideo + CodeAudio | 图生音视频 |
+
+任务之间的差别只是**输入条件和输出代码的类型**，模型共享同一套「生成代码」的能力。这是论文最核心的统一性主张<Cite n={1} />。
+
+一份代码文档可以同时承载三种模态。论文 Figure 2 的 4.4 秒场景里，语言是 `<text>` 字幕加上控制显隐的 CSS keyframes，视觉是角色头部与面部特征的 `<path>` 加关键帧位移，音频是 `<cosine>`/`<band>` 参数；三者共享同一条时间轴，字幕在 1.067–2.633 s 可见，面部特征在 0.83 s 上移 21 个单位，语音在 3.296 s 有对应的余弦分量<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-one-document.svg" alt="一份代码文档渲染 4.4 秒场景：上方四帧展示角色举杯、说话与面部变化；Language 行是字幕文本与 CSS 显隐关键帧，Vision 行是头部轮廓路径与面部特征位移关键帧，Audio 行是语音波形、&lt;cosine&gt;/&lt;band&gt; 参数以及由这些余弦分量重建的波形（虚线）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">一份代码文档渲染 4.4 秒场景：上方四帧展示角色举杯、说话与面部变化；Language 行是字幕文本与 CSS 显隐关键帧，Vision 行是头部轮廓路径与面部特征位移关键帧，Audio 行是语音波形、&lt;cosine&gt;/&lt;band&gt; 参数以及由这些余弦分量重建的波形（虚线）</span>
+    <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 2</span>
+  </figcaption>
+</figure>
+
+## 八、结果：定性展示为主，缺少统一定量 benchmark
+
+论文的「结果」部分全部是定性示例，按任务分节展示<Cite n={1} />：
+
+- **CodeLanguage**：6 个中英文书法/字体样例（Figure 8）；
+- **文生 CodeImage**：9 个场景（Figure 9），从教堂、飞机、汽车到静物；
+- **图生 CodeImage**：15 组照片→矢量重绘（Figure 10），覆盖食物、花卉、乐器、日常物体；
+- **文生 CodeVideo**：6 段动画（Figure 11），含交通、角色姿态、招牌滚动；
+- **图生 CodeVideo**：6 段运动（Figure 12），含雨、草、鱼、唱片、车辆；
+- **视频生 CodeVideo**：4 段参考视频→矢量动画（Figure 13）；
+- **文生 CodeAudio**：9 段语音/音效/音乐（Figure 14），覆盖英语、普通话、卡通场景、长笛与单簧管；
+- **文生 CodeVideo + CodeAudio**：6 段音视频（Figure 15）；
+- **图生 CodeVideo + CodeAudio**：6 段音视频（Figure 16）。
+
+这些示例的说服力在于**跨度**：同一套代码表示既能写书法、又能画照片级静物、还能做动画和合成语音。但论文没有给出任何定量指标：没有重建误差（PSNR/SSIM/LPIPS）、没有音频质量指标（如 SI-SDR、MOS）、没有代码正确率、没有与 StarVector/DeepSVG/EnCodec 等基线的对比，也没有人类偏好实验的数字<Cite n={1} />。因此它证明的是「表示可行、系统能跑通」，而不是「在这九项任务上达到了什么水平」。
+
+同样缺失的是训练细节：模型规模、训练数据、损失函数、代码语料如何构造、九种任务如何配比，论文都没有交代<Cite n={1} />。这使复现门槛很高——读者可以理解表示设计，却无法判断生成质量中有多少来自表示、多少来自模型与数据。
+
+## 九、局限与批判
+
+1. **代码长度与上下文**。复杂场景需要很长的 SVG/动画代码，CodeAudio 的每一帧又是一行 `<cosine>`；模型的有效上下文、代码正确性与长序列一致性都会成为瓶颈<Cite n={1} />。论文没有报告平均代码长度或长度分布。
+2. **渲染保真度**。矢量重绘可以很接近照片，但纹理、光照、景深、运动模糊仍有差距；`<linearGradient>` 能表达渐变，却难以表达复杂材质与全局光照<Cite n={1} />。示例多为风格化或物体中心构图，复杂自然场景的说服力有限。
+3. **音频质量**。q9 量化只有 19 个幅度档位，11 个固定频带用随机序列填补零系数 bin，这是一条**轻量、可读但粗糙**的路线；论文只给出波形对比与听感示例，没有客观/主观指标<Cite n={1} />。语音可懂度、音乐音色与高频细节都需要更严格的评估。
+4. **系统复杂度与安全**。代码生成、renderer、浏览器渲染链路很长，端到端延迟与鲁棒性是工程问题；更现实的是，**执行模型生成的代码**本身有安全风险（恶意路径、资源耗尽、跨域访问），论文没有讨论沙箱与校验<Cite n={1} />。
+5. **评测缺口**。九个任务的难度、数据、评价标准不同，不能直接横向比较；缺少统一 benchmark 意味着「统一表示」的主张目前只有定性证据<Cite n={1} />。这是这类表示论文最常见的短板，也是后续工作最该补的一环。
+
+## 小结
+
+- Qwen-SVG 用**可执行代码**统一视觉、语言与音频：CodeLanguage（`<text>` / `<path>`）、CodeImage（路径、渐变、分组）、CodeVideo（关键帧、`animateTransform`）、CodeAudio（MDCT 余弦系数、增益、频带能量）<Cite n={[1,3]} />。
+- CodeAudio 的关键参数：16 kHz、$N=512$、64 ms 窗、32 ms hop；`<cosine>` 存帧时间、bin 索引与 q9 量化系数，`<band>` 存 11 个频带的 dB 包络；JS renderer 做逆变换与 overlap-add<Cite n={[1,4]} />。
+- 九种多模态生成任务被统一成「条件代码生成」，差别只在输入条件与输出代码类型；一份文档可以同时包含视频与音频<Cite n={1} />。
+- 目前以定性展示为主，缺少统一定量 benchmark、训练细节与基线对比；代码长度、渲染保真度、音频质量与系统安全是主要边界<Cite n={1} />。
+
+Qwen-SVG 的价值在于提出了一种**可解释、可编辑、与语言模型同构**的多模态接口。它没有证明这条路线在质量上优于 latent 扩散或 neural codec，但它把「多模态对齐」问题换成了一个更朴素的工程问题：**如果所有模态都能写成代码，模型只需要学会写代码**。这个问题的答案，取决于代码表示能否在保真度、长度与可渲染性之间找到更好的折中。
+
+## 参考资料
+
+<References>
+1. Zhang, Z., Zhang, Y., Yin, S., Yan, K. et al. / Qwen-Image Team (2026). *Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation*. arXiv: [2612.15631](https://arxiv.org/abs/2612.15631). —— 主论文：CodeLanguage / CodeImage / CodeVideo / CodeAudio、C-DCT/MDCT 参数、九种任务、全部定性示例，支撑 Figures 1/2/6/7。
+2. Qwen Team (2025). *Qwen-Image Technical Report*. arXiv: [2508.02324](https://arxiv.org/abs/2508.02324). —— Qwen-Image 基座与图像生成背景。
+3. W3C SVG Working Group (2026). *Scalable Vector Graphics (SVG) 2*. [w3.org/TR/SVG2](https://www.w3.org/TR/SVG2/). —— CodeLanguage / CodeImage / CodeVideo 使用的 SVG 元素、属性与动画规范。
+4. Princen, J., Johnson, A., Bradley, A. (1987). *Subband/Transform Coding Using Filter Bank Designs Based on Time Domain Aliasing Cancellation*. ICASSP 1987. —— MDCT 与 TDAC 滤波器组的原始文献，CodeAudio 的变换基础。
+5. Défossez, A., Copet, J., Synnaeve, G., Adi, Y. (2022). *High Fidelity Neural Audio Compression*. arXiv: [2210.13438](https://arxiv.org/abs/2210.13438). —— EnCodec 神经音频编解码器，作为 CodeAudio 的对照路线。
+</References>

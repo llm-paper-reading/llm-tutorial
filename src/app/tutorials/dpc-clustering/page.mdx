@@ -1,0 +1,277 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("dpc-clustering");
+
+<SearchMeta section="tutorials" slug="dpc-clustering" />
+
+# ⛰️ 密度峰值聚类
+
+DBSCAN 从「密度连通」出发，Mean Shift 让点往密度峰爬。**密度峰值聚类（Density Peak Clustering，DPC）** 换了一个更「看图说话」的思路：一个簇的中心，应该同时满足两件事——
+
+1. 它周围的点很密（**局部密度 ρ 大**）；
+2. 它离任何比它更密的点都很远（**δ 大**）。
+
+把每个点画在「ρ–δ」平面上，簇中心会孤零零地出现在右上角。你只要在图上挑几个这样的点当中心，剩下的点沿着「最近的高密度邻居」一路归队即可<Cite n={1} />。DPC 属于密度型聚类，和 DBSCAN、Mean Shift 一样从「哪里点密」出发<Cite n={[2,3]} />。
+
+## 两个量：ρ 和 δ
+
+给定样本点 $x_i$ 和截断距离 $d_c$，DPC 先算两个量。
+
+**局部密度** $\rho_i$ 可以用截断核：
+
+$$
+\rho_i=\sum_{j=1}^{n}\chi(d_{ij}-d_c),
+\qquad
+\chi(x)=
+\begin{cases}
+1, & x<0,\\
+0, & x\ge0,
+\end{cases}
+$$
+
+也就是「$d_c$ 范围内有多少个点」。也可以用高斯核让密度更平滑：
+
+$$
+\rho_i=\sum_{j=1}^{n}\exp\!\left(-\left(\frac{d_{ij}}{d_c}\right)^2\right).
+$$
+
+**到更高密度点的距离** $\delta_i$ 定义为：
+
+$$
+\delta_i=
+\begin{cases}
+\min\limits_{j:\rho_j>\rho_i} d_{ij}, & \rho_i<\max_j\rho_j,\\[4pt]
+\max\limits_{j} d_{ij}, & \rho_i=\max_j\rho_j.
+\end{cases}
+$$
+
+直观上，$\delta_i$ 衡量「离最近的、比我更密的点有多远」。密度最大的点没有「更高的点」，所以它的 $\delta$ 取到所有点的最大距离。
+
+两个量相乘得到 **中心得分**：
+
+$$
+\gamma_i=\rho_i\,\delta_i.
+$$
+
+$\gamma$ 大的点，既处在密集区域，又远离其他更密的区域——它就是一个天然的簇中心<Cite n={1} />。
+
+## 决策图：在 ρ–δ 平面上挑中心
+
+把每个点按 $(\rho_i,\delta_i)$ 画成散点，就是 DPC 的**决策图（decision graph）**。大部分点会挤在左下角；真正值得当中心的点会出现在右上角，和人群明显分开。
+
+选中心有两种常见做法：
+
+- **人工看决策图**：挑右上角明显分离的几个点；
+- **自动取 top-K**：按 $\gamma=\rho\delta$ 排序，取前 $K$ 个。
+
+选好中心后，把其余点按 $\rho$ 从大到小排序，每个点归到「离它最近的、密度更高的邻居」所在的簇。这样一路传递下去，就形成了簇。
+
+## 动手看：dc、决策图与中心
+
+下面的演示有三个密度不同的簇和五个离群点。拖动 `dc` 看 ρ、δ 和决策图如何变化，调 `K` 选择中心数量；灰色点是 halo（落在其他簇 $d_c$ 邻域内的点，通常当噪声处理）：
+
+<DPCViz />
+
+可以重点观察：
+
+- **dc 太小**：密度估计变得碎片化，决策图上的「右上角」不再干净；
+- **dc 适中**：三个簇中心在决策图右上角明显分离；
+- **dc 太大**：不同簇的密度被抹平，中心选择变得困难；
+- **K 选多了**：算法会把簇内部的点也当成中心，簇被过度切分。
+
+## 算法流程
+
+把上面的步骤整理成伪代码：
+
+```
+计算所有点对距离 d_ij
+用 dc 计算每个点的局部密度 ρ_i
+对每个点 i:
+    找到所有 ρ_j > ρ_i 的点，取最近距离作为 δ_i，并记录该邻居 nneigh_i
+    如果 i 是全局密度最大点，δ_i = max_j d_ij
+计算 γ_i = ρ_i * δ_i
+选 γ 最大的 K 个点作为簇中心
+按 ρ 从大到小遍历其余点:
+    把点 i 归到 nneigh_i 所在的簇
+把落在其他簇 dc 邻域内的点标为 halo / 噪声
+```
+
+复杂度主要花在距离矩阵上：朴素实现需要 $O(n^2)$ 时间和 $O(n^2)$ 内存；大规模数据通常先用 kNN、网格或近似最近邻来稀疏化<Cite n={1} />。
+
+## 用 NumPy 实现
+
+`scikit-learn` 没有官方 DPC 实现，下面用 NumPy 直接写一版核心逻辑：
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_blobs
+
+X, _ = make_blobs(
+    n_samples=90,
+    centers=3,
+    cluster_std=[0.3, 0.6, 1.0],
+    random_state=0,
+)
+
+dc = 0.6
+D = np.linalg.norm(X[:, None, :] - X[None, :, :], axis=2)
+
+# 局部密度（高斯核）
+rho = np.exp(-(D / dc) ** 2).sum(axis=1)
+
+# 到更高密度点的距离，以及那个邻居
+delta = np.zeros(len(X))
+nneigh = np.full(len(X), -1)
+for i in range(len(X)):
+    higher = np.where(rho > rho[i])[0]
+    if len(higher):
+        delta[i] = D[i, higher].min()
+        nneigh[i] = higher[D[i, higher].argmin()]
+    else:
+        delta[i] = D[i].max()
+
+gamma = rho * delta
+centers = np.argsort(-gamma)[:3]
+
+# 按密度从高到低归队
+labels = -np.ones(len(X), dtype=int)
+for cid, c in enumerate(centers):
+    labels[c] = cid
+
+order = np.argsort(-rho)
+for i in order:
+    if labels[i] != -1:
+        continue
+    p = nneigh[i]
+    if p >= 0 and labels[p] >= 0:
+        labels[i] = labels[p]
+    else:
+        labels[i] = np.argmin(D[i, centers])
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+
+axes[0].scatter(rho, delta, c="lightgray", s=18)
+axes[0].scatter(rho[centers], delta[centers], c="red", marker="x", s=100, label="centers")
+axes[0].set_xlabel("rho")
+axes[0].set_ylabel("delta")
+axes[0].set_title("decision graph")
+axes[0].legend()
+
+axes[1].scatter(X[:, 0], X[:, 1], c=labels, cmap="viridis", s=20)
+axes[1].scatter(X[centers, 0], X[centers, 1], c="red", marker="x", s=120)
+axes[1].set_title("DPC clusters")
+
+plt.tight_layout()
+plt.show()
+`} />
+
+代码里有两个地方值得注意：
+
+- `centers` 直接取 $\gamma$ 的前三名，相当于替你在决策图上做了选择；
+- 归队时只依赖 `nneigh`，所以不需要迭代优化，也不需要像 K-means 那样反复更新中心。
+
+## dc：唯一但关键的参数
+
+$d_c$ 决定「局部密度看多远」，是 DPC 最重要的超参数：
+
+| dc | 密度估计 | 结果 |
+|---|---|---|
+| 太小 | 每个点只看到自己 | 密度碎片化，中心难选 |
+| 合适 | 每个真实群体形成一个密度峰 | 决策图右上角中心清晰 |
+| 太大 | 不同簇的密度被平均 | 中心分离度下降，簇被合并 |
+
+常用做法是把 $d_c$ 设成所有点对距离的某个分位数（例如 1%–2%），或让平均邻居数落在总点数的 1%–2% 左右；再用决策图和聚类结果微调<Cite n={1} />。
+
+## halo 与噪声
+
+DPC 的「噪声」不是像 DBSCAN 那样由核心点/边界点定义，而是通过 **halo** 处理：如果某个点落在另一个簇的 $d_c$ 邻域内，它就被标成 halo，通常不计入任何簇<Cite n={1} />。
+
+这带来两个后果：
+
+- 簇之间的边界点可能被清掉，簇更干净；
+- 如果两个簇本来就靠得很近，halo 可能会误删一部分真实点。
+
+## 和 DBSCAN / Mean Shift 对比
+
+| | DBSCAN | Mean Shift | DPC |
+|---|---|---|---|
+| 簇的定义 | 密度连通区域 | 密度峰周围的吸引域 | 密度峰 + 最近更高密度邻居 |
+| 需要预设 | eps、MinPts | 带宽 h | dc；中心可人工选或按 γ 取 top-K |
+| 噪声 | 显式 -1 | `cluster_all=False` 时可有 -1 | halo |
+| 簇形状 | 任意 | 任意（峰周围） | 任意（沿密度梯度归队） |
+| 主要弱点 | 全局 eps | 计算量大、带宽敏感 | $O(n^2)$、dc 敏感、决策图需人工判断 |
+
+一句话选型：**想要「看图选中心」的直观感 → DPC；想要显式噪声和成熟的工程实现 → DBSCAN / HDBSCAN；想要密度峰和带宽控制 → Mean Shift**。DBSCAN 的原始定义见<Cite n={4} />。
+
+## 优缺点
+
+**优点**
+
+- 不需要预设 K，中心可以从决策图直接看出来；
+- 能发现任意形状的簇，不依赖凸性；
+- 思路简单，核心只有 ρ、δ、γ 三个量；
+- halo 机制能清掉一部分边界噪声。
+
+**缺点**
+
+- $d_c$ 对结果影响很大，且没有统一的最优值；
+- 决策图在复杂数据上不一定「右上角分明」，仍需要人工判断；
+- 朴素实现 $O(n^2)$，大规模数据需要近似；
+- 归队依赖「最近更高密度邻居」，在密度梯度很平的区域可能产生长链。
+
+## 典型应用
+
+- **密度峰明显的数据**：空间热点、传感器读数、图像中的亮斑。
+- **需要人工参与选中心的场景**：决策图给分析师一个可解释的「选中心」界面。
+- **作为 DBSCAN / Mean Shift 的对照基线**：同样从密度出发，但中心选择和归队方式不同。
+
+## 常见问题 FAQ
+
+**Q：dc 怎么定？**
+常用启发式是取所有点对距离的 1%–2% 分位数，或让平均邻居数约为总点数的 1%–2%；然后在决策图上检查中心是否分离，再微调。没有放之四海而皆准的公式。
+
+**Q：中心一定要人工选吗？**
+不一定。可以按 $\gamma=\rho\delta$ 取 top-K，也可以设一个 γ 阈值。人工选的好处是能利用决策图的形状，避免把簇内的高密度点误选成中心。
+
+**Q：DPC 和 DBSCAN 都是密度聚类，有什么区别？**
+DBSCAN 用「密度是否连通」定义簇，需要全局 eps 和 MinPts；DPC 先选密度峰，再让点沿「最近更高密度邻居」归队，不需要 eps 连通性。DPC 的中心选择更全局，但对 dc 和决策图更敏感。
+
+**Q：halo 和噪声是一回事吗？**
+不完全一样。halo 是 DPC 里「落在其他簇 dc 邻域内」的点，通常当噪声处理；DBSCAN 的噪声是「不属于任何密度连通簇」的点。两者的判定逻辑不同，但目的都是清理边界和离群点。
+
+**Q：能处理高维数据吗？**
+可以，但距离矩阵和高维距离集中效应会让 ρ、δ 变得不那么可靠。高维时通常先降维（PCA / UMAP）或使用 kNN 稀疏化，再跑 DPC。
+
+## 动手作业
+
+1. **扫 dc**：把 `dc` 改成 0.3、0.6、1.0，观察决策图右上角的变化。
+2. **改 K**：把 `centers = np.argsort(-gamma)[:3]` 改成 2 和 5，看聚类结果如何被过度切分或合并。
+3. **加噪声**：在数据里手动加入几个远离群体的点，观察它们是否进入 halo。
+4. **对比 DBSCAN**：用同一组数据跑 DBSCAN，比较两者对密度差异和噪声的处理。
+
+## 小结
+
+- DPC 用局部密度 $\rho$ 和到更高密度点的距离 $\delta$ 找簇中心，$\gamma=\rho\delta$ 越大越像中心。
+- 决策图把「选中心」变成一件可解释的事；选好后让其余点沿最近更高密度邻居归队。
+- 优点是直观、无需预设 K、能发现任意形状；缺点是 $O(n^2)$、对 dc 敏感、决策图可能需要人工判断。
+- 需要成熟实现和显式噪声时，DBSCAN / HDBSCAN 仍是更稳的工程选择。
+
+> 💡 下一篇可以接着看 [层次聚类](/tutorials/hierarchical-clustering)：DPC 用密度峰选中心，层次聚类则从距离矩阵建一棵完整的 dendrogram，把「谁先和谁抱团」画成树。
+
+## 延伸阅读
+
+- **站内教程**：[DBSCAN 密度聚类](/tutorials/dbscan-clustering)、[Mean Shift](/tutorials/mean-shift)、[聚类算法全景](/tutorials/clustering-overview)。
+- **原始论文**：Rodriguez & Laio (2014), *Clustering by Fast Search and Find of Density Peaks* —— DPC 的提出、决策图与 halo。
+- **综述**：Xu & Wunsch (2005)、Jain (2010) —— 把 DPC 放回聚类算法的整体谱系。
+
+## 参考资料
+
+<References>
+1. Rodriguez, A., Laio, A. (2014). *Clustering by Fast Search and Find of Density Peaks*. Science, 344(6191), 1492–1496. [doi:10.1126/science.1242072](https://doi.org/10.1126/science.1242072) —— DPC 原始论文：局部密度 ρ、δ、决策图、中心选择、归队与 halo。
+2. Xu, R., Wunsch, D. (2005). *Survey of Clustering Algorithms*. IEEE Transactions on Neural Networks, 16(3), 645–678. [doi:10.1109/TNN.2005.845141](https://doi.org/10.1109/TNN.2005.845141) —— 聚类算法的整体分类与比较框架。
+3. Jain, A. K. (2010). *Data Clustering: 50 Years Beyond K-Means*. Pattern Recognition Letters, 31(8), 651–666. [doi:10.1016/j.patrec.2009.12.011](https://doi.org/10.1016/j.patrec.2009.12.011) —— 聚类方法的回顾与选型视角。
+4. Ester, M., Kriegel, H.-P., Sander, J., Xu, X. (1996). *A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise*. KDD-96, 226–231. [PDF](https://www.aaai.org/Papers/KDD/1996/KDD96-037.pdf) —— DBSCAN 的原始定义，用于与 DPC 对比密度连通和噪声。
+</References>

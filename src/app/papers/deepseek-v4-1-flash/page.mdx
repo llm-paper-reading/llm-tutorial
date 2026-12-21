@@ -1,0 +1,124 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# DeepSeek-V4.1-Flash：把 KV Cache 压到极限
+
+2026 年 9 月，DeepSeek 发布 DeepSeek-V4.1-Flash 技术报告，题目直接点明主题：**Pushing the Limits of KV Cache Compression**<Cite n={1} />。它是一个 552B 骨干 + 196B Engram 参数的多模态 MoE，支持 1M 上下文；但真正的主角不是参数，而是「每 token 要付多少缓存成本」。
+
+三个关键数字：
+
+- **CED 架构**让 decode 只激活 16B、prefill 只激活 8B，把 prefill 计算约减半；
+- **CSA2 + FP4 KV** 把全局 KV cache 压到 **890 字节/token**，约为 DeepSeek-V4-Flash 的 **1/4**；
+- 通过 **SWA Bounded Replay**，持久化 KV（落在 SSD / host memory）进一步降到 V4-Flash 的约 **1/8**<Cite n={1} />。
+
+论文还用 45T 多模态 token 预训练，并声称 V4.1-Flash-Base 在世界知识、推理和代码上接近 V4-Pro-Base，却只用了 1/3 总参数和 1/4 激活参数<Cite n={1} />。这篇笔记拆 CED、CSA2 与部署优化，并说明它的能力边界。
+
+> 📌 前置：DeepSeek-V4 的 CSA/HCA 混合注意力见 [DeepSeek-V4](/papers/deepseek-v4)；稀疏注意力的另一条路线见 [DeepSeek-V3.2](/papers/deepseek-v3-2)<Cite n={4} /> 与 [MiniMax-M4](/papers/minimax-m4)。
+
+<figure className="my-6">
+  <img src="./fig-3-architecture.svg" alt="DeepSeek-V4.1-Flash 架构：左侧 20 层因果编码器，右侧 20 层解码器；编码器的全局 KV 通过 CED 投影给解码器复用；CSA2 在 Full、Reindex、Reuse 三种模式下跨层复用主 KV 与 Top-K 索引；底部支持文本、视觉与 Engram 输入" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">DeepSeek-V4.1-Flash 架构：20 层因果编码器 + 20 层解码器；编码器全局 KV 通过 CED 投影给解码器复用；CSA2 以 Full / Reindex / Reuse 三种模式跨层复用主 KV 与 Top-K 索引；底部支持文本、视觉与 Engram 输入</span>
+    <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression</em>（arXiv:2609.19969）Figure 3</span>
+  </figcaption>
+</figure>
+
+## 一、动机：agent 工作负载把 prefill 和 KV 推到主舞台
+
+长程 agent 的调用模式是「多轮工具调用 + 不断增长的上下文」：每一轮都要重新读入大量历史，prefill 计算很重；同时，活跃请求的 KV cache 会持续膨胀，挤占 HBM、SSD 容量和传输带宽<Cite n={1} />。
+
+DeepSeek-V4 已经用 CSA/HCA 降低了长上下文计算<Cite n={2} />，但 V4.1-Flash 认为还不够：**prefill 仍然昂贵，KV cache 仍然是 HBM/SSD 的主要压力**。于是它从两个互补的方向下手：
+
+- **CED**：让解码器复用编码器产出的全局 KV，减少 prefill 要算的层数；
+- **CSA2 + FP4**：在层维度、序列维度和数值精度上同时压缩 KV。
+
+## 二、CED：编码器算一次，解码器直接复用
+
+CED（Causal Encoder-Decoder）受 YOCO 启发<Cite n={3} />：把 40 层 Transformer 分成 **20 层因果编码器 + 20 层解码器**。对全局注意力，解码器第 $l$ 层的 KV 不再由自己的隐藏状态 $H_l$ 生成，而是直接从编码器最后一层 $H_{L/2}$ 投影：
+
+$$
+C_l=H_{L/2}W_l^{KV},
+\qquad
+Z_l=H_{L/2}W_l^{Z},
+\qquad
+l>L/2,
+$$
+
+其中 $C_l$ 是 KV 条目，$Z_l$ 是对应的压缩权重<Cite n={1} />。这样 prefill 只需要算前一半层，就能得到后一半层的全局 KV。
+
+滑动窗口注意力（SWA）仍然逐层计算局部 KV，以保留生成深度；为了不让 prefill 为 SWA 重算整段上下文，V4.1-Flash 引入 **Decoder SWA Bounded Replay**：只对最后 $n_{\text{win}}$ 个 token 做 SWA prefill。对 $N\gg n_{\text{win}}$ 的序列，prefill 复杂度从 $O(NL)$ 降到约 $O(NL/2)$，**接近减半**<Cite n={1} />。
+
+## 三、CSA2 + FP4：从层、序列、精度三个维度压 KV
+
+CSA2（Compressed Sparse Attention 2）在三个维度上压缩 KV<Cite n={1} />：
+
+1. **头维度**：GQA / MLA 已经在减少 KV 头数；
+2. **序列维度**：每 $m$ 个 token 压缩成一个条目（CSA/HCA 的思路）；
+3. **层维度**：让后面的层复用前面层的 KV 和 Top-K 索引，而不是每层都存一份。
+
+CSA2 定义了三种复用模式：
+
+- **Full**：完整计算本层 KV 与索引；
+- **Reindex**：复用前一层的全局 KV，但用自己的 indexer query 重新选 Top-K；
+- **Reuse**：直接复用前一层的 KV 和 Top-K 索引，只做稀疏注意力。
+
+再叠加 **FP4 主 KV cache**，V4.1-Flash 把全局 KV 压到 **890 字节/token**，约为 V4-Flash 的 1/4；持久化 KV 通过 SWA Bounded Replay 进一步降到约 1/8<Cite n={1} />。论文称 FP4 KV 在训练中使用只带来很小的性能退化，同时 CSA2 的 Reuse 模式在 prefill/decode 时分别只需要约 15 / 11 个 kernel<Cite n={1} />。
+
+## 四、模型结构：552B 骨干 + 196B Engram
+
+V4.1-Flash 的骨架是一个 552B 参数的多模态 MoE，另有 196B 的 **Engram** 参数（稀疏访问的条件记忆）<Cite n={1} />。整体结构包括：
+
+- 20 层因果编码器 + 20 层解码器；
+- **Single-Pass mHC**、**DSpark**、**Hierarchical Sparse Indexer** 等 V4 系列的组件；
+- 文本、视觉与 Engram 三路输入；视觉编码器支持分离式执行与长序列的均衡切分。
+
+激活参数随阶段变化：**prefill 8B / decode 16B**。这正是 CED 的直接收益——prefill 只算编码器，decode 才需要解码器的完整计算<Cite n={1} />。
+
+## 五、训练：45T token，后训练不加新算法
+
+V4.1-Flash 在多模态语料上预训练 **45T token**；后训练遵循 DeepSeek-V4 的 SFT → RL → OPD 流程，**没有引入新的后训练算法**，主要变化在数据管线：大规模自动合成、环境构建，以及逐步扩展 RL 的数据、任务与 rollout 规模<Cite n={1} />。
+
+这也意味着它的能力提升主要来自「基座 + 数据」，而不是新的 RL loss。对读者来说，这是一个重要的信号：当架构与数据管线足够强时，后训练可以保持简单。
+
+## 六、结果：小激活、接近大模型
+
+论文报告的基线对比是 V4-Pro：V4.1-Flash-Base 在世界知识、推理和代码上**接近 V4-Pro-Base**，并在 held-out 评估上提升 5%–10%，但只用了 1/3 总参数和 1/4 激活参数<Cite n={1} />。
+
+后训练之后，论文的定性结论是：
+
+- **推理**：数学、竞赛编程等推理密集型基准与 Kimi-K3、DeepSeek-V4-Pro 等开源模型相当；
+- **Agent**：在 Terminal-Bench 2.1、DeepSWE v1.1、AutomationBench 等标准 agent 基准上接近闭源前沿，能处理日常编码与白领工作流；
+- **多模态**：在视觉推理与专业图表理解上超过部分开源竞品，但在科学型 agent 任务上仍与巨型模型有差距；
+- **总体**：论文称它能完成 95% 以上的真实任务，但承认与最强闭源系统仍有整体差距<Cite n={1} />。
+
+官方权重与模型卡见 Hugging Face<Cite n={5} />。这些是论文自报结果；benchmark harness、工具与评分口径仍需独立核对。
+
+## 七、局限与批判
+
+1. **KV 压缩的边界**：890 字节/token 的全局 KV 对长程精确检索是否足够，论文没有给出与全量 KV 的逐任务对照；压缩越狠，越需要在「缓存成本」与「检索精度」之间做取舍；
+2. **CED 的深度代价**：解码器复用编码器 KV，减少的是 prefill 计算，但可能限制解码器全局注意力的表达深度；论文用 SWA 逐层计算来补，但这不是免费的；
+3. **FP4 KV 的稳定性**：训练中使用 FP4 只报告了「边际退化」，缺少不同任务、不同上下文长度下的细粒度鲁棒性分析；
+4. **后训练无新算法**：这既是优点也是局限——能力提升高度依赖数据管线，而复现数据管线的难度往往比复现算法更高；
+5. **自报评测**：与所有厂商技术报告一样，agentic 分数对 harness 敏感，跨报告不宜直接排名。
+
+## 小结
+
+- V4.1-Flash 的核心是**长上下文经济学**：CED 把 prefill 计算减半，CSA2 + FP4 把全局 KV 压到 890 字节/token，持久化 KV 降到 V4-Flash 的约 1/8；
+- 结构上是 552B 骨干 + 196B Engram 的多模态 MoE，prefill 8B / decode 16B；
+- 训练用 45T token，后训练沿用 SFT → RL → OPD，主要创新在数据管线；
+- 能力上以更小激活接近 V4-Pro，但 KV 压缩的检索精度、FP4 鲁棒性和自报评测仍需独立验证；
+- 它和 [MiniMax-M4](/papers/minimax-m4) 代表了 2026 年长上下文的两种路线：一个用稀疏注意力 + SSD 卸载，一个用 CED + 跨层 KV 复用 + FP4。
+
+## 参考资料
+
+<References>
+1. DeepSeek-AI (2026). *DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression*. arXiv: [2609.19969](https://arxiv.org/abs/2609.19969). —— 本文主报告：CED、CSA2、FP4 KV、SWA Bounded Replay、45T token 训练、Figure 3 架构与结果。
+2. DeepSeek-AI (2026). *DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence*. arXiv: [2606.19348](https://arxiv.org/abs/2606.19348). —— V4 的 CSA/HCA、mHC、Muon 与长上下文训练基础。
+3. Sun, Y. et al. (2024). *You Only Cache Once: Decoder-Decoder Architectures for Language Models*. arXiv: [2405.05254](https://arxiv.org/abs/2405.05254). —— CED 的灵感来源：让解码器复用编码器 KV。
+4. DeepSeek-AI (2025). *DeepSeek-V3.2: Pushing the Frontier of Open Large Language Models*. arXiv: [2512.02556](https://arxiv.org/abs/2512.02556). —— DSA 稀疏注意力与 DeepSeek 长上下文路线背景。
+5. DeepSeek-AI. *DeepSeek-V4.1-Flash model card*. [huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash). —— 官方权重、模型卡与部署信息。
+</References>

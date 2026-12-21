@@ -1,0 +1,400 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Platonic-JEPA：把柏拉图表征假说变成定理
+
+不同模态的模型——看图的、读文本的、听音频的——会不会在足够大的规模下收敛到同一个「世界表征」？**柏拉图表征假说（Platonic Representation Hypothesis, PRH）** 认为会，但此前它主要是经验观察：视觉与语言模型的表征随规模变大而越来越相似，却没有证明、没有预测，也没有主动改善对齐的配方<Cite n={[1,2]} />。
+
+Balestriero 与 LeCun 的这篇论文把 PRH 改写成 JEPA 上的定理，并给出一个可操作的变量：**正样本对（positive pairs）**。核心结论可以压成一句话：如果 JEPA 的正样本对是**同一场景的两次观测（good views）**，那么分别在不同模态上训练的编码器只差一个旋转；如果正样本对是**同一次观测的两种损坏（bad views）**，编码器就会把维度花在模态自己的噪声上，跨模态对齐变差<Cite n={1} />。
+
+论文的关键数字：
+
+- 从 **14.5 万条 Flickr 描述**扩展到 **9.4 亿张网图背后的文本**，good views 在绝大多数比较中取得最好的跨模态对齐<Cite n={1} />；
+- 在相同语料上达到同等对齐，good views 比下一词预测少用 **42 倍**训练样本、**14 倍**文本 token、**435 倍**唯一图像<Cite n={1} />；
+- 一个 **109M 参数**的文本 JEPA，在 PRH 基准上与 DINOv2 的互 10-NN 达到 **.184**<Cite n={[1,5]} />，高于 Qwen2.5-72B 的 **.154**、Llama-3-70B 的 **.151** 与 CLIP 文本编码器的 **.124**<Cite n={[1,6]} />；
+- 只用一个旋转连接冻结的 DINOv2/DINOv3 与纯文本训练的 decoder，在 COCO 上达到 **CIDEr .838**，且没有任何网络在图像—文本对上训练<Cite n={1} />；
+- 在完全无配对的基准上，109M 文本 JEPA 的零样本 ImageNet-100 top-5 为 **64.4%**，超过该基准此前报告的最高 **56%**<Cite n={[1,7]} />。
+
+这篇精读按「PRH 缺什么—JEPA 为什么能证明—good/bad views 理论—实验数字—工具化—与 LeJEPA/SIGReg 的关系—边界」展开。核心判断是：论文给出的是**条件性定理 + 强经验规律**，不是「任意模型只要变大就会自动柏拉图」的无条件证明<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig1-platonic-theorem.svg" alt="左：世界状态 z 分别渲染为图像与文本；当 JEPA 的正样本对是同一场景的两张照片或两条描述时，图像 JEPA 与文本 JEPA 学到的表征只差一个旋转；坏视图与下一词预测只能部分对齐。右：文本模型在 WIT-1024 基准上与 DINOv2 的对齐随训练样本变化，good-view JEPA 用 21.6M 样本达到下一词预测 900M 样本的对齐水平，并在 900M 样本时达到 .184，高于 Qwen2.5-72B 与 Llama-3-70B" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">左：世界状态 z 分别渲染为图像与文本；当 JEPA 的正样本对是同一场景的两张照片或两条描述时，图像 JEPA 与文本 JEPA 学到的表征只差一个旋转；坏视图与下一词预测只能部分对齐。右：文本模型在 WIT-1024 基准上与 DINOv2 的对齐随训练样本变化，good-view JEPA 用 21.6M 样本达到下一词预测 900M 样本的对齐水平，并在 900M 样本时达到 .184，高于 Qwen2.5-72B 与 Llama-3-70B</span>
+    <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、PRH 是什么，它此前缺什么
+
+PRH 由 Huh、Cheung、Wang 与 Isola 在 2024 年正式提出。他们观察到一个稳定现象：随着模型与数据规模增大，视觉模型和语言模型在彼此没有联合训练的情况下，表征的互近邻（mutual nearest neighbors）与线性相似度持续上升；据此猜测不同模态最终会收敛到同一个关于现实的统计模型<Cite n={2} />。
+
+这个假说此前有三类支持<Cite n={[1,2]} />：
+
+- **理想化对比学习**：当对比学习器的核函数收敛到共现世界事件的逐点互信息（pointwise mutual information, PMI）时，不同模态会共享同一组统计量；
+- **深度线性网络**：有工作证明，用 SGD 训练的嵌入式深度线性网络可以完全对齐；
+- **多语言模型**：近期理论解释了为什么多语言模型内部的「翻译」会共享表示，其机制是语言表层之下存在共享的层级结构。
+
+但这些支持都没有覆盖实践中常用的自监督目标，尤其是 **JEPA**。于是 PRH 缺三样东西<Cite n={1} />：
+
+1. **保证（guarantee）**：什么条件下一定对齐；
+2. **预测（prediction）**：对齐何时发生、随什么变量变化；
+3. **配方（recipe）**：除了继续扩大规模，训练时还能改什么。
+
+论文的切入点不是「让模型更大」，而是问：**当两个模态的正样本对描述同一组世界状态时，它们的最小化问题是不是同一个问题换了坐标系？** 如果是，解自然只差一个坐标变换<Cite n={1} />。
+
+## 二、JEPA 为什么能用来证明 PRH
+
+### 2.1 形式化：世界、模态与正样本对
+
+论文把**世界**定义为一个有限状态集合 $\mathcal{Z}$，每个状态 $z$ 有概率 $p(z)>0$。有 $M\ge 2$ 个模态观察这个世界，模态 $m$ 通过一个**单射渲染（injective rendering）** $x=g_m(z)$ 把状态变成观测，例如照片的像素或描述的 token<Cite n={1} />。
+
+模态 $m$ 的 JEPA 编码器 $f:\mathcal{X}_m\to\mathbb{R}^k$ 最小化<Cite n={[1,4,8]} />：
+
+$$
+\mathcal{L}_m(f)
+=\mathbb{E}_{(z,z')\sim\pi_m}
+\left\|f(g_m(z))-f(g_m(z'))\right\|^2
++\Omega(f),
+$$
+
+其中 $\pi_m$ 是正样本对分布，两个边缘分布都等于 $p$；$\Omega$ 是防崩塌项，只通过 embedding 的分布起作用。实验里的 predictor 取恒等映射，因此预测项直接比较两个 embedding<Cite n={1} />。
+
+一个关键观察是：**单射渲染只改变坐标，不改变问题本身**。把 $h=f\circ g_m$ 看成世界状态上的函数，就有 $\mathcal{L}_m(f)=\mathcal{L}_{\pi_m}(h)$；不同模态的差异，被压缩到「正样本对分布 $\pi_m$ 是否相同」这一点上<Cite n={1} />。
+
+### 2.2 谱 JEPA：解唯一到旋转
+
+要证明「不同模态只差一个旋转」，先要保证单个 JEPA 的解本身唯一到旋转。论文给出 **Proposition 1**：若防崩塌项把 embedding 白化（均值为零、协方差为单位阵），且只在正样本对图上做二阶约束，那么 JEPA 学到的是该图的**谱嵌入（spectral embedding）**<Cite n={1} />。
+
+设 $\Pi$ 是正样本对矩阵，$D=\operatorname{diag}(p)$，归一化邻接矩阵为 $K_\pi=D^{-1/2}\Pi D^{-1/2}$，特征值为 $1=\mu_0\ge\mu_1\ge\cdots$。在白化约束下<Cite n={1} />：
+
+$$
+\min \mathcal{L}_\pi
+=2\sum_{i=1}^{k}(1-\mu_i).
+$$
+
+如果第 $k$ 个特征值与后一个特征值之间存在**谱间隙（spectral gap）** $\mu_k>\mu_{k+1}$，那么所有最小化器恰好是 $Q\Phi_\pi$，其中 $Q\in O(k)$ 是任意旋转，$\Phi_\pi(z)=(v_1(z),\ldots,v_k(z))/\sqrt{p(z)}$ 是前 $k$ 个特征向量组成的谱嵌入<Cite n={1} />。
+
+换句话说，**白化 + 二阶防崩塌的 JEPA，其解在谱间隙下唯一到旋转**；旋转不改变预测损失，也不改变白化约束，所以它是一个不可辨识的规范自由度（gauge freedom）<Cite n={1} />。
+
+### 2.3 定理一：共享正样本对，表征只差一个旋转
+
+有了 Proposition 1，主定理几乎是一个坐标变换论证。**Theorem 1（Platonic Representation Theorem）** 说：若 $M\ge 2$ 个模态共享同一个正样本对分布 $\pi_1=\cdots=\pi_M=\pi$，且 $\mathcal{L}_\pi$ 的最小化器唯一到旋转，那么存在一个世界 embedding $h^\star:\mathcal{Z}\to\mathbb{R}^k$，使每个模态的最小化器都满足<Cite n={1} />：
+
+$$
+f_m^\star\circ g_m=Q_m h^\star,
+\qquad Q_m\in O(k).
+$$
+
+于是任意两个模态之间只差**一个**旋转 $Q_mQ_{m'}^\top$<Cite n={1} />。
+
+证明很直接：每个 $f_m^\star\circ g_m$ 都最小化同一个世界目标 $\mathcal{L}_\pi$，而该目标的解唯一到旋转，所以它们必然落在同一个 $h^\star$ 的旋转轨道上<Cite n={1} />。论文强调，这个论证不依赖图像或文本的特殊结构，对视频、音频、动作等任意数量、任意组合的模态同样成立<Cite n={1} />。
+
+### 2.4 定理的假设有多强
+
+这一步需要把话说清楚：定理不是无条件的<Cite n={1} />。它要求有限世界、单射渲染与边缘分布匹配，而真实模态是有损的；它说的是总体最优，不是有限样本、有限训练步后的网络；Proposition 1 只对二阶防崩塌证明「解唯一到旋转」，LeJEPA 的 SIGReg 约束完整分布 $N(0,I_k)$，论文明确把这一唯一性留作**假设**；分析还假定 predictor 为恒等，带学习 predictor 或动作条件的 JEPA 不在范围内。
+
+因此更准确的表述是：**在「正样本对共享 + 解唯一到旋转」的条件下，PRH 对 JEPA 成立**。论文的贡献是把 PRH 从「规模大了可能会」变成「满足这几个条件就一定」，而不是证明所有模型都会自动柏拉图<Cite n={1} />。
+
+## 三、好视图与坏视图：定理二、三、四
+
+现实中，各模态的正样本对并不相同。论文用三个结果刻画「不一致会怎样」<Cite n={1} />。
+
+### 3.1 定理二：核不匹配给出错位上界
+
+设两个模态的正样本对分布 $\pi_1,\pi_2$ 共享边缘分布 $p$，$\Phi_1,\Phi_2$ 是它们的谱嵌入，$\delta=\mu_k-\mu_{k+1}$ 是第二个核的谱间隙。**Theorem 2** 给出最佳旋转后的均方根错位上界<Cite n={1} />：
+
+$$
+\min_{Q\in O(k)}
+\left(\mathbb{E}_p\left\|\Phi_1(z)-Q\Phi_2(z)\right\|^2\right)^{1/2}
+\le
+\frac{2\sqrt{2}}{\delta}
+\min\left(
+\sqrt{k}\left\|K_{\pi_1}-K_{\pi_2}\right\|_2,
+\left\|K_{\pi_1}-K_{\pi_2}\right\|_F
+\right).
+$$
+
+直觉是：两个模态的错位只由两件事决定——**它们正样本对画出的图差多少**，以及**谱的顶部隔得多开**。谱间隙越大，顶部特征方向越稳定，越容易被一个旋转对上；靠近谱尾、间隙很小的方向则未必对齐<Cite n={1} />。
+
+论文在 300 个随机有限世界上验证了这个界：每个世界 8–39 个状态、embedding 维度 1–5，第二个核混入一个不相关核，权重从 $10^{-4}$ 到 $1$。所有 300 个世界的实际误差都在界以下，最多只到界的 **18%**<Cite n={1} />。
+
+### 3.2 定理三：坏视图把维度花在模态噪声上
+
+为了区分「同一场景的两次观测」与「同一次观测的两种损坏」，论文给每个观测加一个模态特有的 **nuisance** $\nu$：描述用哪些词、照片从哪个视角拍，都与世界状态无关。渲染变成 $x=g_m(z,\nu)$，一个状态因此可以有很多观测<Cite n={1} />。**good-view JEPA** 的正样本对是 $(g_m(z,\nu),g_m(z',\nu'))$，$(z,z')\sim\pi$，两个 nuisance 独立；**bad-view JEPA** 的正样本对是同一次观测的两个损坏，它们共享同一个 nuisance。
+
+设编码器已中心化并白化，$C_f=\operatorname{Cov}\mathbb{E}[f(x)\mid z]$ 是 embedding 中由世界状态解释的部分，$\rho(f)=\operatorname{tr}C_f^{1/2}/k\in[0,1]$ 是**场景解释比例**。**Theorem 3** 给出<Cite n={1} />：
+
+$$
+\min_{Q\in O(k)}
+\mathbb{E}\left\|Qf_1(x_1)-f_2(x_2)\right\|^2
+\ge 2k\left(1-\min_m\rho(f_m)\right),
+$$
+
+且 $\rho(f)=1$ 当且仅当 $f(x)$ 只是世界状态的函数<Cite n={1} />。
+
+这条下界的意思是：**编码器每在模态 nuisance 上花一个维度，跨模态对齐就永久损失一部分，任何旋转都救不回来**。good views 下，两次观测只共享场景，不共享 nuisance，因此在谱间隙条件下 $\rho=1$；bad views 下，如果损坏保留 nuisance 的强度超过世界状态的第 $k$ 个方向，编码器就会把 $r$ 个维度分给 nuisance，与任何白化编码器的对齐误差至少为 $2r$，且 $r\ge 1$ 当且仅当 nuisance 方向的保留系数 $\beta_1$ 大于状态方向 $\alpha_k$<Cite n={1} />。
+
+这解释了为什么「同一张图的两个 crop」是有风险的负样本设计：crop 保留的是这张照片的视角、光照与构图，而不是场景本身；两个 crop 之间最稳的共享量，可能正是模态 nuisance<Cite n={1} />。
+
+### 3.3 定理四：视图与数据一起决定世界核
+
+**Theorem 4** 把「正样本对」与「数据覆盖」放在一起：任给一个模态上的正样本对规则 $W_m$（good views、corruption 或混合），它诱导一个世界核 $\pi_{W_m}$，记录正样本对把哪些世界状态连在一起。若该核的第 $k$ 个特征值同时大于下一个特征值与 nuisance 保留比例，则每个谱解都落在 $\pi_{W_m}$ 的谱嵌入的一个旋转附近，误差 $\tau_m$ 随正样本对混合状态与 nuisance 的程度增大；两个模态的错位不超过 $\tau_1+\tau_2$ 加上两个世界核本身的错位<Cite n={1} />。
+
+关键推论是<Cite n={1} />：**good views 按设计固定世界核**——同一场景的所有描述互相连接，从不连到别的场景，因此 $\tau_m=0$，直接回到 Theorem 1；**bad views 不选择世界核**——弱损坏主要把样本连到它自己，只有损坏重叠时才连到别的样本，因此需要很密的数据才能把同一场景连成一片，强损坏会跨场景重合，无论多少数据都会把不同场景混在一起；**下一词预测是另一种坏视图**——它把前缀与自己的续写连起来，隐含地把「后接同一个 token 的上下文」也连起来，这种连接很窄，且高频 token 会跨场景「溢出」。
+
+### 3.4 下一词预测为什么是 bad-view JEPA
+
+**Proposition 4** 把下一词预测写成 JEPA 的形式。设上下文 $c$ 的 embedding 为 $h(c)$，token $y$ 的输出向量为 $w_y$，交叉熵损失可以拆成<Cite n={1} />：
+
+$$
+-\log\frac{e^{\langle h(c),w_y\rangle}}{\sum_v e^{\langle h(c),w_v\rangle}}
+=
+\underbrace{-\langle h(c),w_y\rangle}_{\text{预测}}
++
+\underbrace{\log\sum_v e^{\langle h(c),w_v\rangle}}_{\text{防崩塌}}.
+$$
+
+这与 JEPA 的「预测项 + 防崩塌项」同构：正样本对是**同一文档内的前缀与续写**，防崩塌项是 softmax 的 log-partition<Cite n={1} />。但它在最优点的可辨识性比谱 JEPA 弱：在条件分布满支撑、$k$ 足够大时，最小化器满足 $\langle h(c),w_v\rangle=\log p(v\mid c)+b(c)$，这个解在 $\mathrm{GL}(k)$ 下不变（$h\mapsto Gh$，$w\mapsto G^{-\top}w$），**最多只能辨识到一个可逆线性变换，而不是一个旋转**<Cite n={1} />。
+
+因此论文对下一词预测的分析是**启发式外推**，不是 Theorem 3 的直接推论：前缀与续写共享同一文档的写法与风格（nuisance），按 Theorem 3 的机制，编码器应当把维度花在这类 nuisance 上，从而比 good-view JEPA 更难与视觉对齐。论文明确说这是「一个待检验的预测」，然后用实验验证了它<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig3-good-bad-views.svg" alt="四类正样本对把哪些观测连在一起：good views 连接同一场景的所有描述且从不跨场景；弱坏视图主要把描述连到自身，只有损坏重叠时才连到别的描述，需要稠密数据；强坏视图跨场景重合，无论数据多少都会混合场景；下一词预测把前缀与续写相连，并通过高频 token 跨场景溢出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">四类正样本对把哪些观测连在一起：good views 连接同一场景的所有描述且从不跨场景；弱坏视图主要把描述连到自身，只有损坏重叠时才连到别的描述，需要稠密数据；强坏视图跨场景重合，无论数据多少都会混合场景；下一词预测把前缀与续写相连，并通过高频 token 跨场景溢出</span>
+    <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 3</span>
+  </figcaption>
+</figure>
+
+## 四、实验：从 14.5 万条描述到 9.4 亿张网图
+
+### 4.1 统一配方与度量
+
+论文尽量把变量压到最少：图像编码器与文本编码器**分别训练**，彼此从不见对方的模态；两边都用同一套 [LeJEPA](/papers/lejepa) 目标——2 个 global view、6 个 local view 的预测损失，加 SIGReg 防崩塌，$\lambda=0.02$，projector、优化器与调度也保持一致<Cite n={[1,3]} />。
+
+Flickr30k 的 Karpathy split 提供 29k 张训练图、每张 5 条描述，共 **14.5 万条**描述。图像侧是 ViT-S/16；文本侧是 12 层、宽度 384 的 BERT，33M 参数。三个文本变体只差正样本对<Cite n={1} />：
+
+| 文本目标 | 正样本对 | 类别 |
+|---|---|---|
+| caption views | 同一张图的 8 条不同描述，各自裁剪并遮 15% token | good-view JEPA |
+| masked spans | 同一条描述的 8 个随机连续片段，遮 15% token | bad-view JEPA |
+| next-token | 同一条描述，因果 BERT + tied softmax | 下一词预测 |
+
+度量有两个<Cite n={1} />：
+
+- **互 10-NN（mutual 10-NN）**：两个空间里各自 10 个最近邻集合的重合度，不拟合任何映射，随机水平为 $10/N=.01$；
+- **单旋转检索**：在验证对上拟合一个正交映射，再在 1,000 条测试描述里做 image→caption 检索，报告 R@1/R@5，随机水平为 0.1%。
+
+### 4.2 好视图全面领先，且增益来自目标而不是配对信息
+
+在 Flickr 的 1,000 个测试对上，三种文本编码器与同一个图像 JEPA 的对齐如下<Cite n={1} />：
+
+| 文本编码器 | 互 10-NN | R@1 | R@5 |
+|---|---:|---:|---:|
+| good-view JEPA（caption views） | **.062** | **.044** | **.133** |
+| bad-view JEPA（masked spans） | .047 | .027 | .095 |
+| next-token | .042 | .021 | .077 |
+| next-token，配对描述 | .043 | .023 | .083 |
+| 随机初始化 | .010 | .001 | .011 |
+
+good views 的 R@1 是随机水平的 **44 倍**，且在每一个随机种子上都领先，差距是种子波动的数倍<Cite n={1} />。更关键的是第四行：把同一张图的**两条描述拼成一对**喂给下一词预测，互 10-NN 只从 .042 动到 .043，R@1 从 .021 到 .023。也就是说，**同样的配对信息，作为下一词预测的输入几乎没用，作为 JEPA 的正样本对却很有用**<Cite n={1} />。
+
+论文还直接测量了 Theorem 3 的 nuisance 比例。每张 Flickr 图有 5 条描述，相当于 5 个 nuisance；在 $k=32$ 时，good-view、bad-view、next-token 的场景解释比例 $\rho$ 分别为 **.804 / .655 / .608**<Cite n={1} />。
+
+由 Theorem 3 得到的下界分别是 12.6、22.1、25.1，而实测的最佳旋转误差是 33.5、39.4、40.3——顺序一致，且都在下界之上<Cite n={1} />。
+
+消融显示，**裁剪（trimming）是最重要的旋钮**：把整条描述当 view、不裁剪，对齐掉四分之一（.185 对 .246）；mask 比例、视图数、batch size、宽度与调度最多只把均值移动 .016，约等于默认配方自身的种子波动<Cite n={1} />。稳定性则是另一回事：不加梯度裁剪时，36 个默认 SIGReg 权重的 run 里有 3 个在 20–60 epoch 间突然崩塌；加裁剪后，2+2 views 的三个种子都能训练到 .262<Cite n={1} />。
+
+### 4.3 视频：两侧都好时最强，DINOv2 偏好与自身正样本一致的编码器
+
+图像侧要验证 good views，需要同一场景的多次观测，视频正好提供。MSR-VTT 有 7k 训练片段，论文用「同一 clip 的不同帧」作为图像 good views、「同一帧的不同 crop」作为图像 bad views；文本侧同理，用同一 clip 的不同描述或同一描述的不同 span<Cite n={1} />。
+
+在 1,000 个测试 clip 上，图像与文本都用 good views 时互 10-NN 为 **.067**，只有文本 good views 为 **.059**，只有图像 good views 为 **.043**，两边都不用为 **.039**<Cite n={1} />。
+
+有趣的是，冻结的 DINOv2 自己的正样本是 crop，所以它与「用 crop 训练的图像 JEPA」更一致（**.144**），高于「用帧训练的图像 JEPA」（**.132**），每个种子都如此。这再次说明：**对齐跟随正样本对的一致性，而不是跟随某个绝对更好的目标**<Cite n={1} />。
+
+### 4.4 规模：good views 在每一档都更好
+
+把文本从 Flickr 描述扩展到 Recap-DataComp 网图文本：每张图的 alt-text 加两条由 LLaVA（LLaMA-3-8B）生成的 recaption，作为同一场景的三个 view。33M 文本 JEPA 在 PRH 论文的 WIT-1024 基准上（训练时完全没见 Flickr 或 COCO 描述）与 DINOv2 ViT-B 的对齐，从只训练 Flickr 描述的 **.034**，升到 2.16M 张网图文本的 **.108**、10M 的 **.111**、50M 的 **.125**、100M 的 **.125**<Cite n={1} />。
+
+在 50M 与 100M 规模上，这个 33M 编码器已经与 Qwen2.5-3B、Qwen2.5-7B 持平（.125 与 .118）。在同样的 2.16M 文本上，good-view、bad-view、next-token 分别是 **.108 / .053 / .071**；数据加到 50M 时是 **.125 / .063 / .079**。视图的差距没有随规模消失<Cite n={1} />。
+
+**42 倍样本效率**来自同一编码器、同一语料的对照：109M good-view JEPA 在 **21.6M** 样本后达到 WIT **.109**，而下一词预测要到 **900M** 样本才达到 **.111**；Flickr R@1 也更高（.388 对 .335）。由于一个 good-view 样本读三条文本，token 数只少 **14 倍**；按唯一图像算少 **435 倍**<Cite n={1} />。
+
+**109M 文本 JEPA 对 72B 语言模型**的结果集中在 Table 3<Cite n={1} />：
+
+| 文本编码器 | WIT 10-NN（DINOv2-B） | WIT CKA | WIT 10-NN（CLIP-H） | COCO 10-NN | Flickr R@1 |
+|---|---:|---:|---:|---:|---:|
+| good-view JEPA，109M | **.184** | **.507** | **.230** | **.161** | .478 |
+| next-token，109M | .111 | – | .146 | – | .335 |
+| bad-view JEPA，109M | .088 | – | .116 | – | .318 |
+| Qwen2.5-72B | .154 | .418 | .210 | .108 | – |
+| Llama-3-70B | .151 | .380 | .206 | .113 | – |
+| CLIP B/32 文本 | .124 | .339 | .159 | .132 | .489 |
+| all-mpnet-base-v2 | .118 | .390 | .159 | .156 | .481 |
+
+这个 109M 编码器只读了 **116B** 文本 token，而 Qwen2.5-72B 与 Llama-3-70B 训练了 **15–18T** token；参数少约 **660 倍**，token 少 **100 多倍**，却在 WIT 与 COCO 的多个指标上领先<Cite n={1} />。它甚至比 CLIP 的文本编码器（400M 图像—文本对）与 DINOv2 更一致，尽管 CLIP 文本编码器本来是被训练去对齐 CLIP 自己的图像编码器<Cite n={1} />。
+
+论文自己列了三条保留意见<Cite n={1} />：
+
+1. 第四个种子把有效 SIGReg 权重调高一倍后，WIT 只有 .121；四个种子平均 **.168**，仍高于所有语言模型；
+2. 大部分 recaption 由看图像的 captioner 生成（LLaVA 的视觉编码器是 CLIP ViT-L/14），配对信息通过「正样本对的定义」间接进入；
+3. 1,024 条 WIT 描述里至少有 43 条出现在 Recap-DataComp 的 alt-text 中，但删掉它们对九个文本模型的影响都不超过 .002。
+
+### 4.5 对齐的缩放定律
+
+论文进一步拟合了一个对齐的缩放定律。设训练项以概率 $q$ 抽到 good views、否则抽到 bad views，训练 $N$ 张图的文本、看 $M$ 个样本，则<Cite n={1} />：
+
+$$
+\mathrm{R@1}
+=a+d\log M
++b\log\left(1+\frac{q^\alpha M^\beta N^\gamma}{c}\right).
+$$
+
+在 10.2M 张网图、最多 80M 样本的 45 个网格点上，拟合 RMSE 为 **.007**。随后在训练前预测 **85 个**随机 $(q,M)$ 组合（3M–133M 样本），Flickr R@1 的预测 RMSE 为 **.0093**，而同一配置换一个随机种子的差异是 **.0096**——**预测一个没跑过的配置，和换种子重跑的误差一样大**<Cite n={1} />。
+
+定律里的等对齐线给出 $q\propto M^{-0.30}$：样本越多，需要的 good view 比例越低，但替代是次线性的；唯一图像数的指数只有 $\gamma=.19$，说明「更多不同的图」本身作用较弱，关键是这些图是否提供了同一场景的多次观测<Cite n={1} />。
+
+论文也明确标注了失效边界：在 320M 样本（拟合范围的四倍、图像被重复过 31 遍）时，定律高估 good-view run（预测 .455，实际 .418），对 $q=1$ 与 $q=.1$ 都偏高；没有 good view 的那一档反而准（预测 .337、实际 .338）。作者说它「没有重复数据的项」，指数也识别得不好，是一个**单配方的经验总结，不是 Theorem 4 的推论**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig9-good-views-scale.svg" alt="good views 随数据与编码器规模变化：左图为文本 JEPA 在 WIT-1024 上与 DINOv2 的互 10-NN，随网图文本从 2M 增到 940M，good-view JEPA 在每一档都高于 bad-view 与下一词预测；中图为 Flickr 单旋转 R@1；右图为在相同 50M 文本上训练的文本 JEPA 与不同图像编码器的对齐，good views 在每个图像编码器下都最好" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">good views 随数据与编码器规模变化：左图为文本 JEPA 在 WIT-1024 上与 DINOv2 的互 10-NN，随网图文本从 2M 增到 940M，good-view JEPA 在每一档都高于 bad-view 与下一词预测；中图为 Flickr 单旋转 R@1；右图为在相同 50M 文本上训练的文本 JEPA 与不同图像编码器的对齐，good views 在每个图像编码器下都最好</span>
+    <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 9</span>
+  </figcaption>
+</figure>
+
+<figure className="my-6">
+  <img src="./fig11-scaling-law.svg" alt="对齐的缩放定律：横轴为训练样本数，纵轴为与 DINOv2 的 Flickr R@1，颜色表示 good views 的比例 q；圆点为拟合所用的 run，菱形为训练前预测的 run；每条曲线在对数样本轴上近似线性，q 越大斜率越陡，定律在拟合范围外会高估 good-view run" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">对齐的缩放定律：横轴为训练样本数，纵轴为与 DINOv2 的 Flickr R@1，颜色表示 good views 的比例 q；圆点为拟合所用的 run，菱形为训练前预测的 run；每条曲线在对数样本轴上近似线性，q 越大斜率越陡，定律在拟合范围外会高估 good-view run</span>
+    <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 11</span>
+  </figcaption>
+</figure>
+
+## 五、把「只差一个旋转」当工具用
+
+对齐到旋转不只是一个理论结论，它意味着两个分别训练的编码器可以**直接拼接**：只要估计出那个旋转，就能把一个模态的 embedding 送进另一个模态的读出层<Cite n={1} />。
+
+### 5.1 只拟合一个旋转的图像描述器
+
+论文训练一个**纯文本 decoder**：冻结的 good-view 文本 JEPA 编码每条训练描述，decoder 从带高斯噪声的 embedding 重建这条描述；给图像打描述时，用冻结的 DINOv2 编码图像、乘上旋转、再解码。整个系统里，**唯一在图像—文本对上拟合的部分是一个旋转矩阵**，没有任何网络在配对数据上训练<Cite n={1} />。
+
+结果<Cite n={1} />：Flickr 1,000 张测试图的 CIDEr 为 **.396**，是随机旋转的 9 倍，也是「检索最近描述」的 2.5 倍，用全部 30k 对拟合旋转后到 **.431**；COCO 5,000 张测试图在旋转只拟合 Flickr 对的情况下达到 CIDEr **.668**、BLEU-4 **.199**（beam 3），随机旋转只有 .038；换用 Qwen2.5-1.5B 纯文本微调的 decoder、DINOv2 ViT-g 与 DINOv3 ViT-L 作冻结图像编码器、32 个样本做 consensus decoding，Flickr **.519**、COCO **.838**。
+
+旋转的选择本身也有信息。把旋转替换成同样在 30k Flickr 对上拟合的**无约束线性映射**，在 Flickr 上略高（.531 对 .504），但在 COCO 上掉五分之一（**.635 对 .802**）；两层 MLP 两边都更差。作者的解释是：线性映射可以自由拟合 Flickr 的配对细节，旋转只能把一个空间「转」到另一个空间，因此更能迁移到新图像——这正是「两个空间只差一个旋转」的可检验后果<Cite n={1} />。
+
+### 5.2 完全无配对的对齐
+
+Proposition 2 说明：仅凭两个模态**非配对**样本的一阶、二阶矩，无法识别旋转；但如果有 $n\ge k$ 个世界状态的 embedding 张成 $\mathbb{R}^k$，$k$ 对处于一般位置的配对就足以唯一确定旋转（正交 Procrustes）。无配对时，有限世界的几何结构仍可能暴露旋转——Schnaus 等人用两个点云的聚类匹配加最优传输，在完全没有配对的情况下对齐视觉与语言编码器<Cite n={[1,7]} />。
+
+论文把 Schnaus 等人的方法、代码、超参与五个种子原样搬来，只把文本侧换成自己的 JEPA，在 COCO train2014 的两半非配对数据上拟合，在 40,504 个 val2014 对上评估<Cite n={1} />：
+
+| 文本编码器 | FOSCTTM（越低越好） | CIFAR-10 | CIFAR-100 | ImageNet-100 |
+|---|---:|---:|---:|---:|
+| good-view JEPA，109M | **.018** | **86.0** | **67.2** | **64.4** |
+| good-view JEPA，33M | .036 | 83.2 | 60.9 | 57.9 |
+| bad-view JEPA，109M | .026 | 78.1 | 55.3 | 46.7 |
+| next-token，109M | .287 | 25.5 | 19.9 | 20.3 |
+| Qwen3-8B，同条件重跑 | .018 | 83.4 | 61.7 | 47.6 |
+| Schnaus 等人最佳（任意设置） | .01 | 82 | 62 | 56 |
+| CLIP B/32 文本 | .006 | 84.0 | 67.0 | 68.7 |
+
+109M 文本 JEPA 超过了该基准此前报告的所有零样本准确率（最高 82 / 62 / 56），FOSCTTM 与 Qwen3-8B 持平（.018），CIFAR-10 高 2.6 个百分点（86.0 对 83.4），CIFAR-100 与 ImageNet-100 分别高 **5.5** 与 **16.8** 个百分点；它比 Qwen3-8B 小约 **70 倍**。CLIP 文本编码器仍在 FOSCTTM（.006）与 ImageNet-100（68.7%）上更好，所以这不是全面 SOTA，而是「**good views 让两个模态仅凭几何就可对齐**」的存在性证据<Cite n={1} />。下一词预测在同一设置下有一半 run 失败（FOSCTTM .287、CIFAR-10 25.5%），而 bad-view JEPA 也能到 .026——在 COCO 上，真正的分界是 **JEPA 与下一词预测**，不是 good 与 bad<Cite n={1} />。
+
+## 六、与 LeJEPA/SIGReg、V-JEPA 2、SADL 的关系
+
+### 6.1 LeJEPA 与 SIGReg：提供目标，不提供本定理的全部前提
+
+这篇论文的实验目标直接来自 [LeJEPA](/papers/lejepa)：预测损失加 SIGReg，2 个 global view、6 个 local view，$\lambda=0.02$<Cite n={[1,3]} />。SIGReg 把 embedding 推向各向同性高斯 $N(0,I_k)$，这个目标对旋转不变，且与白化共享二阶矩，所以它天然适合「只差一个旋转」的结论<Cite n={1} />。
+
+但两者的定理不是同一个<Cite n={[1,3]} />：
+
+| 工作 | 定理对象 | 结论 | 没有证明什么 |
+|---|---|---|---|
+| LeJEPA | 单模态、下游任务未知时的最坏情况风险 | 各向同性高斯在标量协方差约束下最优；SIGReg 线性复杂度 | 不保证跨模态对齐，也不保证信息充足 |
+| Platonic-JEPA | 多模态、总体最优的 JEPA | 共享 good views 时各模态只差一个旋转 | SIGReg 完整分布约束下的解唯一性仍列为假设 |
+
+换句话说，LeJEPA 回答「单模态表征应该长什么样」，本文回答「多模态在什么正样本对下会共享同一个表征」。本文用 LeJEPA 做实验载体，但没有把 LeJEPA 的最优性定理当作自己的证明前提；它需要的是「解唯一到旋转」，而这只对二阶防崩塌有证明<Cite n={1} />。
+
+### 6.2 V-JEPA 2：视频帧是天然的 good views
+
+[V-JEPA 2](/papers/v-jepa-2) 在视频上做掩码表征预测，同一段视频的不同帧可以看作「同一场景的多次观测」<Cite n={10} />。本文的 MSR-VTT 实验正是这个直觉的受控版本：用同一 clip 的不同帧作图像 good views、不同描述作文本 good views，两侧都好时互 10-NN 最高<Cite n={1} />。
+
+不过 V-JEPA 2 的训练仍依赖 EMA teacher、stop-gradient 等工程手段，而本文的理论假设的是总体最优、二阶防崩塌的 JEPA；两者是「同一路线的工程实现」与「理想化分析」的关系，不能把本文定理直接当成 V-JEPA 2 的性能保证<Cite n={[1,10]} />。本文也承认，图像侧除 MSR-VTT 外基本用 crop 作正样本，按自己的定义属于 bad-view JEPA，good image views 的大规模扩展留给了未来工作<Cite n={1} />。
+
+### 6.3 SADL：一个管「别塌」，一个管「正样本对选什么」
+
+[SADL](/papers/sadl) 处理的是编码器训练动力学：即使 projector 输出被正则得很好，编码器表征仍可能被跨输入共享的分量主导；SADL 在编码器侧比较「projector 需要的差异」与「编码器实际提供的差异」，在供给不足时补约束<Cite n={9} />。
+
+本文与它的分工很清晰<Cite n={[1,9]} />：**SADL** 保证「表征不塌、差异传得下去」；**本文**假设防崩塌已经有效，进一步问「正样本对应该连接哪些观测」；两者可以叠加，先保证不塌，再用 good views 让不同模态的谱解落到同一个旋转轨道上。
+
+本文的 Theorem 3 还给出一个 SADL 视角的解释：bad views 让编码器把维度花在 nuisance 上，这不是「塌缩」意义上的失败，而是「维度分配错了地方」；SADL 的供给—需求分析针对的是共享分量，本文针对的是正样本对诱导的世界核，两者互补但不互相替代<Cite n={[1,9]} />。
+
+## 七、局限与可检验边界
+
+1. **定理是总体陈述**：有限世界、单射渲染、边缘分布匹配、总体最优；真实模态是有损的，有限样本训练依赖网络归纳偏置，定理不直接给出有限训练的收敛速率<Cite n={1} />。
+2. **唯一性只对二阶防崩塌有证明**：SIGReg 的完整分布约束下「解唯一到旋转」仍是假设；这是本文与 LeJEPA 之间最需要补的一环<Cite n={[1,3]} />。
+3. **predictor 被设为恒等**：带学习 predictor、动作条件或世界模型式 rollout 的 JEPA 不在分析内；这对 V-JEPA 2 这类系统是一个明显的理论缺口<Cite n={[1,10]} />。
+4. **good views 需要知道「哪些观测属于同一场景」**：Flickr/COCO 靠人工按图分组描述；Recap-DataComp 的三条文本里有两条由看图的 captioner 生成，配对信息通过正样本对定义间接进入。没有 captioner、只用 alt-text 加纯文本复述时，WIT 只有 **.060**，而用 recaption 是 **.107**<Cite n={1} />。
+5. **图像侧仍多是 bad views**：除 MSR-VTT 外，图像编码器用 crop 作正样本；论文的调参也只针对 good-view 文本侧。因此「good views 在图像侧也能大规模扩展」尚未被完整验证<Cite n={1} />。
+6. **缩放定律是经验拟合**：45 个网格点、RMSE .007，预测 85 个 run 的 RMSE .0093；但指数识别不好，没有重复数据项，在 320M 样本处对 good views 明显高估，不能当作 Theorem 4 的推论<Cite n={1} />。
+7. **「只差一个旋转」比语义等价弱**：旋转保持内积与距离，因此线性读出可以迁移；但它不保证坐标轴有独立语义，也不保证非线性读出、生成式 decoder 或因果干预下仍然等价<Cite n={1} />。
+8. **对齐指标是代理**：互 10-NN、CKA、单旋转 R@1 衡量的是几何与邻域重合，不等于两个模型拥有同一个世界模型；论文的结论应读作「在这些可测意义下对齐」，而不是「理解了同一个现实」<Cite n={[1,2]} />。
+
+## 八、FAQ
+
+**Q1：PRH 现在被证明了吗？**
+
+只在明确的条件下：JEPA、总体最优、共享正样本对、解唯一到旋转、有限世界与单射渲染。离开这些条件，论文提供的是经验规律与上界、下界，不是无条件定理。
+
+**Q2：为什么下一词预测是 bad-view JEPA？**
+
+它的正样本对是同一文档内的前缀与续写，两者共享文档的写法、风格与高频 token；按 Theorem 3 的机制，编码器会把维度花在这些 nuisance 上。Proposition 4 只把它写成 JEPA 形式，并说明它最多辨识到可逆线性变换，因此「下一词预测对齐更差」是待检验预测，不是定理的直接推论。
+
+**Q3：good views 就是常见的数据增强吗？**
+
+不是。数据增强通常是**同一次观测的多种损坏**（crop、mask、颜色抖动），属于 bad views；good views 要求正样本对是**同一世界状态的两次独立观测**，例如同一场景的两张照片、同一张图的两条独立描述、同一段视频的不同帧。区别在于两次观测是否共享 nuisance。
+
+**Q4：42 倍样本效率是否意味着规模不重要？**
+
+不是。good views 与规模都在起作用：对齐随样本数近似对数线性，$q\propto M^{-0.30}$ 说明更多样本可以部分替代更高的 good-view 比例，但替代是次线性的。论文的主张是「正样本对是比规模更可控的杠杆」，不是「规模无用」。
+
+**Q5：一个旋转在实际系统里有什么用？**
+
+它让分别训练的编码器可以直接组合：冻结图像编码器 + 一个旋转 + 纯文本 decoder 就能做图像描述；无配对时也可以用两个点云的几何估计旋转。旋转的可迁移性还强于无约束线性映射，后者更容易过拟合配对数据。
+
+**Q6：这和 LeJEPA 的「各向同性高斯最优」是什么关系？**
+
+LeJEPA 证明的是单模态、下游任务未知时的最坏情况风险；本文证明的是多模态、共享 good views 时的跨模态可辨识性。本文用 SIGReg 做实验，但把「SIGReg 下解唯一到旋转」列为假设，因此不能把两篇的定理互相替代。
+
+## 小结
+
+- PRH 此前是「规模变大后表征趋同」的经验观察；本文把它改写成 JEPA 上的条件性定理：共享 good views、解唯一到旋转时，各模态表征只差一个旋转。
+- 证明的关键是「单射渲染只换坐标」：所有模态都在最小化同一个世界目标，差别只在正样本对分布；核不匹配由 Theorem 2 给出错位上界，nuisance 由 Theorem 3 给出对齐损失下界。
+- good views 是同一场景的多次观测，bad views 是同一次观测的多种损坏；下一词预测是同一文档内前缀与续写的 bad-view JEPA，这解释了语言模型为什么主要靠规模才与视觉对齐。
+- 实验从 14.5 万条描述扩展到 9.4 亿张网图文本：good views 在几乎每一档都最好；达到同等对齐少用 42 倍样本、14 倍 token、435 倍唯一图像；109M 文本 JEPA 的 WIT 对齐 .184，高于 72B 语言模型与 CLIP 文本编码器。
+- 对齐服从一个可预测的缩放定律，预测未跑过的 run 能达到种子噪声水平；但它是单配方的经验总结，在拟合范围外会失效。
+- 只拟合一个旋转就能把冻结的 DINOv2/DINOv3 接到纯文本 decoder 上，COCO CIDEr .838；完全无配对时，good-view JEPA 也超过该基准此前报告的所有零样本准确率。
+- 边界同样明确：总体最优、单射渲染、二阶防崩塌下的唯一性、恒等 predictor，以及「旋转等价」弱于语义等价；SADL 管不塌，本文管正样本对选什么，二者互补。
+
+## 参考资料
+
+<References>
+1. Balestriero, R., LeCun, Y. (2026). *Proving and Improving the Platonic Representation Hypothesis with JEPAs*. arXiv: [2610.39302](https://arxiv.org/abs/2610.39302). —— 主论文：Platonic Representation Theorem、good/bad views、下一词预测的 JEPA 形式、42 倍样本效率、109M 文本 JEPA 与 Figures 1/3/9/11。
+2. Huh, M., Cheung, B., Wang, T., Isola, P. (2024). *Position: The Platonic Representation Hypothesis*. ICML 2024. arXiv: [2405.07987](https://arxiv.org/abs/2405.07987). —— PRH 的原始提出、互近邻观察与理想化对比学习论证。
+3. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— 本文实验使用的 LeJEPA 目标与 SIGReg；站内 [LeJEPA 精读](/papers/lejepa)。
+4. Assran, M., Duval, Q., Misra, I., Bojanowski, P., Vincent, P., Rabbat, M., LeCun, Y., Ballas, N. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. CVPR 2023. arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA 与表征空间预测的 JEPA 框架。
+5. Oquab, M., Darcet, T., Moutakanni, T. et al. (2024). *DINOv2: Learning Robust Visual Features without Supervision*. TMLR. arXiv: [2304.07193](https://arxiv.org/abs/2304.07193). —— 视觉侧对齐基准与冻结图像编码器。
+6. Radford, A., Kim, J. W., Hallacy, C. et al. (2021). *Learning Transferable Visual Models From Natural Language Supervision*. ICML 2021. arXiv: [2103.00020](https://arxiv.org/abs/2103.00020). —— CLIP 图像/文本编码器对照。
+7. Schnaus, D., Dagès, T., Cremers, D., Wang, X., Isola, P. (2026). *Shared Geometry As A Rosetta Stone: Cross-Modal Alignment Without Paired Data*. arXiv: [2610.09411](https://arxiv.org/abs/2610.09411). —— 无配对跨模态对齐方法与本文的无配对评测协议。
+8. LeCun, Y. (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview. [openreview.net/forum?id=BZ5a1r-kVsf](https://openreview.net/forum?id=BZ5a1r-kVsf). —— JEPA 的总体构想与表征空间预测。
+9. Sun, J., Feng, Y., Liu, M. et al. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596). —— 编码器侧的崩塌防治；站内 [SADL 精读](/papers/sadl)。
+10. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 视频 JEPA 与视频帧作为同一场景多次观测的工程对照；站内 [V-JEPA 2 精读](/papers/v-jepa-2)。
+</References>

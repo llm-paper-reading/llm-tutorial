@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 400" width="980" height="400" role="img" aria-labelledby="title desc">
+  <title id="title">PCA 与 Kernel PCA 在同心圆数据上的对比</title>
+  <desc id="desc">左图是内圈与外圈两类同心圆样本；中图是 PCA 第一主成分上的投影，两类样本的投影区间高度重叠；右图是 RBF 核 PCA 第一主成分上的投影，内圈与外圈被分开。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+    </marker>
+    <style>
+      text { font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif; }
+      .panel { fill: #f8fafc; stroke: #e2e8f0; stroke-width: 1.5; }
+      .title { fill: #1e293b; font-size: 15px; font-weight: 600; }
+      .subtitle { fill: #64748b; font-size: 12px; }
+      .axis { stroke: #94a3b8; stroke-width: 1.2; }
+      .guide { fill: none; stroke: #cbd5e1; stroke-width: 1; stroke-dasharray: 4 4; }
+      .blue { fill: #2563eb; }
+      .orange { fill: #ea580c; }
+      .label { fill: #475569; font-size: 11px; }
+      .tick { stroke: #64748b; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect width="980" height="400" fill="#ffffff"/>
+
+  <!-- Panel A: original concentric circles -->
+  <rect class="panel" x="20" y="30" width="300" height="350" rx="10"/>
+  <text class="title" x="170" y="60" text-anchor="middle">原始空间：同心圆</text>
+  <text class="subtitle" x="170" y="80" text-anchor="middle">线性方向无法分开两类</text>
+  <line class="axis" x1="58" y1="220" x2="282" y2="220" marker-end="url(#arrow)"/>
+  <line class="axis" x1="170" y1="332" x2="170" y2="108" marker-end="url(#arrow)"/>
+  <text class="label" x="275" y="238" text-anchor="end">x₁</text>
+  <text class="label" x="180" y="116">x₂</text>
+  <circle class="guide" cx="170" cy="220" r="35"/>
+  <circle class="guide" cx="170" cy="220" r="90"/>
+  <g>
+    <circle class="blue" cx="205" cy="220" r="3.6"/>
+    <circle class="blue" cx="200.31" cy="237.5" r="3.6"/>
+    <circle class="blue" cx="187.5" cy="250.31" r="3.6"/>
+    <circle class="blue" cx="170" cy="255" r="3.6"/>
+    <circle class="blue" cx="152.5" cy="250.31" r="3.6"/>
+    <circle class="blue" cx="139.69" cy="237.5" r="3.6"/>
+    <circle class="blue" cx="135" cy="220" r="3.6"/>
+    <circle class="blue" cx="139.69" cy="202.5" r="3.6"/>
+    <circle class="blue" cx="152.5" cy="189.69" r="3.6"/>
+    <circle class="blue" cx="170" cy="185" r="3.6"/>
+    <circle class="blue" cx="187.5" cy="189.69" r="3.6"/>
+    <circle class="blue" cx="200.31" cy="202.5" r="3.6"/>
+  </g>
+  <g>
+    <circle class="orange" cx="260" cy="220" r="3.2"/>
+    <circle class="orange" cx="256.93" cy="243.29" r="3.2"/>
+    <circle class="orange" cx="247.94" cy="265" r="3.2"/>
+    <circle class="orange" cx="233.64" cy="283.64" r="3.2"/>
+    <circle class="orange" cx="215" cy="297.94" r="3.2"/>
+    <circle class="orange" cx="193.29" cy="306.93" r="3.2"/>
+    <circle class="orange" cx="170" cy="310" r="3.2"/>
+    <circle class="orange" cx="146.71" cy="306.93" r="3.2"/>
+    <circle class="orange" cx="125" cy="297.94" r="3.2"/>
+    <circle class="orange" cx="106.36" cy="283.64" r="3.2"/>
+    <circle class="orange" cx="92.06" cy="265" r="3.2"/>
+    <circle class="orange" cx="83.07" cy="243.29" r="3.2"/>
+    <circle class="orange" cx="80" cy="220" r="3.2"/>
+    <circle class="orange" cx="83.07" cy="196.71" r="3.2"/>
+    <circle class="orange" cx="92.06" cy="175" r="3.2"/>
+    <circle class="orange" cx="106.36" cy="156.36" r="3.2"/>
+    <circle class="orange" cx="125" cy="142.06" r="3.2"/>
+    <circle class="orange" cx="146.71" cy="133.07" r="3.2"/>
+    <circle class="orange" cx="170" cy="130" r="3.2"/>
+    <circle class="orange" cx="193.29" cy="133.07" r="3.2"/>
+    <circle class="orange" cx="215" cy="142.06" r="3.2"/>
+    <circle class="orange" cx="233.64" cy="156.36" r="3.2"/>
+    <circle class="orange" cx="247.94" cy="175" r="3.2"/>
+    <circle class="orange" cx="256.93" cy="196.71" r="3.2"/>
+  </g>
+  <circle class="blue" cx="60" cy="352" r="4"/>
+  <text class="label" x="70" y="356">内圈</text>
+  <circle class="orange" cx="130" cy="352" r="4"/>
+  <text class="label" x="140" y="356">外圈</text>
+
+  <!-- Panel B: PCA 1D projection -->
+  <rect class="panel" x="340" y="30" width="300" height="350" rx="10"/>
+  <text class="title" x="490" y="60" text-anchor="middle">PCA 第一主成分</text>
+  <text class="subtitle" x="490" y="80" text-anchor="middle">两类投影区间高度重叠</text>
+  <text class="label" x="356" y="199">内圈</text>
+  <text class="label" x="356" y="264">外圈</text>
+  <line class="axis" x1="370" y1="228" x2="612" y2="228" marker-end="url(#arrow)"/>
+  <line class="tick" x1="490" y1="222" x2="490" y2="234"/>
+  <text class="label" x="490" y="247" text-anchor="middle">0</text>
+  <rect x="446" y="184" width="90" height="94" rx="8" fill="#fef2f2" stroke="#fca5a5" stroke-width="1" stroke-dasharray="4 3"/>
+  <text class="label" x="491" y="296" text-anchor="middle" fill="#dc2626">重叠区</text>
+  <g>
+    <circle class="blue" cx="458" cy="192" r="3.4"/>
+    <circle class="blue" cx="465" cy="198" r="3.4"/>
+    <circle class="blue" cx="472" cy="194" r="3.4"/>
+    <circle class="blue" cx="478" cy="200" r="3.4"/>
+    <circle class="blue" cx="484" cy="193" r="3.4"/>
+    <circle class="blue" cx="488" cy="197" r="3.4"/>
+    <circle class="blue" cx="493" cy="195" r="3.4"/>
+    <circle class="blue" cx="499" cy="199" r="3.4"/>
+    <circle class="blue" cx="505" cy="192" r="3.4"/>
+    <circle class="blue" cx="512" cy="198" r="3.4"/>
+    <circle class="blue" cx="519" cy="194" r="3.4"/>
+    <circle class="blue" cx="524" cy="200" r="3.4"/>
+  </g>
+  <g>
+    <circle class="orange" cx="452" cy="257" r="3.2"/>
+    <circle class="orange" cx="457" cy="263" r="3.2"/>
+    <circle class="orange" cx="462" cy="259" r="3.2"/>
+    <circle class="orange" cx="467" cy="265" r="3.2"/>
+    <circle class="orange" cx="472" cy="258" r="3.2"/>
+    <circle class="orange" cx="477" cy="262" r="3.2"/>
+    <circle class="orange" cx="482" cy="260" r="3.2"/>
+    <circle class="orange" cx="487" cy="264" r="3.2"/>
+    <circle class="orange" cx="492" cy="257" r="3.2"/>
+    <circle class="orange" cx="497" cy="263" r="3.2"/>
+    <circle class="orange" cx="502" cy="259" r="3.2"/>
+    <circle class="orange" cx="507" cy="265" r="3.2"/>
+    <circle class="orange" cx="512" cy="258" r="3.2"/>
+    <circle class="orange" cx="517" cy="262" r="3.2"/>
+    <circle class="orange" cx="522" cy="260" r="3.2"/>
+    <circle class="orange" cx="527" cy="264" r="3.2"/>
+    <circle class="orange" cx="455" cy="261" r="3.2"/>
+    <circle class="orange" cx="470" cy="255" r="3.2"/>
+    <circle class="orange" cx="480" cy="261" r="3.2"/>
+    <circle class="orange" cx="490" cy="267" r="3.2"/>
+    <circle class="orange" cx="500" cy="258" r="3.2"/>
+    <circle class="orange" cx="510" cy="264" r="3.2"/>
+    <circle class="orange" cx="520" cy="260" r="3.2"/>
+    <circle class="orange" cx="525" cy="266" r="3.2"/>
+  </g>
+  <path class="guide" d="M 818 180 L 818 278" stroke="#16a34a" stroke-dasharray="4 4"/>
+
+  <!-- Panel C: Kernel PCA 1D projection -->
+  <rect class="panel" x="660" y="30" width="300" height="350" rx="10"/>
+  <text class="title" x="810" y="60" text-anchor="middle">Kernel PCA 第一主成分</text>
+  <text class="subtitle" x="810" y="80" text-anchor="middle">RBF 核把半径差异变成可分方向</text>
+  <text class="label" x="676" y="199">内圈</text>
+  <text class="label" x="676" y="264">外圈</text>
+  <line class="axis" x1="690" y1="228" x2="942" y2="228" marker-end="url(#arrow)"/>
+  <g>
+    <circle class="blue" cx="735" cy="192" r="3.4"/>
+    <circle class="blue" cx="742" cy="198" r="3.4"/>
+    <circle class="blue" cx="748" cy="194" r="3.4"/>
+    <circle class="blue" cx="754" cy="200" r="3.4"/>
+    <circle class="blue" cx="760" cy="193" r="3.4"/>
+    <circle class="blue" cx="766" cy="197" r="3.4"/>
+    <circle class="blue" cx="772" cy="195" r="3.4"/>
+    <circle class="blue" cx="778" cy="199" r="3.4"/>
+    <circle class="blue" cx="784" cy="192" r="3.4"/>
+    <circle class="blue" cx="790" cy="198" r="3.4"/>
+    <circle class="blue" cx="796" cy="194" r="3.4"/>
+    <circle class="blue" cx="802" cy="200" r="3.4"/>
+  </g>
+  <g>
+    <circle class="orange" cx="835" cy="257" r="3.2"/>
+    <circle class="orange" cx="842" cy="263" r="3.2"/>
+    <circle class="orange" cx="849" cy="259" r="3.2"/>
+    <circle class="orange" cx="856" cy="265" r="3.2"/>
+    <circle class="orange" cx="863" cy="258" r="3.2"/>
+    <circle class="orange" cx="870" cy="262" r="3.2"/>
+    <circle class="orange" cx="877" cy="260" r="3.2"/>
+    <circle class="orange" cx="884" cy="264" r="3.2"/>
+    <circle class="orange" cx="891" cy="257" r="3.2"/>
+    <circle class="orange" cx="898" cy="263" r="3.2"/>
+    <circle class="orange" cx="905" cy="259" r="3.2"/>
+    <circle class="orange" cx="912" cy="265" r="3.2"/>
+    <circle class="orange" cx="842" cy="267" r="3.2"/>
+    <circle class="orange" cx="856" cy="255" r="3.2"/>
+    <circle class="orange" cx="870" cy="266" r="3.2"/>
+    <circle class="orange" cx="884" cy="258" r="3.2"/>
+    <circle class="orange" cx="898" cy="269" r="3.2"/>
+    <circle class="orange" cx="912" cy="260" r="3.2"/>
+    <circle class="orange" cx="849" cy="270" r="3.2"/>
+    <circle class="orange" cx="863" cy="256" r="3.2"/>
+    <circle class="orange" cx="877" cy="268" r="3.2"/>
+    <circle class="orange" cx="891" cy="261" r="3.2"/>
+    <circle class="orange" cx="905" cy="267" r="3.2"/>
+    <circle class="orange" cx="835" cy="256" r="3.2"/>
+  </g>
+  <path class="guide" d="M 818 180 L 818 278" stroke="#16a34a" stroke-dasharray="4 4"/>
+  <text class="label" x="818" y="294" text-anchor="middle" fill="#16a34a">两类之间出现明显间隔</text>
+</svg>

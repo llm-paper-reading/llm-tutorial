@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { featuredResources, resourceGroups, type ResourceLink } from "@/lib/resources";
+import { bookResources, featuredResources, resourceGroups, type ResourceLink } from "@/lib/resources";
 
 export const metadata: Metadata = {
   title: "学习资源",
@@ -118,6 +118,59 @@ export default function ResourcesPage() {
             </ul>
           </section>
         ))}
+        <section
+          id="open-books"
+          className="scroll-mt-20 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:col-span-2"
+        >
+          <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+            公开图书
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-zinc-500 dark:text-zinc-400">
+            只收录作者或出版方公开提供的机器学习与大模型书籍（开源教材或免费电子版），点击书名可访问官方页面。
+          </p>
+          <ul className="mt-4 grid gap-2 !list-none !pl-0 sm:grid-cols-2 lg:grid-cols-3">
+            {bookResources.map((book) => (
+              <li key={book.href}>
+                <a
+                  href={book.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="group/link flex h-full flex-col rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 !no-underline transition hover:border-emerald-300 hover:bg-emerald-50/60 dark:border-zinc-800 dark:bg-zinc-950/60 dark:hover:border-emerald-700 dark:hover:bg-emerald-950/20"
+                >
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-medium text-zinc-800 group-hover/link:text-emerald-700 dark:text-zinc-200 dark:group-hover/link:text-emerald-300">
+                        {book.title}
+                      </span>
+                      {book.tag && (
+                        <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
+                          {book.tag}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-xs text-emerald-600 transition group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 dark:text-emerald-400">
+                      ↗
+                    </span>
+                  </span>
+                  {book.author && (
+                    <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
+                      {book.author}
+                    </span>
+                  )}
+                  <span className="mt-1 block text-xs leading-5 text-zinc-500 dark:text-zinc-500">
+                    {book.desc}
+                  </span>
+                  {(book.publishedAt || book.updatedAt) && (
+                    <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
+                      {book.publishedAt && <span>首次出版 {book.publishedAt}</span>}
+                      {book.updatedAt && <span>最后更新 {book.updatedAt}</span>}
+                    </span>
+                  )}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </main>
   );

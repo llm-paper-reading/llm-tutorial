@@ -1,0 +1,137 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# MiniMax-M4：算力约束下的模型智能扩展
+
+2026 年 12 月，MiniMax 发布 MiniMax-M4 技术报告：一个**开放权重、原生多模态的 MoE 模型**，2.74T 总参数、每 token 激活 66B、支持 1M 上下文<Cite n={1} />。和上一代 [MiniMax-M3](/papers/minimax-m3) 一样，M4 的重点不是单纯堆参数，而是回答一个更现实的问题：当 HBM、显存带宽、SSD 传输和异构加速器利用率同时成为瓶颈时，模型还能不能继续变大、继续变强？
+
+M4 的答案是三层协同设计：
+
+- **注意力与 KV**：MSA2 把共享 KV 的 MQA 和 16-token 细粒度块选择结合，每个 query 的注意力预算固定为 2,048 token；MFlashKV 把运行时 KV 卸载到 SSD；
+- **训练系统**：从 24K 序列开始稀疏预训练，中训练把上下文扩到 192K、再扩到 1M；
+- **后训练**：先在多个集群上并行训练 **28 个领域 RL 专家**，再用 **MOPD（multi-teacher on-policy distillation）** 把它们汇总进一个统一模型<Cite n={[1,4]} />。
+
+论文报告的卖点是「效率 + 能力」同时推进：在 30 个基准中有 27 个拿到开源模型最高分，同时在 Ascend 950DT 上取得比不少更小开源模型（跑在 GB300 上）更高的吞吐和更低延迟<Cite n={1} />。这篇笔记拆架构、训练与结果，并标出哪些是论文自报、哪些还需要独立复现。
+
+> 📌 前置：MSA / MSA2 的块稀疏注意力细节见 [MiniMax-M3](/papers/minimax-m3) 与 MSA2 论文<Cite n={[2,3]} />；长上下文 KV 压缩的另一条路线见 [DeepSeek-V4.1-Flash](/papers/deepseek-v4-1-flash)<Cite n={5} />。
+
+<figure className="my-6">
+  <img src="./fig-3-architecture.svg" alt="MiniMax-M4 整体架构：文本 embedding 与 MiniMax ViT 特征进入堆叠的 MSA2 与 MoE 层；主分支对当前隐藏状态做稀疏注意力，前视索引分支用前两层状态压缩索引 key 并选 Top-k 块；MoE 路由对文本 token 用 token-choice，对视觉 token 用 block-wise expert-choice" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">MiniMax-M4 整体架构：文本 embedding 与 MiniMax ViT 特征进入堆叠的 MSA2 + MoE 层；第 n 层主分支对当前状态做稀疏注意力，前视索引分支用前两层状态压缩 4× 索引 key 并选 Top-k 块；MoE 路由对文本 token 用 token-choice，对视觉 token 用 block-wise expert-choice</span>
+    <span className="figure-caption-source">图源：MiniMax, <em>MiniMax-M4: Scaling Model Intelligence Under Compute Constraints</em>（arXiv:2612.11484）Figure 3</span>
+  </figcaption>
+</figure>
+
+## 一、动机：算力约束是「多堵墙」同时出现
+
+长程 agent 的工作负载有一个结构性特点：每条活跃请求的 KV cache 会随着轨迹不断增长。模型越大，权重占用的 HBM 越多，留给活跃请求的空间越少，能并发的请求数就越低——这直接卡住在线 serving，也卡住训练时的 rollout<Cite n={1} />。
+
+M4 的动机可以概括成三句话：
+
+1. **不能只靠 HBM**：异构加速器的 HBM 容量参差不齐，必须让 KV 能落到 SSD / host memory；
+2. **不能只看理论 FLOPs**：稀疏注意力省下的计算，必须被内核真正兑现成 wall-clock 加速；
+3. **不能只靠单集群 RL**：后训练要跨多个集群、多个领域并行，再把能力蒸馏回一个模型。
+
+这也解释了 M4 为什么把大量篇幅放在 MSA2、MFlashKV 和训练系统上，而不是只报一个模型结构。
+
+## 二、MSA2：共享 KV + 更细的块
+
+MSA2 延续了 MSA 的**双分支**结构：一个轻量的 Index Branch 在块粒度上给因果上下文打分，选出一个稀疏的 KV 块集合；Main Branch 只在选中的 token 上做**精确 softmax 注意力**<Cite n={[2,3]} />。相对 MSA，MSA2 做了四个关键改动：
+
+### 2.1 共享 KV 的 MQA
+
+Main Branch 采用 **shared-KV MQA**：128 个 query 头共享 1 个 key-value 头，每个 token 每层只缓存一个 256 维的共享向量<Cite n={2} />。与 MSA 相比，每 token 的 KV 占用降为 **1/4**，同时把内核的算术强度提高了一个数量级，摊薄了 softmax 的 exp 开销。
+
+一个容易忽略的细节是 **rotary-free values**：value 只取 256 维中的 192 个非旋转维度，避免在 BF16/FP8 下做「先旋转、再反旋转」带来的舍入误差。这样既保留了完整的 256 维 key，又不增加共享 KV 的占用<Cite n={2} />。
+
+### 2.2 更细的块选择
+
+MSA 用大块（$B_k=128$、$k=16$）维持内核算术强度；MSA2 因为共享 KV MQA 已经把 query 头维度的计算密度拉高，可以把块缩小到 **$B_k=16$、$k=128$**，仍然保持每个 query **2,048 token** 的注意力预算，但选择粒度细了 8 倍<Cite n={2} />。
+
+对每个 query $i$，选中的 token 集合是
+
+$$
+S_i=\bigcup_{b\in A_i}\mathcal{B}_b,
+\qquad
+\mathbf{o}_{h,i}=
+\sum_{j\in S_i}
+\operatorname{softmax}_{j\in S_i}
+\left(\frac{\langle \mathbf{q}_{h,i},\mathbf{k}_j\rangle}{\sqrt{d_h}}\right)\mathbf{v}_j,
+$$
+
+其中 $A_i$ 是 Index Branch 选出的块集合，$S_i$ 是这些块拼起来的 token 集合。**主分支仍然是精确 softmax**，只是感受野被裁剪到 2,048 个 token。
+
+### 2.3 压缩索引器与前视
+
+Index Branch 用 16 个索引 query 头 + 1 个索引 key 头（$d_I=128$），并对每 4 个连续索引 key 做一次压缩，把全上下文索引的二次成本降下来<Cite n={2} />。此外，MSA2 采用 **indexer lookahead**：第 $n$ 层的块选择在第 $n-m$ 层就提前计算，让索引与主注意力可以重叠执行，减少关键路径上的串行等待<Cite n={2} />。
+
+这几项改动共同支撑了 M4 的 1M 上下文：**每 token 只看 2,048 个 KV**，而不是随上下文长度线性增长。
+
+## 三、MFlashKV：把 KV 放到 SSD
+
+MSA2 解决的是「每次看多少 KV」，MFlashKV 解决的是「KV 放在哪里」。长程 agent 的轨迹会让 KV cache 持续膨胀，单靠 HBM 很难容纳所有活跃请求；M4 让运行时 KV 可以直接卸载到 **SSD**，并且只把当前 block selection 对应的「工作集」拉回计算路径<Cite n={1} />。
+
+论文强调这不是简单的 swap：MSA2 的块选择给出了明确的访问模式，MFlashKV 可以按选中的块做预取与流水，避免把整个上下文搬来搬去<Cite n={[1,2]} />。这也是 M4 能在 Ascend 950DT 这类 HBM 容量有限的加速器上跑出高吞吐的原因之一。
+
+## 四、训练：24K 稀疏预训练 → 1M 中训练 → 28 个 RL 专家
+
+M4 的训练可以分成三段<Cite n={1} />：
+
+1. **预训练**：在大规模多模态语料上，从 24K 序列长度开始就用稀疏注意力训练；
+2. **中训练**：前两个阶段把上下文扩展到 192K，再扩展到 1M，同时引入大规模 curated agentic 轨迹，桥接预训练与后训练分布；第三阶段做轨迹主导的 SFT，冷启动策略；
+3. **后训练**：采用 **scale-out-then-scale-in**——先在多个集群上并行训练 28 个领域 RL 专家（代码、软件工程、推理、科学、计算机使用、电路、金融等），再用 **MOPD** 把多个 teacher 的能力整合进一个 student<Cite n={[1,4]} />。
+
+算力分配上，中训练和 RL 分别约占预训练算力的 **20%** 和 **21%**；论文称训练全程稳定、没有 loss spike，且能力在各阶段持续上升<Cite n={1} />。
+
+## 五、结果：30 个基准里 27 个开源第一
+
+论文 Table 2 报告了五个能力域的结果。按论文口径，M4 在 30 个基准中的 **27 个**取得对比开源模型的最高分<Cite n={1} />。几个代表性数字：
+
+| 能力域 | 基准 | M4 | 备注 |
+|---|---|---|---|
+| Agentic Coding | FrontierCode-AA 2.0 | 33.0 | 比次优开源高 4.8 |
+| Agentic Coding | SWE-Marathon v1.2 | 44.0 | 比次优开源高 4.8 |
+| Agentic Coding | ProgramBench | 40.0 | 比次优开源高 8.5 |
+| 研究与系统工程 | FrontierCS 2 (FCI) | 46.6 | 比次优开源高 12.6 |
+| 研究与系统工程 | RSI-Infra Bench | 22.5 | 比次优开源高 8.3 |
+| 通用 Agent | Agent Arena | 1194.0 | 开源第一 |
+| 通用 Agent | OSWorld v2.1 | 80.0 | 比 Claude Opus 5.5 低 1.8 |
+| 电路工程 | Razavi-Bench | 94.3 | 比 Kimi K3.1 Pro 高 9.5 |
+| 金融与商业 | Frontier Finance | 64.1 | 比 DeepSeek-V4.1-Flash 高 6.7 |
+| 金融与商业 | YC-Bench | $2.9M | 与 Claude Opus 5.5 持平（显示精度内） |
+
+M4 还支持 low / medium / high / xhigh / max 五档 reasoning effort。论文报告从 low 到 max，Code++、OSWorld 和 Frontier Finance 的分数分别提升 18.3、10.6、7.4 分，代价是约 1.5×、1.9×、5.7× 的输出 token<Cite n={1} />。
+
+这些数字的共同前提是**论文自报**：benchmark harness、提示词、工具协议、评分聚合都会影响结果。读的时候要把「M4 在某某榜第一」理解为「在论文给定的评测协议下第一」，而不是跨 harness 的绝对排名。
+
+## 六、局限与批判
+
+1. **自报 benchmark 与 harness 依赖**：agentic 分数对工具、上下文管理、重试策略非常敏感；报告没有给出每个 harness 的完整配置，独立复现前不宜直接横向排名；
+2. **MSA2 / MFlashKV 是强耦合设计**：块选择、KV 布局、SSD 预取、内核是共同设计的，单独拿走 MSA2 不一定能复现同样的加速；
+3. **异构硬件的可移植性**：论文强调 Ascend 950DT 等加速器，但不同硬件的 HBM、互联和 SSD 带宽差异很大，效率结论需要按平台重测；
+4. **复杂度的代价**：双分支索引、共享 KV、MOPD、28 个 RL 专家、跨集群训练，任何一项都意味着很高的工程门槛；这不是一个「改几行配置」就能复现的配方；
+5. **开放权重的获取方式**：论文称 M4 为 open-weight，但正文没有给出直接的 checkpoint 链接；使用前要确认官方模型卡、许可证与权重是否已经实际发布。
+
+## 小结
+
+- M4 是 **2.74T / 66B 激活、1M 上下文、原生多模态**的开放权重 MoE；核心目标是在算力约束下继续扩展智能；
+- **MSA2** 用共享 KV MQA + 16-token 块选择，把每 query 的注意力预算固定为 2,048 token，主分支仍是精确 softmax；
+- **MFlashKV** 把运行时 KV 卸载到 SSD，按块选择拉取工作集，支撑 HBM 受限硬件上的长上下文 serving；
+- **训练**：24K 稀疏预训练 → 192K/1M 中训练 → 28 个领域 RL 专家 → MOPD 汇总；
+- **结果**：论文自报 27/30 开源第一，但 agentic 分数依赖 harness，需独立复现；
+- 最值得学习的不是某一个数字，而是「模型—内核—存储—RL 系统」一起设计的工程方法。
+
+## 参考资料
+
+<References>
+1. MiniMax (2026). *MiniMax-M4: Scaling Model Intelligence Under Compute Constraints*. arXiv: [2612.11484](https://arxiv.org/abs/2612.11484). —— 本文主报告：模型规模、MSA2/MFlashKV、训练流水线、28 个 RL 专家、MOPD、Table 2 结果与 Figure 3 架构。
+2. Lai, X. et al. (2026). *MiniMax Sparse Attention 2: Hardware-Efficient Long-Context Modeling at Frontier Scale*. arXiv: [2612.07395](https://arxiv.org/abs/2612.07395). —— MSA2 的共享 KV MQA、细粒度块选择、压缩索引器与内核协同设计。
+3. Lai, X. et al. (2026). *MiniMax Sparse Attention*. arXiv: [2606.13392](https://arxiv.org/abs/2606.13392). —— MSA 原始论文，MSA2 的双分支与块选择基础。
+4. Ma, W., Wei, J., Zhao, L. et al. (2026). *MOPD: Multi-Teacher On-Policy Distillation for Capability Integration in LLM Post-Training*. arXiv: [2606.30406](https://arxiv.org/abs/2606.30406). —— M4 后训练使用的多教师在线蒸馏方法。
+5. DeepSeek-AI (2026). *DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression*. arXiv: [2609.19969](https://arxiv.org/abs/2609.19969). —— 长上下文 KV 压缩的对照路线，用于比较 MSA2/MFlashKV 与 CSA2/FP4 的不同取舍。
+</References>

@@ -29,6 +29,37 @@ import kimiK2 from "@/app/papers/kimi-k2/meta";
 import glm45 from "@/app/papers/glm-45/meta";
 import glm5 from "@/app/papers/glm-5/meta";
 import attentionTransformer from "@/app/papers/attention-transformer/meta";
+import bert from "@/app/papers/bert/meta";
+import clip from "@/app/papers/clip/meta";
+import ddpm from "@/app/papers/ddpm/meta";
+import chinchilla from "@/app/papers/chinchilla/meta";
+import react from "@/app/papers/react/meta";
+import vit from "@/app/papers/vit/meta";
+import testTimeCompute from "@/app/papers/test-time-compute/meta";
+import intactJepa from "@/app/papers/intact-jepa/meta";
+import hJepa from "@/app/papers/h-jepa/meta";
+import sadl from "@/app/papers/sadl/meta";
+import lewm from "@/app/papers/lewm/meta";
+import vJepa from "@/app/papers/v-jepa/meta";
+import vJepa21 from "@/app/papers/v-jepa-2-1/meta";
+import vlJepa from "@/app/papers/vl-jepa/meta";
+import llmJepa from "@/app/papers/llm-jepa/meta";
+import cwmJepa from "@/app/papers/cwm-jepa/meta";
+import platonicJepa from "@/app/papers/platonic-jepa/meta";
+import unstableModesJepa from "@/app/papers/unstable-modes-jepa/meta";
+import qwenSvg from "@/app/papers/qwen-svg/meta";
+import gpt4 from "@/app/papers/gpt-4/meta";
+import llama4 from "@/app/papers/llama-4/meta";
+import ditSora from "@/app/papers/dit-sora/meta";
+import vJepa2 from "@/app/papers/v-jepa-2/meta";
+import lejepa from "@/app/papers/lejepa/meta";
+import dapoGspo from "@/app/papers/dapo-gspo/meta";
+import gptqSpeculative from "@/app/papers/gptq-speculative/meta";
+import samDinov2 from "@/app/papers/sam-dinov2/meta";
+import glm54 from "@/app/papers/glm-5-4/meta";
+import freehand from "@/app/papers/freehand/meta";
+import harness2 from "@/app/papers/harness2/meta";
+import viduS3 from "@/app/papers/vidu-s3/meta";
 import llama3 from "@/app/papers/llama3/meta";
 import gpt3 from "@/app/papers/gpt3/meta";
 import flashAttention from "@/app/papers/flash-attention/meta";
@@ -43,15 +74,35 @@ import deepseekR1 from "@/app/papers/deepseek-r1/meta";
 import deepseekV3 from "@/app/papers/deepseek-v3/meta";
 import deepseekV32 from "@/app/papers/deepseek-v3-2/meta";
 import deepseekV4 from "@/app/papers/deepseek-v4/meta";
+import dspark from "@/app/papers/dspark/meta";
+import timesfm from "@/app/papers/timesfm/meta";
+import patchtst from "@/app/papers/patchtst/meta";
+import timemixer from "@/app/papers/timemixer/meta";
+import timemixerPlusPlus from "@/app/papers/timemixer-plus-plus/meta";
+import timesfm3 from "@/app/papers/timesfm-3/meta";
+import deepTsSurvey from "@/app/papers/deep-ts-survey/meta";
+import timexer from "@/app/papers/timexer/meta";
+import moment from "@/app/papers/moment/meta";
+import moirai from "@/app/papers/moirai/meta";
+import ssrPurchaseIntent from "@/app/papers/ssr-purchase-intent/meta";
+import ctvaeProductLine from "@/app/papers/ctvae-product-line/meta";
 import qwen3Vl from "@/app/papers/qwen3-vl/meta";
 import internvl35 from "@/app/papers/internvl35/meta";
 import deepseekOcr from "@/app/papers/deepseek-ocr/meta";
 import uiTars2 from "@/app/papers/ui-tars-2/meta";
 import kimiK3 from "@/app/papers/kimi-k3/meta";
 import minimaxM3 from "@/app/papers/minimax-m3/meta";
+import minimaxM4 from "@/app/papers/minimax-m4/meta";
+import minimaxCode from "@/app/papers/minimax-code/meta";
+import deepseekV41Flash from "@/app/papers/deepseek-v4-1-flash/meta";
 import oneFitsAll from "@/app/papers/one-fits-all/meta";
 import timeLlm from "@/app/papers/time-llm/meta";
 import timehf20 from "@/app/papers/timehf-2-0/meta";
+import chronos2 from "@/app/papers/chronos-2/meta";
+import moirai2 from "@/app/papers/moirai-2/meta";
+import malles from "@/app/papers/malles/meta";
+import cdlf from "@/app/papers/cdlf/meta";
+import tmaml from "@/app/papers/tmaml/meta";
 
 export interface Paper {
   slug: string;
@@ -63,7 +114,11 @@ export interface Paper {
   paperTitle?: string;
   /** 一句话总结(用于卡片 / metadata) */
   desc: string;
-  /** 阅读动机：前人工作的问题与本文要解决的核心矛盾 */
+  /**
+   * 阅读动机：前人工作的问题与本文要解决的核心矛盾。
+   * 格式约定：第一句写「痛点」，以「。」结尾；第二句起写「突破」，说明论文用什么机制解决。
+   * PaperHeader 在第一个「。」处切分，只有一句时会退回空泛的兜底文案。
+   */
   motivation?: string;
   /**
    * 关键词标签（多选），引用 @/lib/paper-tags 的 KEYWORDS。一篇论文可同时属于多个 tag，
@@ -78,8 +133,15 @@ export interface Paper {
   year: number;
   /** 发表年月（YYYY-MM）。有 arXiv 编号的论文可省略（从编号解析），无编号资料（官方博客等）必填 */
   date?: string;
+  /** 首次公开发布日期（YYYY-MM-DD），如 arXiv v1 的提交日 */
+  publishedAt?: string;
+  /** 最近一次修订日期（YYYY-MM-DD），如 arXiv 最新版本的更新日；无修订时留空 */
+  updatedAt?: string;
   arxivUrl?: string;
-  pdfUrl: string;
+  /** 原始资料类型：论文 PDF / 博客 / 技术报告；默认 paper */
+  sourceType?: "paper" | "blog" | "report";
+  /** 原始资料链接：arXiv PDF、会议 PDF，或官方博客 / 技术报告页面 */
+  sourceUrl: string;
   codeUrl?: string;
 }
 // 仅作为注册表；页面展示、tag 分组和上一篇/下一篇都应使用显式排序函数，避免依赖注册顺序。
@@ -108,6 +170,37 @@ export const papers: Paper[] = [
   glm45,
   glm5,
   attentionTransformer,
+  bert,
+  clip,
+  ddpm,
+  chinchilla,
+  react,
+  vit,
+  testTimeCompute,
+  intactJepa,
+  hJepa,
+  sadl,
+  lewm,
+  vJepa,
+  vJepa21,
+  vlJepa,
+  llmJepa,
+  cwmJepa,
+  platonicJepa,
+  unstableModesJepa,
+  qwenSvg,
+  gpt4,
+  llama4,
+  ditSora,
+  vJepa2,
+  lejepa,
+  dapoGspo,
+  gptqSpeculative,
+  samDinov2,
+  glm54,
+  freehand,
+  harness2,
+  viduS3,
   scalingLaws,
   flashAttention,
   chainOfThought,
@@ -122,15 +215,35 @@ export const papers: Paper[] = [
   deepseekV3,
   deepseekV32,
   deepseekV4,
+  dspark,
+  timesfm,
+  patchtst,
+  timemixer,
+  timemixerPlusPlus,
+  timesfm3,
+  deepTsSurvey,
+  timexer,
+  moment,
+  moirai,
+  ssrPurchaseIntent,
+  ctvaeProductLine,
   qwen3Vl,
   internvl35,
   deepseekOcr,
   uiTars2,
   kimiK3,
   minimaxM3,
+  minimaxM4,
+  minimaxCode,
+  deepseekV41Flash,
   oneFitsAll,
   timeLlm,
   timehf20,
+  chronos2,
+  moirai2,
+  malles,
+  cdlf,
+  tmaml,
 ];
 
 /** 所有出现过的 keyword（保持注册表中的出现顺序）。 */
@@ -166,8 +279,9 @@ export function getArxivId(arxivUrl?: string) {
   return match?.[1]?.replace(/\.pdf$/i, "") ?? null;
 }
 
-/** 发表年月（YYYY-MM）：优先 date 字段；否则从 arXiv 编号解析；都不行回退 `${year}-01`。 */
+/** 发表年月（YYYY-MM）：优先首次发布日期；否则用 date 字段或从 arXiv 编号解析；都不行回退 `${year}-01`。 */
 export function paperDate(p: Paper): string {
+  if (p.publishedAt) return p.publishedAt.slice(0, 7);
   if (p.date) return p.date;
   const arxivId = getArxivId(p.arxivUrl);
   const m = arxivId && /^(\d{2})(\d{2})\.\d+/.exec(arxivId);

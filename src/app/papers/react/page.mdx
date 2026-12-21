@@ -1,0 +1,92 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# ReAct：推理与行动交替的 agent 范式
+
+2022 年，Yao 等人发表 **ReAct: Synergizing Reasoning and Acting in Language Models**，提出让语言模型交替生成「思考（Thought）—行动（Action）—观察（Observation）」：推理帮助模型决定下一步做什么，动作返回的外部反馈又修正推理<Cite n={1} />。
+
+它不是训练新模型，而是一种**提示与交互范式**：同一个模型，只要在 prompt 里示范「边想边做」，就能在问答、文本游戏、网页购物等任务上同时提升表现与可解释性。
+
+<figure className="my-6">
+  <img src="./fig-1-prompting.svg" alt="ReAct 与 Standard、Chain-of-Thought、Act-only 四种提示方式在 HotpotQA 与 ALFWorld 上的对比：ReAct 交替输出 Thought、Action 与 Observation，并利用外部反馈修正下一步" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">ReAct 与 Standard、Chain-of-Thought、Act-only 四种提示方式在 HotpotQA 与 ALFWorld 上的对比：ReAct 交替输出 Thought、Action 与 Observation，并利用外部反馈修正下一步</span>
+    <span className="figure-caption-source">图源：Yao et al., <em>ReAct: Synergizing Reasoning and Acting in Language Models</em>（arXiv:2210.03629）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、动机：会想的不做，会做的不想
+
+在 ReAct 之前，两条路线各有短板<Cite n={[1,2]} />：
+
+- **Chain-of-Thought（CoT）**：让模型写出推理链，但推理完全发生在模型内部，无法获得外部反馈；一旦某一步想错，后面会继续错；
+- **Act-only**：让模型直接输出动作，能获得环境反馈，但缺少计划与推理，容易在长任务里迷路。
+
+ReAct 的出发点是：**推理和行动不是二选一，而是可以互相提供信息**。想一步、做一个动作、看一眼结果，再决定下一步——这更接近人类解决问题的过程。
+
+## 二、方法：Thought → Action → Observation
+
+ReAct 的 prompt 示范了这样的循环：
+
+```
+Thought: 我需要先查 Apple Remote 能控制哪些设备。
+Action: Search[Apple Remote]
+Observation: Apple Remote 是 Apple 在 2005 年发布的遥控器……
+Thought: 它最初是为 Front Row 设计的，我需要找 Front Row 能控制什么。
+Action: Search[Front Row]
+Observation: Front Row 是一个已停止的媒体中心软件……
+Thought: 现在我知道答案了。
+Action: Finish[Front Row media center program]
+```
+
+模型在每一步先写一段自然语言推理，再选择一个动作（搜索、点击、移动、完成等）；环境返回观察，模型继续下一轮。动作空间由具体任务定义<Cite n={1} />。
+
+和 CoT 的区别是：**Thought 不是最终答案的一部分，而是为 Action 服务的中间状态**；和 Act-only 的区别是：**Action 之前有明确的推理**。
+
+## 三、实验：问答、文本游戏与网页购物
+
+论文在三个任务上验证了 ReAct<Cite n={[1,3,4]} />：
+
+- **HotpotQA**（多跳问答）：ReAct 在 PaLM-540B 上优于 Act-only，并且推理链更容易解释；与 CoT-SC 结合时效果最好；
+- **ALFWorld**（文本家居环境）：ReAct 比 Act-only 提升约 **34 个百分点**（绝对），只需要 1–2 个 in-context 示例；
+- **WebShop**（网页购物）：ReAct 比 Act-only 提升约 **10 个百分点**，在成功率与人类对齐度上都更好。
+
+论文还做了错误分析：ReAct 的失败大多来自**推理错误**或**动作格式错误**，而不是「模型不知道下一步做什么」。这说明推理与行动的耦合确实在起作用，但也暴露了新的失败模式。
+
+## 四、影响
+
+ReAct 成了 2023 年以后 agent 系统的默认范式之一：
+
+- **工具调用**：模型先想「需要什么工具」，再发 tool call，再看结果；
+- **浏览器/电脑操作**：Thought → Click/Type → 观察页面 → 下一步；
+- **检索增强**：先决定检索什么，再阅读结果，再决定是否继续检索；
+- **可解释性**：Thought 轨迹让人能看到模型「为什么做这个动作」。
+
+站内的 [UI-TARS-2](/papers/ui-tars-2) 就是这种「推理 + 行动」思路在 GUI agent 上的工程化延伸。
+
+## 五、局限
+
+1. **依赖 prompt 与示例**：ReAct 是提示范式，不是训练算法；示例质量、动作空间设计会显著影响结果；
+2. **错误会传播**：一步推理错、动作错，后续观察就被污染；需要重试、验证或人工兜底；
+3. **轨迹变长**：Thought + Action + Observation 会快速消耗上下文，长任务需要压缩、摘要或外部记忆；
+4. **不是所有任务都需要行动**：纯知识问答、数学题等没有外部环境的任务，CoT 可能更直接。
+
+## 小结
+
+- ReAct 让模型交替生成 Thought、Action、Observation，把内部推理与外部反馈结合起来；
+- 它不是训练新模型，而是一种通用的提示与交互范式；
+- 在 HotpotQA、ALFWorld、WebShop 上同时提升表现与可解释性；
+- 局限是依赖 prompt/动作空间、错误会传播、长轨迹成本高，但它是现代 agent 工具调用的重要思想来源。
+
+## 参考资料
+
+<References>
+1. Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K., Cao, Y. (2023). *ReAct: Synergizing Reasoning and Acting in Language Models*. ICLR 2023. arXiv: [2210.03629](https://arxiv.org/abs/2210.03629). —— 主论文：Thought/Action/Observation 循环、HotpotQA/ALFWorld/WebShop 实验与错误分析。
+2. Wei, J. et al. (2022). *Chain-of-Thought Prompting Elicits Reasoning in Large Language Models*. NeurIPS 2022. arXiv: [2201.11903](https://arxiv.org/abs/2201.11903). —— CoT 的原始论文，ReAct 的主要对照。
+3. Yao, S., Chen, H., Yang, J., Narasimhan, K. (2022). *WebShop: Towards Scalable Real-World Web Interaction with Grounded Language Agents*. NeurIPS 2022. arXiv: [2207.01206](https://arxiv.org/abs/2207.01206). —— WebShop 环境与基准。
+4. Shridhar, M., Yuan, X., Côté, M.-A., Bisk, Y., Trischler, A., Hausknecht, M. (2021). *ALFWorld: Aligning Text and Embodied Environments for Interactive Learning*. ICLR 2021. arXiv: [2010.03768](https://arxiv.org/abs/2010.03768). —— ALFWorld 文本具身环境。
+</References>

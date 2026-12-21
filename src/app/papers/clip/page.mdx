@@ -1,0 +1,95 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# CLIP：用自然语言监督学可迁移视觉模型
+
+2021 年，OpenAI 发布 CLIP：用 **4 亿对互联网图文**做对比学习，把图像和文本映射到同一个嵌入空间。推理时不再训练一个固定类别的分类器，而是把候选类别写成自然语言句子，看哪段文本和图像最匹配<Cite n={1} />。
+
+这个简单的改写带来了一个重要的能力：**零样本迁移**。CLIP 不需要在 ImageNet 上微调，就能用文本描述直接做 1000 类分类；ViT-L/14 在 ImageNet 零样本上达到 **76.2%**，与当时有监督的 ResNet-50 相当<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-contrastive-pretraining.svg" alt="CLIP 的三步流程：左侧对比预训练让配对的图像和文本嵌入靠近、非配对远离；右上方把类别名写成文本构造分类器；右下方用图像与所有类别文本的相似度做零样本预测" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">CLIP 的三步流程：对比预训练让配对的图像和文本嵌入靠近、非配对远离；把类别名写成文本构造分类器；用图像与所有类别文本的相似度做零样本预测</span>
+    <span className="figure-caption-source">图源：Radford et al., <em>Learning Transferable Visual Models From Natural Language Supervision</em>（arXiv:2103.00020）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、动机：分类器被固定类别绑住了
+
+传统视觉分类是「封闭集」：在 ImageNet 的 1000 类上训练，模型就只会分这 1000 类；换一个任务、换一批类别，就得重新收集标注数据、重新训练。
+
+CLIP 的出发点是：**互联网上已经有大量「图像 + 自然语言描述」的配对数据，语言本身就是一种监督信号**。如果把「分类」改写成「图像和哪段文本更匹配」，模型就能在推理时接受任意类别的文本描述，而不需要为每个类别训练一个新的分类头<Cite n={1} />。
+
+## 二、方法：双塔 + 对比学习
+
+CLIP 有两个编码器：
+
+- **图像编码器**：ResNet 或 ViT，把图像映射成向量 $I_i$；
+- **文本编码器**：Transformer，把文本映射成向量 $T_j$。
+
+对一个 batch 中的 $N$ 对图文，计算 $N\times N$ 的余弦相似度矩阵。训练目标是：**对角线上的 $N$ 对正样本相似度尽量高，其余 $N^2-N$ 对负样本尽量低**。这是一个对称的 InfoNCE 目标<Cite n={[1,3]} />：
+
+$$
+\mathcal{L}=
+-\frac{1}{2N}\sum_{i=1}^{N}
+\left[
+\log\frac{\exp(\langle I_i,T_i\rangle/\tau)}
+{\sum_{j=1}^{N}\exp(\langle I_i,T_j\rangle/\tau)}
++
+\log\frac{\exp(\langle T_i,I_i\rangle/\tau)}
+{\sum_{j=1}^{N}\exp(\langle T_i,I_j\rangle/\tau)}
+\right],
+$$
+
+其中 $\tau$ 是温度系数。batch 越大，负样本越多，对比信号越强；CLIP 使用了很大的 batch（论文中到 32,768）<Cite n={1} />。
+
+图像编码器可以是 ResNet，也可以是 ViT；CLIP 系统比较了两条路线，最终最大的模型使用 **ViT-L/14**<Cite n={[1,2]} />。
+
+## 三、零样本预测：把类别写成句子
+
+推理时，对每个类别 $c$，构造文本提示：
+
+```
+a photo of a {class}
+```
+
+用文本编码器得到 $T_c$，再和图像嵌入 $I$ 算余弦相似度，取相似度最高的类别。整个过程**没有任何梯度更新**，所以叫零样本<Cite n={1} />。
+
+论文还发现提示词很重要：把类别名放进自然语言模板、并对多个模板做集成，可以显著提升零样本准确率。
+
+## 四、结果：零样本接近有监督 ResNet-50
+
+CLIP 在 30 多个视觉数据集上做了零样本评估，核心结论是<Cite n={1} />：
+
+- **ImageNet 零样本 76.2%**，与有监督 ResNet-50 相当；
+- 在不少细粒度/分布偏移数据集上，零样本 CLIP 甚至超过有监督基线；
+- 但它仍明显低于当时 ImageNet 上的 SOTA（约 90%），并不是「全面取代监督学习」。
+
+更重要的是它的**迁移方式**：只需要改文本描述，就能定义一个新任务；这对开放词汇检测、图像检索、多模态检索等场景影响很大。
+
+## 五、局限
+
+1. **数据与算力门槛**：4 亿图文对、超大 batch、大量 GPU/TPU，普通团队难以复现；
+2. **零样本不是万能**：在需要精细计数、空间关系、专业领域的任务上，CLIP 仍会犯错；
+3. **数据噪声与偏见**：互联网图文对含有大量噪声、刻板印象与版权问题；
+4. **只做匹配，不做生成**：CLIP 是判别式双塔，不生成图像或文本；生成式多模态要走另一条路线。
+
+## 小结
+
+- CLIP 用 **4 亿图文对 + 对比学习**，把图像和文本映射到同一嵌入空间；
+- 推理时把类别写成自然语言，零样本完成分类，ImageNet 达到 76.2%；
+- 它把视觉任务从「固定类别分类器」推向「开放词汇图文匹配」；
+- 局限是数据/算力门槛高、零样本在细粒度任务上仍不稳、只做匹配不做生成。
+
+## 参考资料
+
+<References>
+1. Radford, A., Kim, J. W., Hallacy, C. et al. (2021). *Learning Transferable Visual Models From Natural Language Supervision*. ICML 2021. arXiv: [2103.00020](https://arxiv.org/abs/2103.00020). —— 主论文：4 亿图文对、双塔对比学习、零样本预测、ImageNet 76.2% 与 30+ 数据集评估。
+2. Dosovitskiy, A. et al. (2021). *An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale*. ICLR 2021. arXiv: [2010.11929](https://arxiv.org/abs/2010.11929). —— CLIP 使用的 ViT 图像编码器。
+3. van den Oord, A., Li, Y., Vinyals, O. (2018). *Representation Learning with Contrastive Predictive Coding*. arXiv: [1807.03748](https://arxiv.org/abs/1807.03748). —— InfoNCE 对比目标的来源。
+</References>

@@ -1,0 +1,336 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# LeWorldModel：从像素端到端训练的稳定 JEPA 世界模型
+
+JEPA（Joint-Embedding Predictive Architecture）世界模型的吸引力在于：它不必重建每一个像素，只要在紧凑的潜空间里预测未来<Cite n={[1,6]} />。但这条路线长期被一个失败模式缠住——**表征崩塌（representation collapse）**：编码器把所有输入映射到几乎相同的向量，预测损失可以很低，表征却没有信息<Cite n={1} />。现有方案要么加一堆正则项，要么用指数移动平均（EMA）、停止梯度（stop-gradient）、冻结的预训练编码器，或者额外的辅助监督<Cite n={1} />。
+
+**LeWorldModel（LeWM）** 想把这个局面简化到极致：只保留两项损失——下一帧嵌入的预测损失，以及把潜表征拉向各向同性高斯的 **SIGReg** 正则；不用停止梯度（stop-gradient）、不用指数移动平均（EMA）、不用预训练编码器，编码器与预测器一起端到端训练<Cite n={1} />。整个模型约 **15M 参数**，单卡数小时可训完；在多个 2D/3D 控制任务上，规划速度比基于基础模型的世界模型至多快 **48×**，Push-T 成功率达到 **96%**<Cite n={1} />。
+
+这篇精读按「问题—方法—规划—实验—机制—边界—关系」展开。核心判断是：LeWM 把 JEPA 世界模型的防崩塌从「多目标权衡」压缩成「分布匹配 + 一个权重」，工程上确实更干净；但它解决的是**潜表征分布层面的崩塌**，不是世界模型的全部问题，长时程、数据覆盖与三维精细物理仍然是短板<Cite n={1} />。
+
+## 一、动机与问题
+
+世界模型（world model）要预测「动作之后环境会变成什么样」，从而让智能体在想象空间里规划，而不必在真实环境里反复试错<Cite n={[1,6]} />。JEPA 的路线是：编码器把观测 $o_t$ 映射为潜表征 $z_t$，预测器在动作 $a_t$ 条件下预测下一时刻的嵌入，而不是预测下一帧像素<Cite n={[1,6]} />。这样做的好处是模型不必把容量花在纹理、光照等与控制无关的细节上。
+
+问题在于，如果只有预测损失，最优的退化解就是把所有输入压成同一个常数：预测误差为零，表征却完全不可用<Cite n={1} />。围绕「如何稳定地训练世界模型」，现有方法大致可以按训练范式分成四类<Cite n={[1,4,5]} />：
+
+| 路线 | 代表 | 稳定训练方式 | 主要代价 |
+|---|---|---|---|
+| 端到端 + 多正则 | PLDM | VICReg 式的方差、协方差、时间平滑与逆动力学模型（IDM）等多项损失 | 多项权重需要联合调参，训练曲线不稳 |
+| 冻结预训练编码器 | DINO-WM | 用 DINOv2 的冻结特征作为预测目标 | 表征受限于预训练知识，不能端到端适应任务 |
+| 任务特定世界模型 | Dreamer、TD-MPC | 依赖奖励信号或特权状态 | 不是无奖励、任务无关的通用世界模型 |
+| 两项损失 + 分布正则 | LeWM | 下一帧嵌入预测 + SIGReg | 仍需选择正则权重与少量架构细节 |
+
+PLDM 是 LeWM 最直接的对照：它也端到端学习编码器与预测器，但目标里有七个损失项、六个可调权重，论文报告其训练存在不稳定与扩展性问题<Cite n={[1,5]} />。DINO-WM 走另一条路：冻结 DINOv2，只训练预测器，因此不会崩塌，但编码器永远停留在预训练分布上<Cite n={[1,4]} />。LeWM 的动机就是同时避开这两类代价：既要端到端，又要少超参、可稳定训练<Cite n={1} />。
+
+作者把 LeWM 的贡献概括为三点<Cite n={1} />：
+
+- 一个仅含两项损失、可从原始像素端到端训练的 JEPA 世界模型，单卡可跑；
+- 在多种 2D/3D 控制任务上，以 15M 参数取得与基础模型世界模型有竞争力的表现，规划至多快 48×；
+- 在潜空间里做物理量探测与「违反预期」检测，说明表征捕捉到的不只是动作拟合。
+
+<figure className="my-6">
+  <img src="./lewm-fig1-pipeline.svg" alt="LeWM 的训练管线：编码器把当前帧与下一帧映射到潜空间；预测器以当前潜状态和动作预测下一帧嵌入；预测损失用 MSE，SIGReg 在每一步把嵌入分布拉向各向同性高斯；右侧展示 SIGReg 的随机一维投影与正态性检验" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">LeWM 的训练管线：编码器把当前帧与下一帧映射到潜空间；预测器以当前潜状态和动作预测下一帧嵌入；预测损失用 MSE，SIGReg 在每一步把嵌入分布拉向各向同性高斯；右侧展示 SIGReg 的随机一维投影与正态性检验</span>
+    <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 二、方法：编码器、预测器与两项损失
+
+### 2.1 离线数据与模型结构
+
+LeWM 在完全离线、无奖励的设定下训练：数据只有观测轨迹 $o_{1:T}$ 与对应动作 $a_{1:T}$，不要求最优策略，也不使用任务奖励<Cite n={1} />。训练时把轨迹切成子片段，默认使用 4 帧观测与 4 个动作块，帧间跳过 5 帧（frame skip 5），图像分辨率为 $224\times224$，batch size 为 128<Cite n={1} />。
+
+模型只有两个组件<Cite n={1} />：
+
+$$
+z_t=\operatorname{enc}_\theta(o_t),
+\qquad
+\hat z_{t+1}=\operatorname{pred}_\phi(z_t,a_t).
+$$
+
+- **编码器**：ViT-Tiny，patch size 14、12 层、3 个注意力头、隐藏维度 192，约 5M 参数；取最后一层 `[CLS]` token，再经过一层 MLP 与 BatchNorm 投影到嵌入空间<Cite n={1} />。
+- **预测器**：ViT-S 结构，6 层、16 个注意力头、10% dropout，约 10M 参数；动作通过 AdaLN（Adaptive Layer Normalization）注入每一层，AdaLN 参数零初始化，训练中逐步生效<Cite n={1} />。
+
+编码器与预测器合计约 **15M 参数**<Cite n={1} />。预测器接收长度为 $N$ 的历史帧表征，用因果掩码避免看到未来；Push-T 与 OGBench-Cube 用 $N=3$，Two-Room 用 $N=1$<Cite n={1} />。规划时，预测器被自回归地展开，逐步生成未来潜状态<Cite n={1} />。
+
+有一个容易忽略的实现细节：ViT 最后一层自带 LayerNorm，会妨碍 SIGReg 对表征分布的有效约束，所以编码器在 `[CLS]` 之后额外接一层带 BatchNorm 的投影<Cite n={1} />。这说明「两项损失」并不等于「没有架构设计」；投影层、AdaLN 初始化、dropout 都是训练稳定性的组成部分。
+
+### 2.2 预测损失与 SIGReg
+
+预测损失是标准的教师强制（teacher-forcing）均方误差<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{pred}}
+=\left\|\hat z_{t+1}-z_{t+1}\right\|_2^2,
+\qquad
+\hat z_{t+1}=\operatorname{pred}_\phi(z_t,a_t).
+$$
+
+如果只优化 $\mathcal{L}_{\text{pred}}$，编码器会把所有输入压成常数，因此需要防崩塌项。LeWM 采用 LeJEPA 提出的 **Sketched-Isotropic-Gaussian Regularizer（SIGReg）**<Cite n={[1,2]} />。它的做法不是直接在高维空间里做正态性检验，而是把嵌入 $Z$ 投影到 $M$ 个随机单位方向 $u^{(m)}$ 上，对每个一维投影 $h^{(m)}=Zu^{(m)}$ 做 Epps–Pulley 正态性检验，再对统计量取平均<Cite n={1} />：
+
+$$
+\operatorname{SIGReg}(Z)
+=\frac{1}{M}\sum_{m=1}^{M}T\left(h^{(m)}\right),
+\qquad
+h^{(m)}=Zu^{(m)},\quad u^{(m)}\in\mathcal{S}^{d-1}.
+$$
+
+其中 $T(\cdot)$ 是 Epps–Pulley 统计量，比较经验特征函数与标准正态特征函数<Cite n={[1,8]} />。由 **Cramér–Wold 定理**，如果所有一维边缘分布都匹配标准正态，那么联合分布也匹配各向同性高斯 $\mathcal{N}(0,I)$<Cite n={[1,7]} />。完整的训练目标是<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{LeWM}}
+=\mathcal{L}_{\text{pred}}+\lambda\operatorname{SIGReg}(Z).
+$$
+
+默认 $M=1024$、$\lambda=0.1$。论文报告：$M$ 的取值对下游控制性能影响很小，因此**真正需要调的只有 $\lambda$**；由于只有一个有效超参，可以用二分搜索以 $O(\log n)$ 的复杂度选参，而 PLDM 的六个权重需要多项式级搜索<Cite n={1} />。训练时不对编码器或预测器做 stop-gradient，也不维护 EMA teacher，梯度穿过所有组件<Cite n={1} />。
+
+### 2.3 「可证明防崩塌」到底证明了什么
+
+SIGReg 的论证是分布层面的：当 $\operatorname{SIGReg}(Z)\to0$ 时，由 Cramér–Wold 定理，$Z$ 的分布弱收敛到各向同性高斯<Cite n={[1,7]} />。常数表征的分布是退化的点质量，不是各向同性高斯，因此不会被这个目标接受——这就是「防崩塌」的来源<Cite n={[1,2]} />。
+
+但要把这句话读准：它说的是**正则项被优化到零时的渐近结论**，不是「任意有限样本、任意优化轨迹都不会崩塌」的保证。SIGReg 仍是训练目标的一部分，batch 估计、随机投影数、优化器与架构都会影响实际分布匹配程度<Cite n={[1,2]} />。后文会看到，Two-Room 这类低内在维度环境反而更难匹配高维高斯先验<Cite n={1} />。
+
+与 LeJEPA 的区别也在这里：LeJEPA 把 SIGReg 用在多视图图像自监督学习上，让同一图像的不同视图共享表征<Cite n={2} />；LeWM 把它用在**带动作的时序预测**上，SIGReg 在每个时间步独立作用，约束的是每一步的嵌入分布，而不是跨时间的轨迹形状<Cite n={1} />。这一设计选择后面会带来一个有趣的副作用——时间潜轨迹会自发变直<Cite n={1} />。
+
+## 三、规划与控制
+
+训练完成后，LeWM 不训练策略网络，而是在潜空间里做轨迹优化<Cite n={1} />。给定初始观测 $o_1$ 与目标观测 $o_g$，先编码得到 $z_1$ 与 $z_g$，再让预测器在候选动作序列下展开（rollout）到规划时域 $H$，用终端潜代价衡量是否到达目标<Cite n={1} />：
+
+$$
+C(\hat z_H)=\left\|\hat z_H-z_g\right\|_2^2,
+\qquad
+z_g=\operatorname{enc}_\theta(o_g).
+$$
+
+动作序列通过 **Cross-Entropy Method（CEM）** 优化：每轮采样 300 条候选动作序列，选代价最低的 30 条作为精英更新采样分布；Push-T 迭代 30 次，其余环境迭代 10 次<Cite n={1} />。由于自回归 rollout 会累积模型偏差，LeWM 采用 **Model Predictive Control（MPC）**：只执行规划序列的一部分，再从新观测重新规划<Cite n={1} />。默认规划时域为 5 个潜状态步，由于帧间跳过 5 帧，对应 25 个环境步<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./lewm-fig4-planning.svg" alt="LeWM 的潜空间规划：编码初始观测与目标观测，预测器在动作条件下 rollout 到规划时域 H，终端潜代价引导求解器更新动作序列，形成预测—优化循环" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">LeWM 的潜空间规划：编码初始观测与目标观测，预测器在动作条件下 rollout 到规划时域 H，终端潜代价引导求解器更新动作序列，形成预测—优化循环</span>
+    <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 4</span>
+  </figcaption>
+</figure>
+
+规划效率是 LeWM 最直接的优势。论文报告：完整规划平均耗时 **0.98 秒**，而 DINO-WM 为 **47 秒**，摘要给出的加速比是至多 **48×**<Cite n={1} />。原因之一是 token 数：LeWM 编码一帧产生的 token 数只有 DINO-WM 的约 1/200，规划时的 rollout 与代价评估都更便宜<Cite n={1} />。在相同计算预算（fixed FLOPs）下，LeWM 在 Push-T 上达到 90% 成功率，DINO-WM 为 13%；在 OGBench-Cube 上分别为 74% 与 48%<Cite n={1} />。
+
+需要强调，48× 是**特定规划设置下的墙钟时间对比**，不是跨硬件、跨实现的通用结论；CEM 的采样数、迭代数、规划时域与 token 数都会改变比值<Cite n={1} />。
+
+## 四、实验设置
+
+论文在四个连续控制环境上评测<Cite n={1} />：
+
+| 环境 | 类型 | 数据规模 | 特点 |
+|---|---|---|---|
+| Two-Room | 2D 导航 | 10,000 条轨迹，平均 92 步 | 两个房间、一个门，低多样性 |
+| Push-T | 2D 操作 | 20,000 条专家轨迹，平均 196 步 | 推 T 形块到目标位姿 |
+| OGBench-Cube | 3D 机器人操作 | 10,000 条轨迹，每条 200 步 | 机械臂抓取并放置方块，视觉更复杂 |
+| Reacher | 2D 连续控制 | 10,000 条轨迹，每条 200 步 | 双关节机械臂到达目标 |
+
+所有环境都使用原始像素、连续动作空间；每个世界模型训练 10 个 epoch，图像 $224\times224$，帧间跳过 5 帧<Cite n={1} />。评测时，初始状态从离线轨迹中采样，目标状态取同一轨迹未来 25 步的状态，执行预算为 50 步，以保证目标可达<Cite n={1} />。
+
+基线包括<Cite n={[1,4,5]} />：
+
+- **DINO-WM**：冻结 DINOv2 特征的世界模型；
+- **PLDM**：端到端 JEPA 世界模型，七项损失；
+- **GCBC**：目标条件行为克隆；
+- **GCIQL / GCIVL**：目标条件离线强化学习。
+
+为了公平比较，所有方法在每个环境上使用固定超参，不针对环境单独调参；DINO-WM 默认去掉本体感知输入，另设 `DINO-WM+prop` 作为带本体感知的对照<Cite n={1} />。
+
+## 五、主结果
+
+<figure className="my-6">
+  <img src="./lewm-fig6-results.svg" alt="四个环境中的规划成功率：Two-Room、Reacher、Push-T、OGBench-Cube；LeWM 在 Push-T 与 Reacher 上领先，在 Two-Room 与 OGBench-Cube 上落后于部分基线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">四个环境中的规划成功率：Two-Room、Reacher、Push-T、OGBench-Cube；LeWM 在 Push-T 与 Reacher 上领先，在 Two-Room 与 OGBench-Cube 上落后于部分基线</span>
+    <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 6</span>
+  </figcaption>
+</figure>
+
+主结果可以概括为「两个环境领先、两个环境落后」<Cite n={1} />：
+
+| 环境 | LeWM | PLDM | DINO-WM | 该环境最强基线 |
+|---|---:|---:|---:|---|
+| Two-Room | 87 | 100 | 97 | PLDM 100 |
+| Reacher | **86** | 78 | 79 | LeWM 86 |
+| Push-T | **96** | 78 | 74 | LeWM 96（DINO-WM+prop 92） |
+| OGBench-Cube | 74 | 65 | **86** | DINO-WM 86（GCBC 84） |
+
+在 Push-T 上，LeWM 比 PLDM 高 **18 个百分点**，而且像素输入的 LeWM 超过了带本体感知的 DINO-WM+prop（96 对 92）<Cite n={1} />。在 Reacher 上，LeWM 以 86 对 78/79 领先 PLDM 与 DINO-WM<Cite n={1} />。这说明在中等视觉复杂度、任务相关的 2D 控制中，端到端学习到的表征确实能捕捉到规划所需的状态量。
+
+反过来，Two-Room 与 OGBench-Cube 暴露了边界。Two-Room 中 PLDM 达到 100、DINO-WM 达到 97，LeWM 只有 87；作者的解释是：该环境数据多样性低、内在维度低，让 192 维嵌入去匹配各向同性高斯反而更难，可能得到不够结构化的表征<Cite n={1} />。OGBench-Cube 中 DINO-WM 为 86、LeWM 为 74，作者归因于 3D 视觉复杂度更高、编码器训练更难；同时 GCBC 也有 84，说明这个环境上任务特定的行为克隆本身就很强<Cite n={1} />。
+
+训练稳定性方面，LeWM 在 Push-T 上三个随机种子的成功率为 **96.0±2.83**，PLDM 为 **78.0±5.0**，DINO-WM 为 **92.0±1.63**<Cite n={1} />。LeWM 的均值最高、方差低于 PLDM；论文还报告其两项损失曲线平滑单调，而 PLDM 的七项损失多项出现噪声与非单调<Cite n={1} />。这支持了「更少损失项 → 更容易优化」的工程判断，但不等于 LeWM 在所有数据分布上都更稳。
+
+## 六、消融与机制
+
+### 6.1 关键设计选择
+
+论文在 Push-T 上做了较完整的消融<Cite n={1} />：
+
+| 设计维度 | 结果 | 读法 |
+|---|---|---|
+| 嵌入维度 | 低于约 184 明显下降，192 之后迅速饱和 | 容量要够，但不是越大越好 |
+| SIGReg 投影数 $M$ | 64–1024 范围内性能基本平稳 | $M$ 不需细调 |
+| 正则权重 $\lambda$ | $[0.01,0.2]$ 内成功率高于 80%，峰值约 0.09 | 稳定区间宽，可用二分搜索 |
+| 预测器规模 | ViT-S 96，ViT-T 80.67，ViT-B 86.7 | 中等容量最稳 |
+| 加解码重建损失 | 96 → 86 | 重建会编码控制无关细节 |
+| 编码器骨架 | ViT 96，ResNet-18 94 | 对视觉骨架不敏感 |
+| 预测器 dropout | 0.1 时 96，0 时 78 | 适度 dropout 很关键 |
+| 规划求解器 | CEM 96，Adam 84，RMSProp 67.33，SGD 26 | CEM 明显更适合该代价面 |
+
+这些消融有两个含义。第一，LeWM 的「单超参」说法是**损失层面的**：$\lambda$ 是唯一需要搜索的损失权重，但架构层面的 dropout、预测器规模、嵌入维度仍有设计选择<Cite n={1} />。第二，重建损失不是免费的：加解码器后成功率从 96 降到 86，说明像素重建会把容量拉向与控制无关的视觉细节<Cite n={1} />。这与 JEPA「预测表征而非像素」的初衷一致<Cite n={[1,6]} />。
+
+### 6.2 时间潜轨迹为什么会变直
+
+论文观察到一个未显式优化的现象：训练过程中，LeWM 的潜轨迹越来越「直」。用相邻速度向量的余弦相似度衡量<Cite n={1} />：
+
+$$
+S_{\text{straight}}
+=\frac{1}{B(T-2)}\sum_{i=1}^{B}\sum_{t=1}^{T-2}
+\frac{\left\langle v_t^{(i)},v_{t+1}^{(i)}\right\rangle}
+{\left\|v_t^{(i)}\right\|\left\|v_{t+1}^{(i)}\right\|},
+\qquad
+v_t^{(i)}=z_{t+1}^{(i)}-z_t^{(i)}.
+$$
+
+$S_{\text{straight}}$ 越接近 1，说明相邻速度越共线、轨迹越接近直线。LeWM 没有时间平滑正则，却比显式带时间平滑项的 PLDM 更直<Cite n={1} />。作者假设：SIGReg 在每个时间步独立作用，时间轴不受约束，编码器可以收敛到一种「时间崩塌（temporal collapse）」，让相邻嵌入沿越来越线性的路径演化；论文认为这种隐式偏置反而有利于下游规划<Cite n={1} />。
+
+这个解释是假设，不是被独立验证的因果结论。它至少提示：SIGReg 约束的是**每个时刻的边缘分布**，不约束**跨时刻的联合结构**；时间直性可能是优化副产品，也可能与规划性能相关，两者需要更细的实验区分<Cite n={1} />。
+
+### 6.3 潜空间里的物理结构
+
+论文用线性与非线性探针（probe）检查物理量能否从嵌入中读出<Cite n={1} />。Push-T 上的线性探针结果如下<Cite n={1} />：
+
+| 物理量 | LeWM MSE / $r$ | PLDM MSE / $r$ | DINO-WM MSE / $r$ |
+|---|---|---|---|
+| Agent Location | 0.052 / 0.974 | 0.090 / 0.955 | 1.888 / 0.977 |
+| Block Location | 0.029 / 0.986 | 0.122 / 0.938 | 0.006 / 0.997 |
+| Block Angle | 0.187 / 0.902 | 0.446 / 0.745 | 0.050 / 0.979 |
+
+LeWM 在三项上都优于 PLDM，说明端到端训练没有把物理状态丢掉；但与 DINOv2 预训练特征相比，它在方块位置与角度上仍有差距<Cite n={1} />。论文对此的解释是：DINOv2 在约 1.24 亿张图像上预训练，视觉先验更强，某些物理量可能「免费」被编码<Cite n={1} />。到了 OGBench-Cube，LeWM 在方块位置与末端执行器位置上最好，但关节速度、末端偏航角明显弱于 DINO-WM；所有方法都难以恢复方块旋转<Cite n={1} />。这说明紧凑潜空间对**平移类**量更友好，对**旋转与动力学类**量更吃力。
+
+### 6.4 违反预期检测
+
+论文借用发展心理学的 **violation-of-expectation（VoE）** 框架：如果模型真的学到了物理规律，那么看到「物体瞬移」这类违反物理连续性的事件时，预测误差（惊讶度）应该升高<Cite n={1} />。在 Two-Room、Push-T、OGBench-Cube 三个环境中，瞬移都让 LeWM 的预测误差出现显著尖峰（配对 t 检验，$p<0.01$）；颜色突变带来的惊讶度较弱，且不总是显著<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./lewm-fig8-surprise.svg" alt="三个环境中的违反预期评测：物体瞬移违反物理连续性，预测误差出现显著尖峰；颜色突变带来的惊讶信号较弱" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">三个环境中的违反预期评测：物体瞬移违反物理连续性，预测误差出现显著尖峰；颜色突变带来的惊讶信号较弱</span>
+    <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 8</span>
+  </figcaption>
+</figure>
+
+这个结果说明 LeWM 的预测误差对**物理连续性**更敏感，而不是对任意视觉变化都敏感；但「惊讶度升高」不等于「理解了物理」，一种替代解释是它来自低层连续性先验或分布外检测<Cite n={1} />。论文把它作为辅助证据，而不是核心性能指标，这个定位是合适的。
+
+## 七、局限与边界
+
+论文在结论部分列出了几条限制，结合实验可以展开为<Cite n={1} />：
+
+1. **规划仍偏短时程**：默认规划时域只有 5 个潜状态步（25 个环境步），更长的任务需要分层世界模型或更强的误差控制<Cite n={1} />。
+2. **依赖离线数据覆盖**：数据多样性不足时，SIGReg 在低维环境中更难匹配高维高斯先验，Two-Room 的落后就是例子<Cite n={1} />。
+3. **需要动作标签**：训练数据必须带动作；作者建议用逆动力学建模（inverse dynamics modeling）减轻这一依赖<Cite n={1} />。
+4. **三维与旋转仍是弱项**：OGBench-Cube 上 DINO-WM 更强，关节速度、末端偏航角等量的可读性也更弱<Cite n={1} />。
+5. **规模与范围有限**：15M 参数、四个仿真环境、单卡数小时；论文没有报告大规模视频预训练、真实机器人或开放世界任务<Cite n={1} />。
+6. **规划器本身有局限**：CEM 是非凸的零阶优化，不保证全局最优；自回归 rollout 会累积模型偏差，规划时域越长越明显<Cite n={1} />。
+
+还有两点属于「读论文时要自己补上的边界」。第一，「首个稳定端到端」是**作者在其比较范围内**的表述：PLDM 也是端到端，只是损失项更多、调参更难；LeWM 的新意在于把端到端方案压到两项损失<Cite n={[1,5]} />。第二，「可证明防崩塌」是分布匹配意义上的渐近论证，不是有限样本下的训练保证；SADL 等工作进一步指出，末端正则约束的输出分布与编码器侧实际供给的样本差异，仍是两个层面<Cite n={[1,2,10]} />。
+
+## 八、与 LeJEPA、V-JEPA 2、INTACT 的关系
+
+把 LeWM 放回 JEPA 家族里，分工会更清楚<Cite n={[1,2,3,9]} />：
+
+| 工作 | 训练对象 | 防崩塌 / 控制方式 | 与 LeWM 的关系 |
+|---|---|---|---|
+| [LeJEPA](/papers/lejepa) | 多视图图像表征 | SIGReg 约束各向同性高斯 | LeWM 直接借用 SIGReg，但用于带动作的时序预测 |
+| [V-JEPA 2](/papers/v-jepa-2) | 大规模视频预训练 + 动作条件预测器 | 冻结视频编码器，另训 predictor | LeWM 编码器端到端可训，但规模与数据覆盖小得多 |
+| DINO-WM | 冻结 DINOv2 + 预测器 | 冻结预训练特征避免崩塌 | LeWM 在 Push-T 更快更强，DINO-WM 在 OGBench-Cube 更强 |
+| PLDM | 端到端编码器 + 预测器 | 七项 VICReg 式损失 | LeWM 的最直接对照，损失从七项压到两项 |
+| [INTACT](/papers/intact-jepa) | 意图到动作的预测器 | 把逆问题放进训练，部署时免搜索 | LeWM 用 CEM 在线搜索；INTACT 可看作「去掉搜索」的互补路线 |
+| [SADL](/papers/sadl) | 编码器侧供给约束 | 比较需求容量与供给容量 | 把 LeWM 作为载体之一，补的是编码器训练动力学 |
+
+### 8.1 与 LeJEPA：同一个正则，不同的任务
+
+LeJEPA 的目标是证明各向同性高斯是自监督表征的合理目标，并用 SIGReg 替代 stop-gradient、EMA 等启发式<Cite n={2} />。LeWM 把同一个正则搬到世界模型：预测目标不再是另一个视图，而是**下一时刻的嵌入**；动作成为预测器的条件<Cite n={[1,2]} />。这带来两个差异：
+
+- LeJEPA 的 SIGReg 作用在多视图上，鼓励每个视图的嵌入靠近高斯；LeWM 的 SIGReg 作用在轨迹的每一步上，鼓励每个时刻的嵌入分布靠近高斯<Cite n={[1,2]} />；
+- LeJEPA 主要评估线性探针与迁移，LeWM 评估的是规划成功率与物理量探针<Cite n={[1,2]} />。
+
+所以 LeWM 可以读成「LeJEPA 的 SIGReg 在动作条件世界模型上的一次工程落地」，而不是 LeJEPA 的简单重复<Cite n={[1,2]} />。
+
+### 8.2 与 V-JEPA 2、DINO-WM：端到端 vs 冻结编码器
+
+V-JEPA 2 的路线是：先在大规模视频上预训练视频编码器，再训练动作条件预测器用于机器人规划<Cite n={3} />。它的优势是数据规模与泛化，代价是编码器不随下游任务更新，且预训练成本高<Cite n={3} />。DINO-WM 同理，用冻结 DINOv2 特征避免崩塌，在 OGBench-Cube 这类视觉复杂环境上仍然更强<Cite n={[1,4]} />。
+
+LeWM 走的是相反方向：不预训练、不冻结，直接从任务数据端到端学一个 15M 的小模型<Cite n={1} />。这在数据足够、环境相对简单的控制任务上很划算——训练快、规划快、实现简单；但它没有 V-JEPA 2 那样的开放世界视频先验，遇到视觉复杂度高或数据覆盖差的环境就会退化<Cite n={[1,3]} />。两者不是替代关系，而是「小、快、端到端」与「大、通用、预训练」的取舍。
+
+### 8.3 与 INTACT：搜索式与无搜索
+
+INTACT 的出发点是：目标条件控制的瓶颈在部署时的逆问题——采样候选动作、用世界模型 rollout、再搜索能到达目标的动作序列<Cite n={9} />。它把逆问题放进训练，让模型直接从目标意图映射到动作计划，部署时不需要在线搜索<Cite n={9} />。
+
+LeWM 则保留搜索：用 CEM 在潜空间里优化动作序列，靠终端潜代价引导<Cite n={1} />。两者是互补的：LeWM 的潜空间 rollout 便宜，适合做搜索；INTACT 把搜索分摊到训练里（amortize），适合固定任务分布与更低延迟<Cite n={[1,9]} />。INTACT 的论文也直接使用 LeWM 的任务接口与 Pure-CEM 结果作为对照，说明两者的评测协议是相通的<Cite n={9} />。
+
+### 8.4 与 SADL：输出分布之外的编码器侧问题
+
+SADL 关注的是另一个层面：即使投影器（projector）输出被正则得很好，编码器表征仍可能被一个跨样本共享的分量主导；BatchNorm projector 会把共享方向放进 Jacobian 零空间，末端正则的梯度修不到编码器<Cite n={10} />。它把 LeWM 作为载体之一，说明「SIGReg 让输出分布不崩塌」与「编码器持续供给样本差异」并不是同一件事<Cite n={[1,10]} />。
+
+这不是对 LeWM 的直接否定，而是边界补充：LeWM 解决的是「损失项太多、端到端不稳」；SADL 解决的是「末端正则与编码器之间的传输瓶颈」。两者可以叠加，站内 [SADL 精读](/papers/sadl) 报告了在 LeWM / INTACT 设置上的崩塌率改善<Cite n={10} />。
+
+## 九、FAQ
+
+**Q1：LeWM 真的「没有启发式」吗？**
+
+不是字面意义上的零设计。它去掉了 stop-gradient、EMA teacher、预训练编码器，以及需要联合调参的多项损失权重，但仍保留 BatchNorm 投影、AdaLN 零初始化、dropout、嵌入维度、SIGReg 投影数 $M$ 与权重 $\lambda$<Cite n={1} />。更准确的说法是：**防崩塌机制被压缩成一个有理论动机的分布正则，而不是靠一组互相制衡的启发式**<Cite n={[1,2]} />。
+
+**Q2：为什么 Two-Room 这种简单环境反而更差？**
+
+论文的解释是「简单」不等于「好匹配」：Two-Room 的内在维度低、数据多样性低，让 192 维嵌入去匹配各向同性高斯先验更困难，可能得到不够结构化的表征<Cite n={1} />。这提醒我们，SIGReg 的 Gaussian 先验是一个**高维假设**，在低维、低多样性数据上未必合适。
+
+**Q3：SIGReg 与 VICReg 有什么区别？**
+
+PLDM 使用的 VICReg 式损失显式约束每个维度的方差与维度间的协方差，本质上是二阶统计量约束<Cite n={5} />；SIGReg 通过随机一维投影与 Epps–Pulley 检验匹配整个一维边缘分布，由 Cramér–Wold 定理推向联合分布<Cite n={[1,2,7]} />。前者更便宜、更接近白化；后者目标更强，但需要特征函数与数值积分<Cite n={[1,2]} />。PLDM 用的是 VICReg 式的多项损失，LeWM 用的是 SIGReg<Cite n={[1,5]} />。
+
+**Q4：48× 加速是怎么来的，能直接外推吗？**
+
+它来自特定规划设置下的墙钟时间：LeWM 完整规划 0.98 秒，DINO-WM 47 秒，约 48×<Cite n={1} />。差异主要来自 token 数与模型规模，而不是某个通用算法优势；换硬件、换 CEM 参数、换规划时域，比值都会变<Cite n={1} />。把它当作「同设置下的量级差异」比当作「LeWM 普遍快 48 倍」更准确。
+
+**Q5：LeWM 能直接上真实机器人吗？**
+
+论文只在四个仿真环境里评测，没有真实机器人实验<Cite n={1} />。后续 INTACT 的工作在 ClickBell 真实机器人协议下报告，直接部署的 LeWM 成功率接近 0，主要失败模式是多步开环决策的误差累积<Cite n={9} />。这个结果不能否定 LeWM 的仿真结论，但说明「潜空间规划 + 短时程」离稳定真机部署还有距离。
+
+**Q6：为什么加重建损失反而更差？**
+
+Push-T 消融里，加解码器与重建目标后成功率从 96 降到 86<Cite n={1} />。论文的解释是：JEPA 目标已经保留了规划所需的信息，重建损失会额外鼓励模型编码与控制无关的视觉细节，反而稀释了预测表征<Cite n={1} />。这也解释了 LeWM 为什么坚持「不重建像素」。
+
+## 小结
+
+- LeWM 用「下一帧嵌入预测 + SIGReg」两项损失，从原始像素端到端训练 15M 参数的 JEPA 世界模型，不用 stop-gradient、EMA 或预训练编码器<Cite n={1} />；
+- SIGReg 通过随机一维投影与 Epps–Pulley 检验把嵌入分布拉向各向同性高斯，Cramér–Wold 定理给出分布匹配的理论依据；真正需要调的损失超参只有 $\lambda$<Cite n={[1,2,7,8]} />；
+- 规划用 CEM + MPC 在潜空间优化动作序列，Push-T 达到 96%，比 PLDM 高 18 个百分点；完整规划 0.98 秒，对比 DINO-WM 的 47 秒，摘要给出至多 48× 加速<Cite n={1} />；
+- 它的优势在「小、快、端到端」，短板在长时程、低多样性数据、三维旋转与真实机器人；Two-Room 与 OGBench-Cube 的落后说明 SIGReg 不是万能的<Cite n={1} />；
+- 与 [LeJEPA](/papers/lejepa)、[V-JEPA 2](/papers/v-jepa-2)、[INTACT](/papers/intact-jepa)、[SADL](/papers/sadl) 并排看，LeWM 是把 SIGReg 落地到动作条件世界模型的一次干净尝试，而不是 JEPA 世界模型的终局<Cite n={[1,2,3,9,10]} />。
+
+## 参考资料
+
+<References>
+1. Maes, L., Le Lidec, Q., Scieur, D., LeCun, Y., Balestriero, R. (2026). *LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels*. arXiv: [2603.19312](https://arxiv.org/abs/2603.19312)；代码 [github.com/lucas-maes/le-wm](https://github.com/lucas-maes/le-wm)，项目页 [le-wm.github.io](https://le-wm.github.io)。—— 主论文：两项损失、SIGReg、15M 参数、CEM/MPC 规划、四个控制环境、消融、物理探针与 VoE，支撑 Figures 1/4/6/8 与正文全部实验数字。
+2. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— SIGReg 的来源、各向同性高斯目标与 Cramér–Wold 论证；站内 [LeJEPA 精读](/papers/lejepa)。
+3. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 冻结视频编码器 + 动作条件预测器的大规模 JEPA 路线；站内 [V-JEPA 2 精读](/papers/v-jepa-2)。
+4. Zhou, G., Pan, H., LeCun, Y., Pinto, L. (2024). *DINO-WM: World Models on Pre-trained Visual Features enable Zero-shot Planning*. arXiv: [2411.04983](https://arxiv.org/abs/2411.04983). —— 冻结 DINOv2 特征的世界模型基线，OGBench-Cube 与物理探针的主要对照。
+5. Sobal, V. et al. (2025). *Learning from Reward-Free Offline Data: A Case for Planning with Latent Dynamics Models*. arXiv: [2502.14819](https://arxiv.org/abs/2502.14819). —— PLDM（Planning with Latent Dynamics Models）与七项 VICReg 式损失，LeWM 最直接的端到端对照。
+6. LeCun, Y. (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview. [openreview.net/forum?id=BZ5a1r-kVsf](https://openreview.net/forum?id=BZ5a1r-kVsf). —— JEPA 的总体构想：在潜空间预测、用世界模型做规划。
+7. Cramér, H., Wold, H. (1936). *Some Theorems on Distribution Functions*. Journal of the London Mathematical Society, 11(4), 290–294. —— SIGReg 用一维边缘分布匹配联合分布的理论依据。
+8. Epps, T. W., Pulley, L. B. (1983). *A Test for Normality Based on the Empirical Characteristic Function*. Biometrika, 70(3), 723–726. —— SIGReg 使用的 Epps–Pulley 正态性检验。
+9. Sun, J., Geng, Q., Du, J., Xu, H. et al. (2026). *INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models*. arXiv: [2607.26056](https://arxiv.org/abs/2607.26056). —— 把逆问题放进训练的无搜索世界模型；使用 LeWM 任务接口并报告真实机器人对照，站内 [INTACT 精读](/papers/intact-jepa)。
+10. Sun, J., Feng, Y., Liu, M., Xu, H. et al. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596). —— 编码器侧共享分量与需求–供给容量分析，把 LeWM 作为载体之一，站内 [SADL 精读](/papers/sadl)。
+</References>

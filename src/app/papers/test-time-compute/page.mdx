@@ -1,0 +1,98 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# 测试时计算扩展：让模型多想一会儿
+
+2024 年，Snell 等人发表 **Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters**，把「推理时多花算力」当成一个独立的缩放轴：同一道题，可以多采样几个答案、用 verifier 选、或者让模型反复修订<Cite n={1} />。
+
+论文的核心问题不是「多采样有没有用」，而是：**给定固定的推理算力，应该把预算花在哪种策略上？** 以及：**在什么情况下，测试时计算比换一个更大的模型更划算？**
+
+<figure className="my-6">
+  <img src="./fig-1-scaling.svg" alt="测试时计算扩展的主要结果：左侧是 MATH 准确率随生成预算变化的曲线，右侧是在 FLOPs 匹配下，测试时计算相对预训练计算的提升随推理/预训练 token 比例变化；简单题受益明显，难题仍更依赖更大模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">测试时计算扩展的主要结果：左侧是 MATH 准确率随生成预算变化的曲线，右侧是在 FLOPs 匹配下，测试时计算相对预训练计算的提升随推理/预训练 token 比例变化；简单题受益明显，难题仍更依赖更大模型</span>
+    <span className="figure-caption-source">图源：Snell et al., <em>Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters</em>（arXiv:2408.03314）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、动机：参数 scaling 之外的第二条轴
+
+预训练 scaling 的规律很清楚：模型更大、数据更多，能力更强。但它有两个现实问题<Cite n={1} />：
+
+- **成本高**：训练一个更大的模型要重新走一遍预训练；
+- **一刀切**：同一个模型面对简单题和难题，花的推理算力是一样的。
+
+测试时计算提供了另一条路：**模型参数不变，在推理阶段根据题目难度动态分配算力**<Cite n={[1,2]} />。这让「简单题快速过、难题多想几步」成为可能。
+
+## 二、三种测试时计算策略
+
+论文比较了三类方法<Cite n={1} />：
+
+### 2.1 Best-of-N
+
+独立采样 $N$ 个答案，再用一个 verifier（ORM/PRM）或多数投票选出最好的<Cite n={[1,4]} />。简单、可并行，但每个样本都要完整生成。
+
+### 2.2 PRM 搜索
+
+用一个 **process reward model（PRM）** 给每一步推理打分，在推理树上做 beam search / lookahead。它能把算力集中到「有希望的中间步骤」，而不是等整条答案生成完再判断<Cite n={3} />。
+
+### 2.3 迭代修订
+
+让模型先给一个答案，再根据反馈自我修订，反复多轮。论文把修订也纳入统一的 compute-optimal 框架。
+
+## 三、Compute-optimal：按题目难度分配预算
+
+论文的关键方法是 **compute-optimal scaling**：对每个 prompt，在给定推理预算下，选择「哪种策略 + 什么超参数」能让期望准确率最高<Cite n={1} />。
+
+这相当于把测试时计算也变成一个优化问题：
+
+$$
+\max_{\text{strategy},\ \text{hyperparams}}
+\ \mathbb{E}\left[\text{accuracy}\right]
+\quad
+\text{s.t.}\quad
+\text{inference compute}\le C.
+$$
+
+实验结论可以概括为：
+
+- **简单/中等题**：测试时计算非常划算，甚至可以用更小的模型超过 **14 倍大**的模型；
+- **难题**：测试时计算带来的收益有限，更大的预训练模型仍然更好；
+- **策略要匹配难度**：简单题多采样、难题用 PRM 搜索/修订，固定一种策略会浪费预算。
+
+## 四、和预训练 scaling 的关系
+
+论文的结论不是「测试时计算可以取代预训练」，而是：
+
+- 两者是**互补**的：预训练决定能力上限，测试时计算决定在给定上限下能挖出多少；
+- 在 FLOPs 匹配的比较中，测试时计算对简单题更有效，对难题则不如直接上更大模型；
+- 最优分配取决于**题目难度分布**和**推理延迟/成本约束**。
+
+这对产品选型很直接：如果任务大多是中等难度、可以容忍延迟，小模型 + 测试时计算可能比大模型更便宜；如果是高难度、低延迟场景，大模型仍然占优。
+
+## 五、局限
+
+1. **Verifier 质量决定上限**：best-of-N 和 PRM 搜索都依赖 verifier；verifier 不准，算力越多可能越偏；
+2. **任务依赖**：数学、代码这类可验证任务收益大；开放式生成、主观任务难以自动验证；
+3. **延迟与成本**：多采样、多轮修订会显著增加 token 与响应时间；
+4. **奖励黑客**：模型可能学会迎合 verifier，而不是真正解决问题。
+
+## 小结
+
+- 测试时计算是预训练 scaling 之外的第二条缩放轴：best-of-N、PRM 搜索、迭代修订；
+- compute-optimal 分配会按题目难度选择策略与预算；
+- 在简单/中等题上，小模型 + 测试时计算可以超过 14 倍大的模型；难题仍更依赖大模型；
+- 局限是 verifier 质量、任务可验证性、延迟成本与奖励黑客。
+
+## 参考资料
+
+<References>
+1. Snell, C., Lee, J., Xu, K., Kumar, A. (2024). *Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters*. arXiv: [2408.03314](https://arxiv.org/abs/2408.03314). —— 主论文：best-of-N、PRM 搜索、迭代修订、compute-optimal 分配与 FLOPs 匹配比较。
+2. Wei, J. et al. (2022). *Chain-of-Thought Prompting Elicits Reasoning in Large Language Models*. NeurIPS 2022. arXiv: [2201.11903](https://arxiv.org/abs/2201.11903). —— 推理时生成中间步骤的基础范式。
+3. Lightman, H. et al. (2024). *Let's Verify Step by Step*. ICLR 2024. arXiv: [2305.20050](https://arxiv.org/abs/2305.20050). —— PRM 与过程监督，测试时搜索的 verifier 基础。
+4. Brown, B. et al. (2024). *Large Language Monkeys: Scaling Inference Compute with Repeated Sampling*. arXiv: [2407.21787](https://arxiv.org/abs/2407.21787). —— 重复采样与覆盖率视角的测试时计算分析。
+</References>

@@ -3,7 +3,8 @@ import KimiPaperButton from "@/components/KimiPaperButton";
 import PaperFAQSection from "@/components/PaperFAQSection";
 import { getPaper } from "@/lib/papers";
 import PaperTagIcon from "@/components/PaperTagIcon";
-import { getTagHint } from "@/lib/paper-tags";
+import SearchMeta from "@/components/SearchMeta";
+import { getTagTitle } from "@/lib/paper-tags";
 
 export default function PaperHeader({ slug }: { slug: string }) {
   const p = getPaper(slug);
@@ -13,11 +14,20 @@ export default function PaperHeader({ slug }: { slug: string }) {
   const motivation = splitMotivation(p.motivation);
 
   const arxivId = getArxivId(p.arxivUrl);
+  const sourceType = p.sourceType ?? (p.arxivUrl ? "paper" : "report");
   const sourceLinks: { label: string; href: string; emoji: string }[] = [];
   const readingLinks: { label: string; href: string; emoji: string }[] = [];
 
-  if (p.arxivUrl) sourceLinks.push({ label: "arXiv", href: p.arxivUrl, emoji: "📄" });
-  sourceLinks.push({ label: "PDF", href: p.pdfUrl, emoji: "📑" });
+  if (p.arxivUrl) {
+    sourceLinks.push({ label: "arXiv", href: p.arxivUrl, emoji: "📄" });
+    sourceLinks.push({ label: "PDF", href: p.sourceUrl, emoji: "📑" });
+  } else if (sourceType === "paper") {
+    sourceLinks.push({ label: "PDF", href: p.sourceUrl, emoji: "📑" });
+  } else if (sourceType === "blog") {
+    sourceLinks.push({ label: "博客原文", href: p.sourceUrl, emoji: "📝" });
+  } else {
+    sourceLinks.push({ label: "报告原文", href: p.sourceUrl, emoji: "🔗" });
+  }
   if (p.codeUrl) sourceLinks.push({ label: "代码", href: p.codeUrl, emoji: "💻" });
   if (arxivId) {
     readingLinks.push({
@@ -29,6 +39,7 @@ export default function PaperHeader({ slug }: { slug: string }) {
 
   return (
     <>
+      <SearchMeta section="papers" slug={p.slug} />
       <div className="mb-8 rounded-xl border border-zinc-200 bg-zinc-50 p-5 text-sm leading-6 dark:border-zinc-800 dark:bg-zinc-900/50">
       {/* 论文原标题(英文) */}
       {p.paperTitle && (
@@ -48,20 +59,36 @@ export default function PaperHeader({ slug }: { slug: string }) {
         )}
       </div>
 
-      {/* 关键词标签:点击跳到对应筛选 */}
-      {p.tags.length > 0 && (
+      {/* 关键词标签 + 发布日期:同一行,标签可点击跳转筛选 */}
+      {(p.tags.length > 0 || p.publishedAt || p.updatedAt) && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {p.tags.map((t) => (
             <Link
               key={t}
               href={`/papers?tag=${encodeURIComponent(t)}`}
-              title={getTagHint(t)}
+              title={getTagTitle(t)}
               className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs text-zinc-600 transition hover:bg-emerald-100 hover:text-emerald-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-emerald-950 dark:hover:text-emerald-400"
             >
               <PaperTagIcon tag={t} className="block h-3.5 w-3.5 shrink-0" />
               <span>{t}</span>
             </Link>
           ))}
+          {p.publishedAt && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-xs text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
+              <span className="text-zinc-400 dark:text-zinc-500">首发</span>
+              <time dateTime={p.publishedAt} className="tabular-nums">
+                {p.publishedAt}
+              </time>
+            </span>
+          )}
+          {p.updatedAt && p.updatedAt !== p.publishedAt && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-xs text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/60 dark:text-zinc-300">
+              <span className="text-zinc-400 dark:text-zinc-500">修订</span>
+              <time dateTime={p.updatedAt} className="tabular-nums">
+                {p.updatedAt}
+              </time>
+            </span>
+          )}
         </div>
       )}
 
@@ -74,7 +101,7 @@ export default function PaperHeader({ slug }: { slug: string }) {
         {readingLinks.map((l) => (
           <ExternalLink key={l.label} link={l} />
         ))}
-        <KimiPaperButton pdfUrl={p.pdfUrl} />
+        <KimiPaperButton sourceUrl={p.sourceUrl} sourceType={sourceType} />
       </div>
 
       {motivation && (

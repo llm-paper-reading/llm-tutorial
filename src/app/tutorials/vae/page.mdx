@@ -1,0 +1,245 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("vae");
+
+<SearchMeta section="tutorials" slug="vae" />
+
+# 🎲 VAE：给自编码器一个概率潜空间
+
+普通自编码器（autoencoder，AE）用「压缩—重构」学表征：编码器把输入压进低维瓶颈，解码器再把它还原。但 AE 的潜空间只是一块被重构损失塑形的坐标区域，它没有定义密度，也没有规定哪些位置「合法」。训练完之后，随手取一个向量丢给解码器，得到的往往不是新样本，而是一片噪声<Cite n={2} />。
+
+**变分自编码器（Variational Autoencoder，VAE）** 的做法，是把潜变量 $\mathbf{z}$ 看成随机变量：编码器不再输出一个点，而是输出一个分布；解码器也不再是确定映射，而是条件分布 $p_\theta(\mathbf{x}\mid\mathbf{z})$。再给 $\mathbf{z}$ 一个简单的先验 $p(\mathbf{z})=\mathcal{N}(\mathbf{0},\mathbf{I})$，并用变分下界把「难解的边际似然」变成可优化的目标<Cite n={[1,2]} />。
+
+这样一来，潜空间不再只是压缩码的集合，而是一个可以按先验采样的概率空间：采样 $\mathbf{z}$、解码，就能生成新样本；两个编码之间做插值，也能得到连续过渡。
+
+## 普通自编码器缺了什么
+
+AE 的目标很直接：
+
+$$
+\min_{\theta,\phi}\ \mathbb{E}_{\mathbf{x}\sim p_{\text{data}}}
+\left[\left\|\mathbf{x}-g_\theta\bigl(f_\phi(\mathbf{x})\bigr)\right\|^2\right].
+$$
+
+它只要求每个训练样本能被还原，没有约束潜变量 $\mathbf{z}$ 的分布。结果常见三种现象：同类样本的编码可能分散；不同簇之间留有大片从未被训练样本占据的空洞；坐标的原点、尺度也没有语义<Cite n={2} />。
+
+这不妨碍 AE 做降维、去噪或特征提取，但它让「生成」变得困难：生成需要从某个分布里采样，而 AE 没有告诉你该从哪儿采、采到的点是否落在数据流形上。想理解潜空间的几何，可以对照 [PCA 降维](/tutorials/pca-dimensionality-reduction)：PCA 给出的是线性子空间，AE 给出的是非线性映射，但两者都还没有回答「潜变量的概率分布是什么」。
+
+## 把生成写成概率模型
+
+VAE 显式写出生成过程：先从先验抽 $\mathbf{z}$，再由解码器给出 $\mathbf{x}$ 的条件分布<Cite n={[1,2]} />：
+
+$$
+p(\mathbf{z})=\mathcal{N}(\mathbf{0},\mathbf{I}),
+\qquad
+p_\theta(\mathbf{x})=\int p_\theta(\mathbf{x}\mid\mathbf{z})\,p(\mathbf{z})\,\mathrm{d}\mathbf{z}.
+$$
+
+给定 $\mathbf{z}$，$p_\theta(\mathbf{x}\mid\mathbf{z})$ 可以是高斯、伯努利或离散化逻辑分布；给定 $\mathbf{x}$，真正想算的是后验 $p_\theta(\mathbf{z}\mid\mathbf{x})$，但它同样需要对 $p_\theta(\mathbf{x})$ 做积分。高维 $\mathbf{z}$ 上的积分没有闭式解，这就是 VAE 要用变分推断的原因<Cite n={[1,2]} />。
+
+于是引入一个编码器 $q_\phi(\mathbf{z}\mid\mathbf{x})$ 来近似后验。它通常取对角高斯：
+
+$$
+q_\phi(\mathbf{z}\mid\mathbf{x})
+=\mathcal{N}\!\left(\boldsymbol{\mu}_\phi(\mathbf{x}),
+\operatorname{diag}\bigl(\boldsymbol{\sigma}_\phi^2(\mathbf{x})\bigr)\right).
+$$
+
+编码器输出均值 $\boldsymbol{\mu}$ 和对数方差 $\log\boldsymbol{\sigma}^2$，方差用 $\exp(\log\boldsymbol{\sigma}^2)$ 保证非负。这一步把「每个样本对应一个点」换成了「每个样本对应一个高斯区域」，潜空间从此有了密度。
+
+## ELBO：一条可优化的下界
+
+对 $\log p_\theta(\mathbf{x})$ 做恒等分解：
+
+$$
+\log p_\theta(\mathbf{x})
+=\underbrace{\mathbb{E}_{q_\phi(\mathbf{z}\mid\mathbf{x})}
+\left[\log\frac{p_\theta(\mathbf{x}\mid\mathbf{z})p(\mathbf{z})}
+{q_\phi(\mathbf{z}\mid\mathbf{x})}\right]}_{\mathcal{L}(\theta,\phi;\mathbf{x})}
++\underbrace{\operatorname{KL}\!\left(q_\phi(\mathbf{z}\mid\mathbf{x})\,\|\,p_\theta(\mathbf{z}\mid\mathbf{x})\right)}_{\ge 0}.
+$$
+
+因为 KL 散度非负，$\mathcal{L}$ 是 $\log p_\theta(\mathbf{x})$ 的下界，称为**证据下界（evidence lower bound，ELBO）**。最大化 ELBO 同时做两件事：让重构好，让后验接近先验<Cite n={[1,2]} />。把期望拆开，就得到最常用的写法：
+
+$$
+\mathcal{L}(\theta,\phi;\mathbf{x})
+=\mathbb{E}_{q_\phi(\mathbf{z}\mid\mathbf{x})}
+\left[\log p_\theta(\mathbf{x}\mid\mathbf{z})\right]
+-\operatorname{KL}\!\left(q_\phi(\mathbf{z}\mid\mathbf{x})\,\|\,p(\mathbf{z})\right).
+$$
+
+第一项是**重构项（reconstruction term）**，第二项是 **KL 正则（KL regularizer）**。两项互相拉扯：重构项希望 $\mathbf{z}$ 保留足够信息，KL 项希望 $q_\phi$ 不要离先验太远。ELBO 与真实对数似然之间差的正是 $\operatorname{KL}(q_\phi(\mathbf{z}\mid\mathbf{x})\,\|\,p_\theta(\mathbf{z}\mid\mathbf{x}))$，所以编码器越接近真实后验，这个下界越紧。
+
+下图把编码、重参数化和解码串在一起。编码器给出 $\boldsymbol{\mu}$ 与 $\log\boldsymbol{\sigma}^2$，加上标准正态噪声 $\boldsymbol{\varepsilon}$ 得到 $\mathbf{z}$，再交给解码器；虚线表示 KL 项把后验拉向先验：
+
+<figure className="my-6">
+  <img src="./fig1-vae-architecture.svg" alt="VAE 流程示意：观测样本 x 经编码器得到高斯后验的均值 μ 与对数方差 log σ²，再与标准正态噪声 ε 组合成潜变量 z，最后经解码器还原为 x′；上方先验 N(0,I) 与 z 之间的双向虚线表示 KL 正则" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">VAE 的编码、重参数化与解码流程：编码器输出高斯后验的参数，采样经重参数化变成可反传的确定性变换；KL 项把每个样本的后验拉向先验 N(0,I)</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+当 $q_\phi$ 和先验都是对角高斯时，KL 有闭式解：
+
+$$
+\operatorname{KL}\!\left(q_\phi(\mathbf{z}\mid\mathbf{x})\,\|\,p(\mathbf{z})\right)
+=-\frac{1}{2}\sum_{j=1}^{d}
+\left(1+\log\sigma_j^2-\mu_j^2-\sigma_j^2\right).
+$$
+
+这个式子逐维计算：$\mu_j$ 偏离 0 会被罚，$\sigma_j^2$ 偏离 1 也会被罚。它把每个样本的后验往标准正态上拽，正是 VAE 潜空间比 AE 更规整的来源。想更系统地理解这个方向性，可以回看 [交叉熵与 KL 散度](/tutorials/cross-entropy-kl) 和 [前向 KL vs 反向 KL](/tutorials/forward-reverse-kl)。
+
+## 重参数化技巧
+
+直接从 $q_\phi(\mathbf{z}\mid\mathbf{x})$ 采样，采样操作本身不可导；如果只用 REINFORCE 式的得分函数估计，方差会很大。**重参数化技巧（reparameterization trick）** 把随机性移到与参数无关的 $\boldsymbol{\varepsilon}$ 上<Cite n={[1,2]} />：
+
+$$
+\mathbf{z}
+=\boldsymbol{\mu}_\phi(\mathbf{x})
++\boldsymbol{\sigma}_\phi(\mathbf{x})\odot\boldsymbol{\varepsilon},
+\qquad
+\boldsymbol{\varepsilon}\sim\mathcal{N}(\mathbf{0},\mathbf{I}).
+$$
+
+于是 $\mathbf{z}$ 是 $\boldsymbol{\mu}$、$\boldsymbol{\sigma}$ 的确定性函数，梯度可以穿过采样传到编码器：
+
+$$
+\nabla_\phi\,\mathbb{E}_{q_\phi(\mathbf{z}\mid\mathbf{x})}[f(\mathbf{z})]
+=\mathbb{E}_{\boldsymbol{\varepsilon}}
+\left[\nabla_\phi f\bigl(\boldsymbol{\mu}_\phi(\mathbf{x})
++\boldsymbol{\sigma}_\phi(\mathbf{x})\odot\boldsymbol{\varepsilon}\bigr)\right].
+$$
+
+实际实现里编码器输出 $\log\boldsymbol{\sigma}^2$，再算 $\boldsymbol{\sigma}=\exp(0.5\log\boldsymbol{\sigma}^2)$。这也解释了为什么 VAE 能用反向传播端到端训练：随机节点被移到计算图外面，图内只剩可导的加法和乘法<Cite n={1} />。
+
+## 训练细节：β、坍塌与自由比特
+
+### β-VAE：给 KL 项加一个旋钮
+
+给 KL 项乘一个系数 $\beta$：
+
+$$
+\mathcal{L}_\beta
+=\mathbb{E}_{q_\phi(\mathbf{z}\mid\mathbf{x})}
+\left[\log p_\theta(\mathbf{x}\mid\mathbf{z})\right]
+-\beta\,\operatorname{KL}\!\left(q_\phi(\mathbf{z}\mid\mathbf{x})\,\|\,p(\mathbf{z})\right).
+$$
+
+$\beta=1$ 是标准 VAE；$\beta>1$ 时更强调后验靠近先验，常能换来更解耦（disentangled）的潜变量，但重构质量会下降<Cite n={3} />。$\beta$ 不是免费的「可解释性旋钮」，它改变的是重构与正则的权衡。Burgess 等从率失真（rate-distortion）角度进一步分析：潜变量能携带多少信息，取决于 KL 预算；逐步增加容量，可以让模型先学粗粒度因素，再学细粒度因素<Cite n={4} />。
+
+### 后验坍塌：解码器学会了忽略 z
+
+如果 KL 项压过重构项，优化会找到一条捷径：$q_\phi(\mathbf{z}\mid\mathbf{x})\approx p(\mathbf{z})$，$\mathbf{z}$ 几乎不携带 $\mathbf{x}$ 的信息，解码器干脆忽略 $\mathbf{z}$。这就是**后验坍塌（posterior collapse）**<Cite n={6} />。
+
+文本 VAE 尤其容易出现：自回归解码器本身很强，即使没有 $\mathbf{z}$ 也能把句子建模得不错，于是 KL 项很快把 $\mathbf{z}$ 压成先验。Bowman 等用 **KL 代价退火（KL cost annealing）** 缓解：训练初期给 KL 项很小的权重，让模型先学会使用 $\mathbf{z}$，再逐步加大正则<Cite n={6} />。
+
+### 自由比特：给每个维度留一点信息预算
+
+**自由比特（free bits）** 给潜变量的每个维度（或每组维度）一个 KL 下限 $\lambda$：KL 低于 $\lambda$ 时不再惩罚，高于 $\lambda$ 时正常惩罚<Cite n={5} />：
+
+$$
+\tilde{\mathcal{L}}
+=\mathbb{E}_{q_\phi(\mathbf{z}\mid\mathbf{x})}
+\left[\log p_\theta(\mathbf{x}\mid\mathbf{z})\right]
+-\sum_{j=1}^{d}\max\!\left(\lambda,\,
+\operatorname{KL}\!\left(q_\phi(z_j\mid\mathbf{x})\,\|\,p(z_j)\right)\right).
+$$
+
+这样每个维度至少保留 $\lambda$ 比特的信息，避免 KL 项在训练早期把 $\mathbf{z}$ 一次性压没。它和 KL 退火解决的是同一个矛盾：既要让 $\mathbf{z}$ 携带信息，又不要让正则过早赢下博弈。
+
+「KL 坍塌」和「后验坍塌」常被混用。更准确地说，后验坍塌描述 $q(\mathbf{z}\mid\mathbf{x})$ 退化成先验、$\mathbf{z}$ 不被使用的现象；KL 坍塌是从损失数值上看到 KL 项趋近 0。诊断时不要只看 KL 数字，可以做 swap 测试：交换两个样本的 $\mathbf{z}$，看重构是否随之改变；如果几乎不变，说明解码器已经在忽略 $\mathbf{z}$。
+
+## 采样、插值与条件生成
+
+训练好之后，生成只要两步：从先验采样 $\mathbf{z}\sim\mathcal{N}(\mathbf{0},\mathbf{I})$，再从 $p_\theta(\mathbf{x}\mid\mathbf{z})$ 采样或取均值解码<Cite n={1} />。
+
+**潜空间插值**则是给定两个样本的编码 $\mathbf{z}_1,\mathbf{z}_2$，在它们之间取
+
+$$
+\mathbf{z}_t=(1-t)\,\mathbf{z}_1+t\,\mathbf{z}_2,\qquad t\in[0,1],
+$$
+
+再解码。线性插值简单，但在高维高斯里可能经过概率较低的区域；球面插值（spherical linear interpolation，slerp）保持范数，常能得到更平滑的过渡。
+
+下图对比两种潜空间：普通 AE 的编码点之间可能是空洞，从先验采样容易落到没有定义的位置；VAE 的 KL 项把后验拉向标准正态，编码点覆盖先验，采样和插值都更可靠：
+
+<figure className="my-6">
+  <img src="./fig2-latent-space.svg" alt="普通 AE 与 VAE 的潜空间对比：左图普通 AE 的同类样本分散、簇间有空洞，从先验采样会落入无意义区域；右图 VAE 的后验被 KL 项拉向标准正态，编码点覆盖先验，采样与插值更连续" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">潜空间对比：普通 AE 只被重构损失塑形，点与点之间可能是空洞；VAE 用 KL 项把后验拉向 N(0,I)，编码分布覆盖先验，采样与插值才有意义</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+**条件 VAE（conditional VAE，CVAE）** 把条件 $\mathbf{y}$ 同时送进编码器和解码器：$q_\phi(\mathbf{z}\mid\mathbf{x},\mathbf{y})$ 与 $p_\theta(\mathbf{x}\mid\mathbf{z},\mathbf{y})$，ELBO 也对 $\mathbf{y}$ 取条件<Cite n={7} />：
+
+$$
+\mathcal{L}_{\text{CVAE}}
+=\mathbb{E}_{q_\phi(\mathbf{z}\mid\mathbf{x},\mathbf{y})}
+\left[\log p_\theta(\mathbf{x}\mid\mathbf{z},\mathbf{y})\right]
+-\operatorname{KL}\!\left(q_\phi(\mathbf{z}\mid\mathbf{x},\mathbf{y})\,\|\,p(\mathbf{z}\mid\mathbf{y})\right).
+$$
+
+这样同一个潜变量可以先验采样，再由 $\mathbf{y}$ 控制生成方向。站内有一篇用条件表格 VAE 做产品线延伸的论文精读，可以看到 CVAE 在业务数据上的具体用法：[CTVAE：用条件表格 VAE 做产品线延伸的 what-if 分析](/papers/ctvae-product-line)。
+
+## VAE 与 AE、GAN、扩散模型的对比
+
+四种模型都能学数据分布，但潜空间、训练目标和生成方式差别很大：
+
+| | 潜空间 | 训练目标 | 如何生成 | 主要局限 |
+|---|---|---|---|---|
+| AE | 确定性的瓶颈编码 | 重构损失 | 不能直接采样 | 潜空间没有密度，生成无依据 |
+| VAE | 概率后验 $q_\phi(\mathbf{z}\mid\mathbf{x})$ | ELBO：重构项 + KL 正则 | 采样 $\mathbf{z}\sim\mathcal{N}(\mathbf{0},\mathbf{I})$ 再解码 | 样本常偏模糊，存在 ELBO 间隙与后验坍塌 |
+| GAN | 隐式，生成器把噪声映射到数据 | 生成器与判别器的对抗博弈 | 采样噪声 $\mathbf{z}$ 经生成器一次前向 | 训练不稳定，可能模式坍塌，无显式似然 |
+| 扩散模型 | 多步加噪—去噪的隐变量链 | 去噪分数匹配或变分下界 | 从噪声出发，迭代去噪 | 采样步数多，计算开销大 |
+
+GAN 用对抗博弈换锐利样本，扩散模型把生成拆成多步去噪并用变分下界训练<Cite n={8} />。VAE 的优势在于显式的概率潜空间和稳定的似然下界，代价是样本常偏模糊；这也决定了它更适合「需要连续潜空间、需要概率密度、需要稳定训练」的场景，而不是单纯追求样本锐度。
+
+## 常见误读：模糊不是「训练不够」
+
+一个常见说法是「VAE 生成的图模糊，是因为训练不够」。如果模型已经收敛，这个解释通常不成立。模糊至少来自三处：
+
+1. **高斯解码器 + 均方误差**：固定方差的高斯解码器对应均方误差，而均方误差的最优解是条件均值。给定 $\mathbf{z}$ 仍有多种可能 $\mathbf{x}$ 时，模型会把它们平均，得到模糊结果<Cite n={2} />。
+2. **KL 正则限制信息**：每个样本的后验不能离先验太远，$\mathbf{z}$ 能携带的信息有预算；预算不够时，细粒度细节只能被平均掉。
+3. **近似后验与 ELBO 间隙**：$q_\phi(\mathbf{z}\mid\mathbf{x})$ 不是真实后验，ELBO 也只是下界；优化的是下界，不是精确似然<Cite n={1} />。
+
+所以，多训几轮通常只能让模型更接近这个目标的最优解，不能改变「目标偏向平均解」这件事。想要更锐利的样本，可以换更强的解码器（离散化逻辑分布、自回归解码器）、更灵活的后验，或调整 $\beta$；这些都是在改目标或模型，而不只是增加训练轮数。
+
+## 常见问题 FAQ
+
+**Q：VAE 和 AE 最本质的区别是什么？**
+AE 的编码是一个点，VAE 的编码是一个分布；VAE 还有先验和 KL 正则，优化的是 ELBO 而不是纯重构损失。正因为有了先验，VAE 才能直接采样生成，AE 不能。
+
+**Q：为什么先验选 $\mathcal{N}(\mathbf{0},\mathbf{I})$？**
+它简单、容易采样，且与它的 KL 有闭式解；更重要的是它给潜空间一个统一坐标，方便插值和比较。先验不必是高斯，但高斯让计算最省事，也让不同样本的后验有一个共同的「锚点」。
+
+**Q：潜变量维度越大越好吗？**
+不是。维度太小会欠拟合；太大容易冗余，训练早期更容易后验坍塌，计算量也增加。常见做法是从 16–256 维开始，根据数据复杂度和重构质量调整，而不是一味加大。
+
+**Q：VAE 能算精确的 $\log p_\theta(\mathbf{x})$ 吗？**
+一般不能。ELBO 是下界；可以用重要性采样估计更紧的界，但精确边际似然通常不可解<Cite n={1} />。所以评估 VAE 时，报告的往往是 ELBO 或重要性加权下界，而不是精确对数似然。
+
+**Q：为什么重构比先验采样清晰？**
+重构时 $\mathbf{z}$ 来自编码器，携带了 $\mathbf{x}$ 的具体信息；先验采样只指定了一个粗粒度区域，解码器要在多种可能之间平均，所以更模糊。这也说明「重构好」不等于「生成好」，两者考察的是潜空间的不同侧面。
+
+## 小结
+
+- 普通 AE 学的是「点编码」，VAE 学的是「概率编码」；先验和 KL 正则让潜空间可以采样、可以插值。
+- ELBO = 重构项 − KL 正则，是 $\log p_\theta(\mathbf{x})$ 的下界；最大化 ELBO 同时改善重构与后验近似。
+- 重参数化把采样写成 $\mathbf{z}=\boldsymbol{\mu}+\boldsymbol{\sigma}\odot\boldsymbol{\varepsilon}$，让梯度能穿过随机节点。
+- $\beta$ 控制正则强度；后验坍塌是训练中的主要失败模式，KL 退火和自由比特都能缓解。
+- VAE 的模糊来自似然目标、信息预算与近似后验，不只是「训练不够」；需要锐利样本时，应换解码器或调整目标。
+
+## 参考资料
+
+<References>
+1. Kingma, D. P., Welling, M. (2014). *Auto-Encoding Variational Bayes*. ICLR 2014. arXiv:1312.6114. [arxiv.org/abs/1312.6114](https://arxiv.org/abs/1312.6114) —— 提出 VAE、ELBO 与重参数化技巧，是本文推导的主要依据。
+2. Doersch, C. (2016). *Tutorial on Variational Autoencoders*. arXiv:1606.05908. [arxiv.org/abs/1606.05908](https://arxiv.org/abs/1606.05908) —— 从直觉到推导的经典教程，并讨论重构模糊与多峰不确定性的关系。
+3. Higgins, I., Matthey, L., Pal, A., Burgess, C., Glorot, X., Botvinick, M., Mohamed, S., Lerchner, A. (2017). *beta-VAE: Learning Basic Visual Concepts with a Constrained Variational Framework*. ICLR 2017. [openreview.net/forum?id=Sy2fzU9gl](https://openreview.net/forum?id=Sy2fzU9gl) —— 提出 β-VAE，用可调 β 权衡重构与解耦。
+4. Burgess, C. P., Higgins, I., Pal, A., Matthey, L., Watters, N., Desjardins, G., Lerchner, A. (2018). *Understanding disentangling in β-VAE*. arXiv:1804.03599. [arxiv.org/abs/1804.03599](https://arxiv.org/abs/1804.03599) —— 从率失真角度分析 KL 预算与解耦，讨论逐步增加潜变量容量。
+5. Kingma, D. P., Salimans, T., Jozefowicz, R., Chen, X., Sutskever, I., Welling, M. (2016). *Improving Variational Inference with Inverse Autoregressive Flow*. arXiv:1606.04934. [arxiv.org/abs/1606.04934](https://arxiv.org/abs/1606.04934) —— 提出自由比特（free bits）目标，给潜变量保留最小信息量。
+6. Bowman, S. R., Vilnis, L., Vinyals, O., Dai, A. M., Jozefowicz, R., Bengio, S. (2016). *Generating Sentences from a Continuous Space*. CoNLL 2016. arXiv:1511.06349. [arxiv.org/abs/1511.06349](https://arxiv.org/abs/1511.06349) —— 分析文本 VAE 中 KL 项趋零、解码器忽略潜变量的退化解，并提出 KL 代价退火。
+7. Sohn, K., Lee, H., Yan, X. (2015). *Learning Structured Output Representation using Deep Conditional Generative Models*. NeurIPS 2015. [proceedings.neurips.cc](https://proceedings.neurips.cc/paper_files/paper/2015/hash/8d55a249e6baa5c06772297520da2051-Abstract.html) —— 提出条件 VAE（CVAE），把条件同时用于编码器与解码器。
+8. Ho, J., Jain, A., Abbeel, P. (2020). *Denoising Diffusion Probabilistic Models*. NeurIPS 2020. arXiv:2006.11239. [arxiv.org/abs/2006.11239](https://arxiv.org/abs/2006.11239) —— 用多步去噪与变分下界训练扩散模型，用于本文的模型对比。
+</References>

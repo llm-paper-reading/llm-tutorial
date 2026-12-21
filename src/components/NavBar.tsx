@@ -6,6 +6,7 @@ import { SITE_LOGO_MARK_SRC } from "@/lib/site";
 import { getSiteLinks, isSiteLinkActive } from "@/lib/site-nav";
 import ThemeToggle from "./ThemeToggle";
 import MobileNav from "./MobileNav";
+import SiteSearch from "./SiteSearch";
 
 export default function NavBar() {
   const pathname = usePathname();
@@ -39,10 +40,13 @@ export default function NavBar() {
           />
           <span>大模型与机器学习教程</span>
         </Link>
-        <nav className="ml-auto hidden items-center gap-1 lg:flex">
-          {getSiteLinks().map((item) => link(item))}
+        <div className="ml-auto flex items-center gap-1">
+          <nav className="hidden items-center gap-1 lg:flex">
+            {getSiteLinks().map((item) => link(item))}
+          </nav>
+          <SiteSearch />
           <ThemeToggle />
-        </nav>
+        </div>
       </div>
     </header>
   );

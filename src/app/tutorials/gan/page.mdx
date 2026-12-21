@@ -1,0 +1,248 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("gan");
+
+<SearchMeta section="tutorials" slug="gan" />
+
+# ⚔️ GAN：生成器与判别器的博弈
+
+生成模型要回答两个问题：数据长什么样，以及怎样从零采样出一个新样本。VAE 用编码器加解码器优化对数似然的下界，扩散模型学习一条从噪声回到数据的去噪路径；GAN 则走另一条路：只训练一个能把噪声变成样本的网络，不写出数据概率密度的表达式<Cite n={1} />。这类模型叫**隐式生成模型（implicit generative model）**。
+
+GAN 的核心也不是“重建得多像”，而是**两个网络的对抗**：生成器负责造假，判别器负责鉴真。二者在同一个 minimax 目标下轮流更新，理想情况下生成分布会逼近真实分布。这套框架简洁、采样快、样本锐利，但也正因为它是博弈而不是单目标优化，训练稳定性和评估都比普通监督学习棘手得多。
+
+## 隐式生成：只要会采样，不必会算概率
+
+显式生成模型会定义或近似一个归一化密度 $p_\theta(\mathbf{x})$，训练时最大化数据对数似然，或最大化它的下界。GAN 不这么做。它从一个简单先验（通常是标准正态分布）采样隐变量 $\mathbf{z}$，再通过生成器 $G_\theta$ 得到样本：
+
+$$
+\mathbf{z}\sim p_z(\mathbf{z}),\qquad
+\mathbf{x}=G_\theta(\mathbf{z}).
+$$
+
+生成样本的分布 $p_g$ 是 $p_z$ 经过 $G_\theta$ 的**推前分布（pushforward）**。当 $G_\theta$ 是深度网络时，$p_g(\mathbf{x})$ 通常没有解析形式，计算某个具体样本的似然也要对 $\mathbf{z}$ 做难以处理的积分。GAN 绕开了这个问题：它不直接最大化 $\log p_g(\mathbf{x})$，而是让判别器回答“这个样本像不像真实数据”<Cite n={1} />。
+
+这也解释了 GAN 的能力边界：它能采样，却不一定能给出概率；它能生成逼真的样本，却不一定覆盖数据的所有模式。前者是隐式建模的代价，后者是博弈目标带来的风险。
+
+## 博弈框架：生成器、判别器与 minimax
+
+判别器 $D_\phi(\mathbf{x})$ 输出一个 $[0,1]$ 之间的数，表示“$\mathbf{x}$ 来自真实数据”的概率；生成器 $G_\theta(\mathbf{z})$ 则把噪声映射成样本。原始 GAN 的目标是：
+
+$$
+\min_G\max_D\ V(D,G)=
+\mathbb{E}_{\mathbf{x}\sim p_{data}}\big[\log D(\mathbf{x})\big]+
+\mathbb{E}_{\mathbf{z}\sim p_z}\big[\log\big(1-D(G(\mathbf{z}))\big)\big].
+$$
+
+这个目标有两项：第一项奖励判别器把真实样本判为真，第二项奖励判别器把生成样本判为假。$\max_D$ 让判别器尽量分开两者，$\min_G$ 让生成器尽量让第二项变小，也就是让 $D(G(\mathbf{z}))$ 接近 1<Cite n={1} />。
+
+对固定的 $G$，最优判别器可以逐点求出：
+
+$$
+D_G^*(\mathbf{x})=\frac{p_{data}(\mathbf{x})}{p_{data}(\mathbf{x})+p_g(\mathbf{x})}.
+$$
+
+把 $D_G^*$ 代回目标，可以得到：
+
+$$
+C(G)=\max_D V(D,G)=-\log 4+2\,\mathrm{JSD}\big(p_{data}\,\|\,p_g\big),
+$$
+
+其中 $\mathrm{JSD}$ 是 Jensen–Shannon 散度。因此，生成器最小化对抗目标，等价于让 $p_g$ 与 $p_{data}$ 的 JS 散度尽量小<Cite n={3} />。当 $p_g=p_{data}$ 时，$D_G^*(\mathbf{x})\equiv\frac12$，判别器完全分不出真假，目标达到全局最优 $-\log 4$。
+
+<figure className="my-6">
+  <img src="./fig1-gan-framework.svg" alt="GAN 的博弈结构：噪声 z 经生成器 G 得到假样本 G(z)，真实样本 x 与假样本一起送入判别器 D；D 输出真假概率，蓝色虚线表示梯度回传给 G，底部给出 minimax 目标和最优判别器公式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GAN 的博弈结构：噪声 z 经生成器 G 得到假样本，真实样本与假样本一起送入判别器 D；D 输出“真”的概率，梯度再回传给 G，推动 G 生成更难被识别的样本</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+## 训练直觉：D 区分真假，G 骗过 D
+
+实际训练采用交替优化：固定 $G$，用真实样本和生成样本更新 $D$ 若干步；再固定 $D$，更新 $G$ 一步。判别器的目标是提高分类准确率，生成器的目标是让判别器犯错。二者不是合作关系，而是零和博弈。
+
+原始论文中生成器最小化 $\log(1-D(G(\mathbf{z})))$。当判别器很确信样本是假的时候，$D(G(\mathbf{z}))\to 0$，这个损失饱和，梯度接近零，生成器学不到东西。因此实践更常用**非饱和损失（non-saturating loss）**<Cite n={1} />：
+
+$$
+\max_G\ \mathbb{E}_{\mathbf{z}\sim p_z}\big[\log D(G(\mathbf{z}))\big].
+$$
+
+它在生成器“骗不过判别器”时仍然给出较强梯度，但在博弈接近均衡时与原始目标方向一致。
+
+从散度角度看，GAN 在最小化 JS 散度。问题在于，高维图像的真实分布和生成分布往往落在低维流形上，早期几乎没有重叠。两个支撑集不重叠时，JS 散度接近常数，对参数的梯度接近零，生成器就失去了“往哪走”的方向<Cite n={3} />。WGAN 正是从这个观察出发，用 Wasserstein 距离替代 JS 散度。
+
+另一个典型现象是**模式崩溃（mode collapse）**：生成器发现把许多不同的 $\mathbf{z}$ 映射到同一个样本就能骗过当前判别器，于是只覆盖数据分布的少数模态。判别器随后学会拒绝这个样本，生成器又转向另一个模态，形成来回跳的循环。它不是单纯调参能解决的问题，而是目标与覆盖之间的结构性错配<Cite n={3} />。
+
+## 把 GAN 训稳：从 DCGAN 到 WGAN-GP
+
+### DCGAN 的架构约束
+
+DCGAN 没有提出新目标，而是给卷积 GAN 定了一组经验性架构规则，让训练从“经常崩”变成“可以复现”<Cite n={2} />：
+
+- 用带步长的卷积替代池化，生成器用分数步长卷积（常实现为转置卷积）上采样；
+- 生成器除输出层用 $\tanh$ 外多用 ReLU，判别器用 LeakyReLU；
+- 生成器和判别器都使用 BatchNorm，但**生成器输出层和判别器输入层不加**；
+- 去掉全连接隐藏层，让网络保持全卷积结构；
+- 使用 Adam，学习率 $0.0002$，$\beta_1=0.5$。
+
+这些规则不是理论保证，但它们显著降低了卷积 GAN 的优化难度，也奠定了后续很多图像生成网络的基本结构。
+
+### WGAN：换一个不饱和的距离
+
+WGAN 把判别器改成一个输出实数的 **critic** $f$，并约束它满足 1-Lipschitz 条件。目标变成：
+
+$$
+\max_{\|f\|_L\le 1}\
+\mathbb{E}_{\mathbf{x}\sim p_{data}}\big[f(\mathbf{x})\big]-
+\mathbb{E}_{\mathbf{z}\sim p_z}\big[f(G(\mathbf{z}))\big].
+$$
+
+在最优 critic 下，这个目标对应真实分布与生成分布之间的 **Wasserstein-1 距离**。即使两个分布支撑集不重叠，Wasserstein 距离仍然能提供有意义的梯度，这是它相对 JS 散度的关键优势<Cite n={3} />。原版 WGAN 通过 **weight clipping** 把 critic 参数截断到 $[-c,c]$ 来近似 Lipschitz 约束，但这会让 critic 的容量受限，也可能导致梯度消失或爆炸。
+
+### WGAN-GP：用梯度惩罚替代裁剪
+
+WGAN-GP 不再裁剪权重，而是在真实样本与生成样本的连线上采样 $\hat{\mathbf{x}}$，惩罚 critic 梯度的范数偏离 1：
+
+$$
+\lambda\,
+\mathbb{E}_{\hat{\mathbf{x}}\sim p_{\hat{\mathbf{x}}}}
+\left[\left(\|\nabla_{\hat{\mathbf{x}}}D(\hat{\mathbf{x}})\|_2-1\right)^2\right].
+$$
+
+通常取 $\lambda=10$。论文还建议 critic 中不要使用 BatchNorm，避免同一样本在不同 batch 间改变梯度惩罚<Cite n={4} />。相比 weight clipping，梯度惩罚给出的 Lipschitz 约束更平滑，训练也更稳定。
+
+### 谱归一化
+
+谱归一化（spectral normalization）直接约束每层网络的 Lipschitz 常数。对权重矩阵 $W$，用它的最大奇异值 $\sigma(W)$ 做归一化：
+
+$$
+\bar{W}=\frac{W}{\sigma(W)},\qquad
+\sigma(W)=\max_{\|\mathbf{h}\|_2\le 1}\|W\mathbf{h}\|_2.
+$$
+
+最大奇异值用幂迭代近似，计算开销很小。它比 weight clipping 更平滑，也比梯度惩罚更容易嵌入现有网络<Cite n={5} />。
+
+### TTUR：让两边用不同的学习率
+
+TTUR（Two Time-Scale Update Rule）给判别器和生成器设置不同的学习率，让二者以不同速度更新。论文证明，在合适条件下这种双时间尺度更新会收敛到局部 Nash 均衡，并同时提出了用 FID 监控生成质量<Cite n={6} />。实践中 D 和 G 的学习率比例需要按任务调，不能机械照搬某个固定值。
+
+| 方法 | 核心改动 | 主要作用 | 代价 |
+|---|---|---|---|
+| DCGAN | 卷积架构 + BatchNorm + 特定激活与优化器 | 让卷积 GAN 可以稳定训练 | 规则经验性强，不保证收敛 |
+| WGAN | Wasserstein 目标 + weight clipping | 缓解 JS 饱和，损失与样本质量更相关 | clipping 限制 critic 容量 |
+| WGAN-GP | 梯度惩罚替代 weight clipping | 更平滑的 Lipschitz 约束 | 每步多一次梯度计算 |
+| 谱归一化 | 权重除以最大奇异值 | 控制判别器的 Lipschitz 常数 | 需要实现幂迭代 |
+| TTUR | D 与 G 使用不同学习率 | 改善博弈的收敛与稳定性 | 多一个需要调的超参数 |
+
+## 评估：FID / IS 能说明什么，不能说明什么
+
+GAN 没有可靠的“训练损失越小越好”的判据，因此评估主要依赖生成样本的统计指标。最常用的是 IS 和 FID。
+
+**Inception Score（IS）** 用预训练 Inception 分类器对生成样本做类别预测：
+
+$$
+\mathrm{IS}=\exp\left(
+\mathbb{E}_{\mathbf{x}\sim p_g}
+\left[D_{\mathrm{KL}}\big(p(y\mid\mathbf{x})\,\|\,p(y)\big)\right]
+\right).
+$$
+
+它希望每个样本的分类分布足够尖锐（单样本可信），同时整体类别分布足够均匀（多样性好），因此越高越好<Cite n={7} />。但 IS 完全不看真实数据，只奖励“分类器很自信”，可能被少数高置信类别或对抗样本刷高，也无法反映类内多样性<Cite n={8} />。
+
+**Fréchet Inception Distance（FID）** 把真实样本和生成样本都送入 Inception 网络提取特征，分别拟合高斯分布，再计算两个高斯之间的 Fréchet 距离：
+
+$$
+\mathrm{FID}=\|\boldsymbol{\mu}_r-\boldsymbol{\mu}_g\|_2^2+
+\mathrm{Tr}\left(
+\boldsymbol{\Sigma}_r+\boldsymbol{\Sigma}_g-
+2\left(\boldsymbol{\Sigma}_r\boldsymbol{\Sigma}_g\right)^{1/2}
+\right).
+$$
+
+FID 越低越好，既考虑均值差异，也考虑协方差差异<Cite n={6} />。它比 IS 更常用，但仍有明显局限：结果依赖特征提取器、输入分辨率、预处理方式和样本数量；不同实现之间的 FID 不能直接比较；它衡量的是特征空间中的分布距离，对某些视觉伪影不敏感，也不能保证模式覆盖。更极端地，如果生成器记住了训练样本，特征分布可能非常接近真实数据，FID 反而很好看<Cite n={8} />。
+
+因此，报告 FID 时必须写清 backbone、样本数、resize 方式和代码版本。更重要的是，**不要只看损失曲线**：GAN 的损失是博弈的瞬时值，不是单调下降的训练目标。D 的损失下降可能只是 D 变强、G 的梯度变小；G 的损失下降也可能是 G 找到了一个容易骗过 D 的窄模式。把损失曲线、固定噪声的样本网格和独立评估指标放在一起看，才不容易把失败当成收敛<Cite n={1} />。
+
+## 常见失败模式
+
+<figure className="my-6">
+  <img src="./fig2-mode-collapse.svg" alt="GAN 模式崩溃示意：左侧真实分布包含五个模态，右侧生成分布把大量概率集中到一个模态；下方展示判别器变强、生成器追逐少数模式、其他模式梯度变弱的循环" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">GAN 的模式崩溃：真实分布有五个模态，生成器却把概率集中到其中一个；判别器越容易区分，生成器越倾向于追逐当前最容易骗过判别器的少数样本</span>
+    <span className="figure-caption-source">图源：本站绘制</span>
+  </figcaption>
+</figure>
+
+| 现象 | 可能原因 | 排查与缓解 |
+|---|---|---|
+| 样本高度相似，只覆盖少数类别 | 模式崩溃；生成器找到了局部捷径 | 看固定噪声的样本网格与覆盖率；尝试 WGAN-GP、谱归一化、调整 D/G 更新比例 |
+| 损失剧烈震荡，样本在几个模式间跳 | 两边更新速度不匹配；目标非平稳 | 使用 TTUR、降低学习率、增加判别器噪声或标签平滑 |
+| 判别器准确率接近 1，生成器几乎不更新 | D 过强，G 梯度消失 | 减少 D 的更新步数或容量；改用非饱和损失、WGAN-GP |
+| 判别器准确率接近 0.5，生成器仍然很差 | D 过弱，给不出有效信号 | 增加 D 的容量或步数；检查数据归一化、标签和预处理 |
+| 样本出现网格状伪影 | 转置卷积的棋盘效应；上采样方式不当 | 改用 resize-conv 或插值上采样；检查归一化与训练轮数 |
+
+还需要注意数据层面的问题：真实样本与生成样本的归一化范围不一致、图像 resize 方式不同、训练集本身类别极不均衡，都会让判别器学到与“真假”无关的捷径。排查 GAN 时，先确认数据管线，再怀疑模型结构。
+
+## GAN、VAE 与扩散模型的对比
+
+| 维度 | GAN | VAE | 扩散模型 |
+|---|---|---|---|
+| 概率模型 | 隐式，$p_g$ 只能通过采样访问 | 显式或近似显式，优化 ELBO | 变分下界，学习反向去噪过程 |
+| 训练目标 | 对抗博弈，minimax | 重建损失 + KL 正则 | 去噪回归，DDPM 可化简为噪声 MSE |
+| 采样方式 | 通常一次前向 | 一次前向解码 | 多步迭代去噪 |
+| 样本特点 | 往往较锐利 | 可能偏模糊 | 质量高，覆盖通常更好 |
+| 多样性 | 容易出现模式崩溃 | 覆盖较好，但后验可能过简 | 覆盖较好，受 guidance 影响 |
+| 训练稳定性 | 最敏感 | 较稳定 | 较稳定，但训练与采样成本高 |
+| 典型优势 | 快速采样、图像翻译、对抗训练 | 潜变量表示、编码器、似然下界 | 高质量生成、可控编辑 |
+
+三条路线不是简单替代关系。GAN 一次前向就能出样本，适合对延迟敏感的场景；VAE 提供编码器和显式的似然下界，适合需要潜变量表示的任务；扩散模型用多步去噪换取质量与覆盖，但采样成本更高。实际系统里也常混用，例如用判别器做感知损失，或用生成模型做数据增广。想进一步理解扩散模型的去噪目标，可以接着看站内的 [DDPM 精读](/papers/ddpm)。
+
+## 常见问题 FAQ
+
+**Q：GAN 能计算某个样本的概率吗？**
+
+不能直接计算。GAN 是隐式模型，只定义了从 $\mathbf{z}$ 到 $\mathbf{x}$ 的映射和采样过程，没有归一化的密度 $p_g(\mathbf{x})$。判别器的输出可以提供与密度比有关的信号，但它本身不是可直接归一化的概率。需要 likelihood 时，应选择 VAE、标准化流或扩散模型的变分下界。
+
+**Q：判别器的损失越接近 0 越好吗？**
+
+不是。判别器太强会让生成器的梯度消失，尤其在原始饱和损失下。健康的训练通常不是 D 一路碾压，而是两边都保持可学习的对抗。判断训练是否有效，要结合样本网格和 FID 等独立指标，而不是只盯 D 的损失。
+
+**Q：模式崩溃有哪些缓解办法？**
+
+没有单一解法。常见做法包括 WGAN-GP、谱归一化、TTUR、调整 D/G 的更新比例、增加数据多样性，以及使用 minibatch discrimination 等方法。先确认不是评估样本太少造成的错觉，再检查生成样本对各个真实模态的覆盖情况。
+
+**Q：为什么生成器输出层常用 tanh，判别器输入层不加 BatchNorm？**
+
+$\tanh$ 把输出限制在 $[-1,1]$，与常见的图像归一化范围一致。判别器输入层不加 BatchNorm，是为了让它看到样本本身的统计量，而不是被 batch 统计抹平；生成器输出层不加 BatchNorm 也是同样的道理，输出样本的尺度不应依赖当前 batch<Cite n={2} />。
+
+**Q：GAN 会被扩散模型取代吗？**
+
+在无条件图像生成等任务上，扩散模型和流匹配已经成为主流；但 GAN 的快速采样、对抗训练思想和图像翻译能力仍然有价值。更准确的说法是：GAN 从“默认选择”变成了工具箱中的一种取舍。
+
+## 小结
+
+- GAN 是隐式生成模型：只学习从噪声到样本的映射，不显式建模似然。
+- 生成器和判别器在 minimax 目标下对抗；固定 G 时最优判别器为 $D^*=p_{data}/(p_{data}+p_g)$，目标对应 JS 散度。
+- 原始饱和损失在 D 很强时梯度消失，实践常用非饱和损失；JS 散度在支撑不重叠时也提供不了方向，WGAN 因此改用 Wasserstein 距离。
+- DCGAN 给出卷积架构约束，WGAN-GP、谱归一化和 TTUR 分别从目标、Lipschitz 约束和更新节奏上改善稳定性。
+- FID / IS 都有局限，必须结合固定样本网格、明确的预处理和样本数一起报告；损失曲线不能单独作为收敛判据。
+- 模式崩溃、训练震荡、D 过强或过弱是最常见的失败模式，排查时先看数据管线，再看模型与超参数。
+
+## 延伸阅读
+
+- [DDPM 精读](/papers/ddpm) —— 扩散模型如何把生成过程写成多步去噪，并与 GAN 的隐式建模形成对照。
+- [交叉熵与 KL 散度](/tutorials/cross-entropy-kl) —— 理解 JS 散度、KL 散度和变分下界所需的概率基础。
+- [前向 KL vs 反向 KL](/tutorials/forward-reverse-kl) —— 不同散度方向会导致“覆盖全部模式”还是“锁定少数模式”，有助于理解模式崩溃。
+
+## 参考资料
+
+<References>
+1. Goodfellow, I., Pouget-Abadie, J., Mirza, M., Xu, B., Warde-Farley, D., Ozair, S., Courville, A., Bengio, Y. (2014). *Generative Adversarial Networks*. arXiv: [1406.2661](https://arxiv.org/abs/1406.2661). —— GAN 的原始论文，提出生成器与判别器的 minimax 目标、最优判别器和非饱和损失。
+2. Radford, A., Metz, L., Chintala, S. (2016). *Unsupervised Representation Learning with Deep Convolutional Generative Adversarial Networks*. arXiv: [1511.06434](https://arxiv.org/abs/1511.06434). —— DCGAN 的架构约束与训练配置，是卷积 GAN 稳定化的代表性工作。
+3. Arjovsky, M., Chintala, S., Bottou, L. (2017). *Wasserstein GAN*. arXiv: [1701.07875](https://arxiv.org/abs/1701.07875). —— 分析 JS 散度在分布不重叠时的梯度问题，提出 Wasserstein 目标与 weight clipping。
+4. Gulrajani, I., Ahmed, F., Arjovsky, M., Dumoulin, V., Courville, A. (2017). *Improved Training of Wasserstein GANs*. arXiv: [1704.00028](https://arxiv.org/abs/1704.00028). —— 用梯度惩罚替代 weight clipping，给出 WGAN-GP 的目标与实现建议。
+5. Miyato, T., Kataoka, T., Koyama, M., Yoshida, Y. (2018). *Spectral Normalization for Generative Adversarial Networks*. arXiv: [1802.05957](https://arxiv.org/abs/1802.05957). —— 谱归一化通过最大奇异值约束判别器的 Lipschitz 常数。
+6. Heusel, M., Ramsauer, H., Unterthiner, T., Nessler, B., Hochreiter, S. (2017). *GANs Trained by a Two Time-Scale Update Rule Converge to a Local Nash Equilibrium*. arXiv: [1706.08500](https://arxiv.org/abs/1706.08500). —— 提出 TTUR 与 FID，分析双时间尺度更新的收敛性。
+7. Salimans, T., Goodfellow, I., Zaremba, W., Cheung, V., Radford, A., Chen, X. (2016). *Improved Techniques for Training GANs*. arXiv: [1606.03498](https://arxiv.org/abs/1606.03498). —— 提出 Inception Score 以及一批训练技巧，是 IS 的原始来源。
+8. Borji, A. (2019). *Pros and Cons of GAN Evaluation Measures*. Computer Vision and Image Understanding, 179, 41–65. arXiv: [1802.03446](https://arxiv.org/abs/1802.03446). —— 系统梳理 IS、FID 等 GAN 评估指标的假设、偏差与局限。
+</References>

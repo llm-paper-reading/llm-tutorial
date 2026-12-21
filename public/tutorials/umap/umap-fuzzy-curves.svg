@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" role="img" aria-labelledby="title desc">
+  <title id="title">UMAP 的隶属度曲线与低维重尾曲线</title>
+  <desc id="desc">左图对比密集区域与稀疏区域的高维隶属度随距离衰减的曲线，密集区域衰减更快；右图对比 min_dist 为 0、0.1、0.5 时低维权重曲线，min_dist 越大曲线在中等距离上越高，允许点在低维铺得更开。</desc>
+
+  <defs>
+    <marker id="axisArrow" markerWidth="7" markerHeight="7" refX="5" refY="2.5" orient="auto">
+      <path d="M0,0 L5,2.5 L0,5" fill="#71717a"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="430" fill="#ffffff"/>
+
+  <!-- Panel 1 -->
+  <rect x="16" y="16" width="536" height="398" rx="14" fill="#fafafa" stroke="#e4e4e7"/>
+  <text x="34" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="16" font-weight="700" fill="#18181b">① 高维：局部距离 → 隶属度</text>
+  <text x="34" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#71717a">ρ 吸收局部密度；σ 由 Σ w = log₂ k 解出</text>
+
+  <!-- grid -->
+  <g stroke="#e4e4e7" stroke-width="1" stroke-dasharray="3 4">
+    <line x1="80" y1="96" x2="500" y2="96"/>
+    <line x1="80" y1="219" x2="500" y2="219"/>
+    <line x1="80" y1="342" x2="500" y2="342"/>
+    <line x1="80" y1="96" x2="80" y2="342"/>
+  </g>
+
+  <!-- axes -->
+  <g stroke="#a1a1aa" stroke-width="1.2">
+    <line x1="80" y1="342" x2="508" y2="342" marker-end="url(#axisArrow)"/>
+    <line x1="80" y1="342" x2="80" y2="88" marker-end="url(#axisArrow)"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#71717a">
+    <text x="80" y="360" text-anchor="middle">0</text>
+    <text x="211" y="360" text-anchor="middle">1</text>
+    <text x="342" y="360" text-anchor="middle">2</text>
+    <text x="474" y="360" text-anchor="middle">3</text>
+    <text x="290" y="378" text-anchor="middle" font-size="12">原始距离 d(x_i, x_j)</text>
+    <text x="70" y="342" text-anchor="end">0</text>
+    <text x="70" y="223" text-anchor="end">0.5</text>
+    <text x="70" y="100" text-anchor="end">1</text>
+    <text x="46" y="220" text-anchor="middle" font-size="12" transform="rotate(-90 46 220)">隶属度 w(i|j)</text>
+  </g>
+
+  <!-- rho markers -->
+  <g stroke-dasharray="4 4" stroke-width="1.2" opacity="0.65">
+    <line x1="113" y1="96" x2="113" y2="342" stroke="#2563eb"/>
+    <line x1="185" y1="96" x2="185" y2="342" stroke="#f59e0b"/>
+  </g>
+  <text x="119" y="91" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11.5" font-weight="600" fill="#2563eb">ρ_i</text>
+  <text x="191" y="91" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11.5" font-weight="600" fill="#b45309">ρ_j</text>
+
+  <!-- curves -->
+  <path d="M 80.0 96.0 L 85.8 96.0 L 91.7 96.0 L 97.5 96.0 L 103.3 96.0 L 109.2 96.0 L 115.0 110.2 L 120.8 144.2 L 126.7 173.3 L 132.5 198.0 L 138.3 219.2 L 144.2 237.2 L 150.0 252.6 L 155.8 265.7 L 161.7 276.9 L 167.5 286.5 L 173.3 294.6 L 179.2 301.6 L 185.0 307.5 L 190.8 312.6 L 196.7 316.9 L 202.5 320.6 L 208.3 323.7 L 214.2 326.4 L 220.0 328.7 L 225.8 330.6 L 231.7 332.3 L 237.5 333.7 L 243.3 334.9 L 249.2 336.0 L 255.0 336.9 L 260.8 337.6 L 266.7 338.3 L 272.5 338.8 L 278.3 339.3 L 284.2 339.7 L 290.0 340.0 L 295.8 340.3 L 301.7 340.6 L 307.5 340.8 L 313.3 340.9 L 319.2 341.1 L 325.0 341.2 L 330.8 341.3 L 336.7 341.4 L 342.5 341.5 L 348.3 341.6 L 354.2 341.7 L 360.0 341.7 L 365.8 341.7 L 371.7 341.8 L 377.5 341.8 L 383.3 341.8 L 389.2 341.9 L 395.0 341.9 L 400.8 341.9 L 406.7 341.9 L 412.5 341.9 L 418.3 341.9 L 424.2 341.9 L 430.0 342.0 L 435.8 342.0 L 441.7 342.0 L 447.5 342.0 L 453.3 342.0 L 459.2 342.0 L 465.0 342.0 L 470.8 342.0 L 476.7 342.0 L 482.5 342.0 L 488.3 342.0 L 494.2 342.0 L 500.0 342.0" fill="none" stroke="#2563eb" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 80.0 96.0 L 85.8 96.0 L 91.7 96.0 L 97.5 96.0 L 103.3 96.0 L 109.2 96.0 L 115.0 96.0 L 120.8 96.0 L 126.7 96.0 L 132.5 96.0 L 138.3 96.0 L 144.2 96.0 L 150.0 96.0 L 155.8 96.0 L 161.7 96.0 L 167.5 96.0 L 173.3 96.0 L 179.2 96.0 L 185.0 96.0 L 190.8 115.1 L 196.7 132.7 L 202.5 149.0 L 208.3 163.9 L 214.2 177.8 L 220.0 190.5 L 225.8 202.3 L 231.7 213.1 L 237.5 223.1 L 243.3 232.4 L 249.2 240.9 L 255.0 248.7 L 260.8 256.0 L 266.7 262.6 L 272.5 268.8 L 278.3 274.5 L 284.2 279.7 L 290.0 284.6 L 295.8 289.0 L 301.7 293.1 L 307.5 296.9 L 313.3 300.4 L 319.2 303.7 L 325.0 306.6 L 330.8 309.4 L 336.7 311.9 L 342.5 314.2 L 348.3 316.4 L 354.2 318.4 L 360.0 320.2 L 365.8 321.9 L 371.7 323.5 L 377.5 324.9 L 383.3 326.2 L 389.2 327.5 L 395.0 328.6 L 400.8 329.6 L 406.7 330.6 L 412.5 331.5 L 418.3 332.3 L 424.2 333.0 L 430.0 333.7 L 435.8 334.4 L 441.7 335.0 L 447.5 335.5 L 453.3 336.0 L 459.2 336.5 L 465.0 336.9 L 470.8 337.3 L 476.7 337.7 L 482.5 338.0 L 488.3 338.3 L 494.2 338.6 L 500.0 338.9" fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#52525b">
+    <line x1="300" y1="386" x2="326" y2="386" stroke="#2563eb" stroke-width="2.4"/>
+    <text x="334" y="390">密集区域：ρ 小、σ 小，衰减快</text>
+    <line x1="300" y1="405" x2="326" y2="405" stroke="#f59e0b" stroke-width="2.4"/>
+    <text x="334" y="409">稀疏区域：ρ 大、σ 大，衰减慢</text>
+  </g>
+
+  <!-- Panel 2 -->
+  <rect x="568" y="16" width="536" height="398" rx="14" fill="#fafafa" stroke="#e4e4e7"/>
+  <text x="586" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="16" font-weight="700" fill="#18181b">② 低维：重尾曲线决定「挤多紧」</text>
+  <text x="586" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#71717a">min_dist 越大，q 在中等距离上越高，点可以铺得更开</text>
+
+  <!-- grid -->
+  <g stroke="#e4e4e7" stroke-width="1" stroke-dasharray="3 4">
+    <line x1="632" y1="96" x2="1052" y2="96"/>
+    <line x1="632" y1="219" x2="1052" y2="219"/>
+    <line x1="632" y1="342" x2="1052" y2="342"/>
+    <line x1="632" y1="96" x2="632" y2="342"/>
+  </g>
+
+  <!-- axes -->
+  <g stroke="#a1a1aa" stroke-width="1.2">
+    <line x1="632" y1="342" x2="1060" y2="342" marker-end="url(#axisArrow)"/>
+    <line x1="632" y1="342" x2="632" y2="88" marker-end="url(#axisArrow)"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#71717a">
+    <text x="632" y="360" text-anchor="middle">0</text>
+    <text x="763" y="360" text-anchor="middle">1</text>
+    <text x="894" y="360" text-anchor="middle">2</text>
+    <text x="1026" y="360" text-anchor="middle">3</text>
+    <text x="842" y="378" text-anchor="middle" font-size="12">低维距离 ||y_i − y_j||</text>
+    <text x="622" y="342" text-anchor="end">0</text>
+    <text x="622" y="223" text-anchor="end">0.5</text>
+    <text x="622" y="100" text-anchor="end">1</text>
+    <text x="598" y="220" text-anchor="middle" font-size="12" transform="rotate(-90 598 220)">低维权重 q(i,j)</text>
+  </g>
+
+  <!-- q curves -->
+  <path d="M 632.0 96.0 L 637.8 99.5 L 643.7 106.1 L 649.5 114.4 L 655.3 123.8 L 661.2 133.8 L 667.0 143.9 L 672.8 154.0 L 678.7 163.9 L 684.5 173.4 L 690.3 182.5 L 696.2 191.2 L 702.0 199.3 L 707.8 206.9 L 713.7 214.1 L 719.5 220.8 L 725.3 227.1 L 731.2 232.9 L 737.0 238.4 L 742.8 243.4 L 748.7 248.2 L 754.5 252.6 L 760.3 256.8 L 766.2 260.6 L 772.0 264.2 L 777.8 267.6 L 783.7 270.8 L 789.5 273.8 L 795.3 276.6 L 801.2 279.2 L 807.0 281.7 L 812.8 284.0 L 818.7 286.2 L 824.5 288.3 L 830.3 290.2 L 836.2 292.1 L 842.0 293.8 L 847.8 295.5 L 853.7 297.0 L 859.5 298.5 L 865.3 299.9 L 871.2 301.3 L 877.0 302.6 L 882.8 303.8 L 888.7 304.9 L 894.5 306.0 L 900.3 307.1 L 906.2 308.1 L 912.0 309.1 L 917.8 310.0 L 923.7 310.9 L 929.5 311.7 L 935.3 312.5 L 941.2 313.3 L 947.0 314.0 L 952.8 314.7 L 958.7 315.4 L 964.5 316.1 L 970.3 316.7 L 976.2 317.3 L 982.0 317.9 L 987.8 318.5 L 993.7 319.0 L 999.5 319.5 L 1005.3 320.0 L 1011.2 320.5 L 1017.0 321.0 L 1022.8 321.4 L 1028.7 321.9 L 1034.5 322.3 L 1040.3 322.7 L 1046.2 323.1 L 1052.0 323.5" fill="none" stroke="#2563eb" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 632.0 96.0 L 637.8 97.5 L 643.7 101.1 L 649.5 106.3 L 655.3 112.7 L 661.2 120.1 L 667.0 128.1 L 672.8 136.6 L 678.7 145.3 L 684.5 154.0 L 690.3 162.8 L 696.2 171.3 L 702.0 179.6 L 707.8 187.7 L 713.7 195.4 L 719.5 202.7 L 725.3 209.7 L 731.2 216.3 L 737.0 222.6 L 742.8 228.5 L 748.7 234.1 L 754.5 239.3 L 760.3 244.2 L 766.2 248.8 L 772.0 253.2 L 777.8 257.3 L 783.7 261.1 L 789.5 264.7 L 795.3 268.1 L 801.2 271.3 L 807.0 274.3 L 812.8 277.1 L 818.7 279.8 L 824.5 282.3 L 830.3 284.6 L 836.2 286.9 L 842.0 289.0 L 847.8 291.0 L 853.7 292.9 L 859.5 294.7 L 865.3 296.4 L 871.2 298.0 L 877.0 299.5 L 882.8 301.0 L 888.7 302.4 L 894.5 303.7 L 900.3 304.9 L 906.2 306.1 L 912.0 307.2 L 917.8 308.3 L 923.7 309.3 L 929.5 310.3 L 935.3 311.3 L 941.2 312.2 L 947.0 313.0 L 952.8 313.9 L 958.7 314.7 L 964.5 315.4 L 970.3 316.1 L 976.2 316.8 L 982.0 317.5 L 987.8 318.1 L 993.7 318.8 L 999.5 319.3 L 1005.3 319.9 L 1011.2 320.5 L 1017.0 321.0 L 1022.8 321.5 L 1028.7 322.0 L 1034.5 322.5 L 1040.3 322.9 L 1046.2 323.4 L 1052.0 323.8" fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 632.0 96.0 L 637.8 96.0 L 643.7 96.2 L 649.5 96.7 L 655.3 97.4 L 661.2 98.6 L 667.0 100.2 L 672.8 102.3 L 678.7 104.9 L 684.5 108.0 L 690.3 111.6 L 696.2 115.7 L 702.0 120.4 L 707.8 125.5 L 713.7 131.0 L 719.5 136.9 L 725.3 143.0 L 731.2 149.5 L 737.0 156.1 L 742.8 162.9 L 748.7 169.7 L 754.5 176.6 L 760.3 183.5 L 766.2 190.2 L 772.0 196.9 L 777.8 203.4 L 783.7 209.8 L 789.5 215.9 L 795.3 221.9 L 801.2 227.6 L 807.0 233.1 L 812.8 238.4 L 818.7 243.4 L 824.5 248.2 L 830.3 252.7 L 836.2 257.1 L 842.0 261.2 L 847.8 265.1 L 853.7 268.8 L 859.5 272.3 L 865.3 275.6 L 871.2 278.8 L 877.0 281.7 L 882.8 284.5 L 888.7 287.2 L 894.5 289.7 L 900.3 292.0 L 906.2 294.3 L 912.0 296.4 L 917.8 298.4 L 923.7 300.3 L 929.5 302.1 L 935.3 303.8 L 941.2 305.4 L 947.0 306.9 L 952.8 308.4 L 958.7 309.7 L 964.5 311.0 L 970.3 312.3 L 976.2 313.4 L 982.0 314.5 L 987.8 315.6 L 993.7 316.6 L 999.5 317.5 L 1005.3 318.4 L 1011.2 319.3 L 1017.0 320.1 L 1022.8 320.9 L 1028.7 321.7 L 1034.5 322.4 L 1040.3 323.1 L 1046.2 323.7 L 1052.0 324.3" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!-- legend -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#52525b">
+    <line x1="930" y1="112" x2="956" y2="112" stroke="#2563eb" stroke-width="2.4"/>
+    <text x="964" y="116">min_dist = 0</text>
+    <line x1="930" y1="133" x2="956" y2="133" stroke="#f59e0b" stroke-width="2.4"/>
+    <text x="964" y="137">min_dist = 0.1</text>
+    <line x1="930" y1="154" x2="956" y2="154" stroke="#10b981" stroke-width="2.4"/>
+    <text x="964" y="158">min_dist = 0.5</text>
+  </g>
+
+  <text x="842" y="402" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#71717a">曲线按 UMAP 的拟合方式由 min_dist、spread 得到</text>
+</svg>

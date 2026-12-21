@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="620" viewBox="0 0 980 620" role="img" aria-labelledby="title desc">
+  <title id="title">GAN 的生成器与判别器博弈结构</title>
+  <desc id="desc">噪声 z 经生成器 G 得到假样本，与真实样本一起送入判别器 D；D 输出真假概率，梯度回传给 G 促使它骗过 D，底部给出 minimax 目标与最优判别器公式。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b" />
+    </marker>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0072B2" />
+    </marker>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 24px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .subtitle { font: 14px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .label { font: 700 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .small { font: 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .tiny { font: 11px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: #71717a; }
+      .formula { font: 15px 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: #18181b; }
+      .latent { fill: #fdf2f8; stroke: #CC79A7; stroke-width: 2; }
+      .gen { fill: #eff6ff; stroke: #0072B2; stroke-width: 2; }
+      .disc { fill: #fff7ed; stroke: #E69F00; stroke-width: 2; }
+      .data { fill: #f0fdf4; stroke: #009E73; stroke-width: 2; }
+      .out { fill: #ffffff; stroke: #d4d4d8; stroke-width: 1.5; }
+      .panel { fill: #f8fafc; stroke: #e4e4e7; stroke-width: 1.5; }
+      .connector { fill: none; stroke: #52525b; stroke-width: 2; marker-end: url(#arrow); }
+      .back { fill: none; stroke: #0072B2; stroke-width: 2; stroke-dasharray: 7 5; marker-end: url(#arrow-blue); }
+    </style>
+  </defs>
+
+  <rect class="bg" width="980" height="620" rx="20" />
+  <text class="title" x="40" y="48">GAN 的博弈结构</text>
+  <text class="subtitle" x="40" y="74">生成器把噪声映射成样本，判别器判断样本来自真实数据还是生成分布。</text>
+
+  <rect class="latent" x="40" y="140" width="120" height="90" rx="14" />
+  <text class="label" x="72" y="176">噪声 z</text>
+  <text class="small" x="58" y="200">z ~ p_z(z)</text>
+
+  <rect class="gen" x="205" y="120" width="170" height="130" rx="16" />
+  <text class="label" x="255" y="160">生成器 G</text>
+  <text class="small" x="228" y="186">θ_g：把 z 映射成 x</text>
+  <text class="small" x="228" y="208">目标：骗过 D</text>
+
+  <rect class="out" x="420" y="135" width="150" height="80" rx="12" />
+  <text class="label" x="448" y="166">假样本 G(z)</text>
+  <text class="small" x="448" y="190">来自 p_g</text>
+
+  <rect class="data" x="420" y="335" width="150" height="80" rx="12" />
+  <text class="label" x="448" y="366">真实样本 x</text>
+  <text class="small" x="448" y="390">来自 p_data</text>
+
+  <rect class="disc" x="635" y="150" width="160" height="160" rx="18" />
+  <text class="label" x="686" y="192">判别器 D</text>
+  <text class="small" x="658" y="218">θ_d：输出「真」的概率</text>
+  <text class="small" x="658" y="240">目标：分开真与假</text>
+  <text class="small" x="658" y="262">D(x) ∈ [0, 1]</text>
+
+  <rect class="out" x="850" y="190" width="90" height="80" rx="12" />
+  <text class="label" x="866" y="222">D(x)</text>
+  <text class="small" x="866" y="246">真 / 假</text>
+
+  <path class="connector" d="M 160 185 L 201 185" />
+  <path class="connector" d="M 375 185 L 416 177" />
+  <path class="connector" d="M 570 175 L 631 205" />
+  <path class="connector" d="M 570 375 L 631 285" />
+  <path class="connector" d="M 795 230 L 846 230" />
+
+  <text class="tiny" x="172" y="175">采样</text>
+  <text class="tiny" x="582" y="196">送入 D</text>
+
+  <path class="back" d="M 715 310 L 715 440 L 290 440 L 290 254" />
+  <text class="small" x="342" y="428">梯度回传：G 最大化 log D(G(z))</text>
+
+  <rect class="panel" x="40" y="490" width="900" height="105" rx="16" />
+  <text class="label" x="62" y="520">minimax 目标</text>
+  <text class="formula" x="62" y="548">min_G max_D  E_{x~p_data}[log D(x)] + E_{z~p_z}[log(1 − D(G(z)))]</text>
+  <text class="small" x="62" y="576">固定 G 时最优判别器：D*(x) = p_data(x) / (p_data(x) + p_g(x))</text>
+</svg>

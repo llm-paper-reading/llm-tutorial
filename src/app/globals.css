@@ -102,6 +102,17 @@ body {
   to { opacity: 1; }
 }
 
+/* 图片灯箱(ImageLightbox)的入场:遮罩淡入、放大图轻微缩放。
+   prefers-reduced-motion 下由上方全局规则降级为瞬时。 */
+@keyframes lightbox-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes lightbox-zoom-in {
+  from { transform: scale(0.96); }
+  to { transform: scale(1); }
+}
+
 /* 可点击 viz 节点的 hover 反馈:放大 + 提亮,让「可点」一眼可感知。
    仅作用于挂了 .es-node class 的 <g>,不影响纯展示型节点。 */
 .es-node:hover circle[data-smooth] {
@@ -173,6 +184,12 @@ body {
 }
 .hljs-strong {
   font-weight: 700;
+}
+
+/* 正文 figure 里的图片可点击放大（ImageLightbox 接管），
+   放大镜光标作为可交互提示。 */
+article figure img {
+  cursor: zoom-in;
 }
 
 /* 正文引用角标 <Cite> 跳转到 #ref-N 时,对应参考资料条目短暂高亮,

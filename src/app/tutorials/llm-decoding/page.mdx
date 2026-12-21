@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("llm-decoding");
 
+<SearchMeta section="tutorials" slug="llm-decoding" />
+
+
 # ✍️ 大模型解码：如何生成文字
 
 [实战损失](/tutorials/ml-losses)一篇讲了 GPT **训练**时怎么学——最小化下一个词的交叉熵。但训练好的模型每一步只是吐出一个**概率分布**（词表上每个词的概率），它**本身不会「写字」**。把这个分布变成一个真正被选中的词、再一步步接成句子，靠的是**解码（decoding）**。同一个模型，换一种解码策略，输出可以从「刻板严谨」到「天马行空」——这一篇讲清这几种策略。

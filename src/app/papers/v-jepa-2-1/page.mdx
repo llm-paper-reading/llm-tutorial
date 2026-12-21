@@ -1,0 +1,400 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# V-JEPA 2.1：解锁视频自监督的密集特征
+
+2026 年 3 月，Meta FAIR 发布 **V-JEPA 2.1**：它没有推翻 V-JEPA 2 的“在潜空间预测被遮住部分”框架，而是盯住了一个更具体的问题——**为什么 V-JEPA 2 的全局视频理解很强，密集特征却很弱**<Cite n={1} />。作者给出的答案很直接：原来的预测损失只落在被遮住的 token 上，可见的 context token 没有被要求编码局部空间信息，于是模型把它们当成了聚合全局信息的“寄存器”<Cite n={1} />。
+
+V-JEPA 2.1 的四个改动分别对应这个诊断<Cite n={1} />：
+
+- **Dense Predictive Loss**：把预测损失扩展到全部 token，包括可见 token 与被遮住的 token；
+- **Deep Self-Supervision**：在编码器多个中间层同时施加自监督，而不只监督最后一层；
+- **Multi-Modal Tokenizer**：图像用 2D 卷积、视频用 3D 卷积，并加入模态可学习 token；
+- **数据与模型 scaling**：图像从 1M 扩到 142M，模型从 300M 扩到 2B，再做高分辨率 cooldown。
+
+几个关键数字先放在前面<Cite n={1} />：
+
+- 短期物体交互预测：Ego4D STA **7.71 mAP**；
+- 动作预测：EPIC-KITCHENS-100 **40.8 Recall@5**；
+- 密集任务：NYUv2 深度 **0.307 RMSE**、ADE20K 语义分割 **47.9 mIoU**、VOC12 **85.0 mIoU**；
+- 全局任务：Something-Something v2 **77.7**、Kinetics-400 **87.7**、ImageNet-1K **85.5**；
+- 机器人：真实 Franka 抓取成功率从 V-JEPA 2-AC 的 **60%** 提到 **80%**；
+- 导航：Tartan Drive **5.687 ATE**，规划速度约 **10×**。
+
+<figure className="my-6">
+  <img src="./fig1-dense-features.png" alt="V-JEPA 2 与 V-JEPA 2.1 的密集特征 PCA 可视化对比：同一图像或视频的 patch 特征取前三个主成分映射到 RGB，V-JEPA 2 的特征图噪声大、局部结构碎片化，V-JEPA 2.1 的特征图在物体边界、语义部件和时间一致性上明显更清晰" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2 与 V-JEPA 2.1 的密集特征 PCA 可视化对比：同一图像或视频的 patch 特征取前三个主成分映射到 RGB，V-JEPA 2 的特征图噪声大、局部结构碎片化，V-JEPA 2.1 的特征图在物体边界、语义部件和时间一致性上明显更清晰</span>
+    <span className="figure-caption-source">图源：Meta FAIR，<em>V-JEPA 2.1: Unlocking Dense Features in Video Self-Supervised Learning</em>（arXiv:2603.14482）Figure 1</span>
+  </figcaption>
+</figure>
+
+> 📌 相关阅读：前代模型见 [V-JEPA 2](/papers/v-jepa-2)；JEPA 目标函数的理论路线见 [LeJEPA](/papers/lejepa)；JEPA 表征崩塌的几何分析见 [SADL](/papers/sadl)。
+
+## 一、动机：会“看懂”视频，不等于“看得细”
+
+世界模型要支持智能体感知、预测和规划，第一步是**状态估计**：从低层、嘈杂的像素观测里提取一个可靠的世界状态表征<Cite n={1} />。视频自监督学习之所以有吸引力，是因为它可以利用大规模无标签视频，同时学到场景几何、物体运动与物理属性<Cite n={1} />。JEPA 这条路线从 I-JEPA 的图像掩码预测开始<Cite n={4} />，V-JEPA 把它扩展到视频<Cite n={3} />，V-JEPA 2 再放大到 1B 参数与机器人规划<Cite n={2} />。
+
+但“全局理解”和“密集理解”是两种能力<Cite n={1} />：
+
+- **全局理解**回答“这段视频在做什么”，对应动作分类、视频问答、动作预测；
+- **密集理解**回答“每个像素或每个 patch 是什么、有多远、下一帧会去哪里”，对应深度估计、语义分割、物体跟踪、视频对象分割。
+
+机器人操作同时需要两者：既要识别任务与物体，也要知道物体的精确边界、深度和运动轨迹。V-JEPA 2 在全局任务上很强，但论文发现它的特征图在密集任务上并不好用<Cite n={1} />。在冻结编码器 + 线性探针的协议下，V-JEPA 2 的 ViT-L 消融基线在 ADE20K 语义分割上只有 **22.2 mIoU**，NYUv2 深度误差为 **0.682 RMSE**<Cite n={1} />。这不是“稍微差一点”，而是特征里缺少可线性提取的局部空间结构。
+
+图像自监督路线正好相反。DINOv2、DINOv3 这类方法能给出高质量的密集特征，在分割、深度和跟踪上很强，但它们主要从图像学习，不能直接建模视频中的时间动态<Cite n={[1,6,7]} />。V-JEPA 2.1 的目标因此可以概括成一句话：**把视频 JEPA 的全局运动理解，与图像 SSL 的密集空间质量合到同一个编码器里**<Cite n={1} />。
+
+## 二、诊断：只监督 mask token，会把可见 token 变成“全局聚合器”
+
+先回顾 V-JEPA 的预训练目标。给定视频的两个视图，$x$ 是随机遮掉 patch 后的视图，$y$ 是完整视图。编码器 $E_\theta$ 处理 $x$，得到可见 token；这些 token 与一组可学习的 mask token $\Delta_y$ 拼接后送入预测器 $P_\phi$，去回归完整视图在 EMA 编码器 $E_{\bar\theta}$ 下的表征<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{predict}}
+=\frac{1}{|M|}\sum_{i\in M}
+\left\|P_\phi\left(E_\theta(x),\Delta_y\right)_i
+-\operatorname{sg}\left(E_{\bar\theta}(y)_i\right)\right\|_1.
+$$
+
+其中 $M$ 是被遮住的 patch 集合，$\operatorname{sg}(\cdot)$ 表示停止梯度，$\bar\theta$ 是编码器权重的指数滑动平均<Cite n={1} />。关键细节是：**损失只对 $M$ 里的 token 计算，不对 context token 计算**<Cite n={1} />。
+
+这带来一个激励问题。预测器对每个输入 token 都输出一个预测，但只有 mask token 的预测会被监督；可见 token 无论编码什么，都不直接影响损失<Cite n={1} />。于是模型可以把可见 token 的计算“省下来”，让它们专门聚合全局信息，以帮助预测被遮住的部分——论文把这种行为类比为 Vision Transformer 里的 register token<Cite n={1} />。全局信息聚合得越好，mask token 的预测可能越准；但局部空间信息没有被要求保留，特征图就会变得噪声大、边界碎<Cite n={1} />。
+
+### 2.1 Context Loss：把可见 token 也纳入监督
+
+验证这个假设的方法很直接：对 context token 也加一项预测损失<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{context}}
+=\frac{1}{|C|}\sum_{i\in C}\lambda_i
+\left\|P_\phi\left(E_\theta(x),\Delta_y\right)_i
+-\operatorname{sg}\left(E_{\bar\theta}(y)_i\right)\right\|_1,
+$$
+
+其中 $C$ 是 context token 集合，$\lambda_i$ 是每个 patch 的权重<Cite n={1} />。训练目标变成
+
+$$
+\mathcal{L}_{\text{dense}}=\mathcal{L}_{\text{predict}}+\mathcal{L}_{\text{context}}.
+$$
+
+只加这一项，效果就很明显：ADE20K 从 **22.2 提到 33.9 mIoU**，NYUv2 从 **0.682 降到 0.473 RMSE**；PCA 可视化里，狗头、车轮等语义部件开始映射到相同的主成分<Cite n={1} />。但代价同样明显：SSv2 从 **72.8 掉到 62.5**，ImageNet-1K 从 **82.2 掉到 72.6**<Cite n={1} />。原因不难理解：如果对所有 context token 一视同仁地施加 L1 回归，模型可能找到“复制 context 特征”之类的捷径，把表征推向局部平滑，反而损失全局语义<Cite n={1} />。所以 V-JEPA 2.1 不能只加一项损失，还需要后面的权重设计与深层监督。
+
+### 2.2 距离加权与 warmup：让 context loss 只“补局部”
+
+论文试了固定系数 $\lambda\in\{0,0.05,0.2,0.5,1.0\}$，发现 $\lambda$ 越大，ADE20K 分割越好，但 SSv2 动作识别越差<Cite n={1} />。这说明 context loss 的收益与风险都来自“约束有多强”。最终方案是**按到最近 mask token 的距离加权**<Cite n={1} />：
+
+$$
+\lambda_i=\frac{\lambda}{\sqrt{d_{\min}(i,M)}},
+$$
+
+其中 $d_{\min}(i,M)$ 是 context token $i$ 到最近的被遮住 token 的块距离<Cite n={1} />。离遮住区域越近的 context token，权重越大；离得远的 token 约束越弱。直觉是：**局部连续性主要发生在 mask 边界附近**，没必要把整张特征图都压平。
+
+此外，论文在第 50–100 个 epoch 对 $\lambda$ 做 warmup，先让模型学全局语义，再逐渐加密集约束<Cite n={1} />。最终配置对视频取 $\lambda=0.5$、对图像取 $\lambda=0.7$<Cite n={1} />。Table 2 的结果是：固定 $\lambda=0.5$ + warmup 可以到 32.2 mIoU / 61.5 SSv2，距离加权后到 **33.8 mIoU / 62.5 SSv2**，两项都优于固定系数版本；但相对 V-JEPA 2 的 72.8 SSv2 仍有明显差距，真正把全局性能拉回来的是下一节的深层监督<Cite n={1} />。
+
+## 三、方法：四个改动合起来才成立
+
+### 3.1 Deep Self-Supervision：不只监督最后一层
+
+V-JEPA 2.1 把编码器四个等间距层的输出（ViT-G 取第 12、24、36、48 层）在通道维拼接，经过一个轻量 MLP 融合并降维，再送入预测器<Cite n={1} />。预测器对四个层级分别输出预测，$\mathcal{L}_{\text{predict}}$ 与 $\mathcal{L}_{\text{context}}$ 在每一层都计算<Cite n={1} />。
+
+这个设计有两个直接作用<Cite n={1} />：
+
+1. **恢复全局性能**：context loss 单独使用时 SSv2 掉到 62.5；加上多层预测后回到 **72.1**，ImageNet-1K 回到 **80.8**；
+2. **让局部信息流向深层**：深层监督把密集约束“铺”到整个网络，而不是只在最后一层修补。论文的附录实验显示，使用深层监督后，密集任务不再依赖多尺度中间层特征，只用最后一层就能接近多层的效果<Cite n={1} />。
+
+预测器本身也比 V-JEPA 2 更大：**24 个 block**（V-JEPA 2 为 12 个），embedding 维度 384<Cite n={1} />。这部分的计算开销没有在论文里单独给出，但它显然不是“零成本加一个 loss”。
+
+### 3.2 Multi-Modal Tokenizer：图像不要再伪装成 16 帧视频
+
+V-JEPA 2 联合训练图像与视频时，用的是同一个 3D 卷积 patch embedding；图像被时间维复制成 16 帧静态视频<Cite n={1} />。这有两个问题：计算上把图像当视频算，浪费算力；表征上给模型一个错误偏见——图像被当成“没有运动的视频”<Cite n={1} />。V-JEPA 2.1 改成模态专用 tokenizer<Cite n={1} />：
+
+- 视频：$16\times16\times2$ 的 3D 卷积，tubelet 为 2 帧；
+- 图像：$16\times16$ 的 2D 卷积；
+- 编码器与预测器输入都加入一个**模态可学习 token**，显式告诉模型当前输入来自图像还是视频。
+
+这样图像按原生 2D 形式处理，不需要时间复制；模态 token 则帮助模型区分“静态外观线索”和“时间运动信息”<Cite n={1} />。在消融里，这一改动把 ADE20K 从 **40.8 提到 41.4 mIoU**，动作与物体识别基本不变<Cite n={1} />。
+
+### 3.3 数据：VisionMix163M
+
+V-JEPA 2 的 VideoMix22M 由四个视频源加一个 1M 图像的 ImageNet 子集组成。V-JEPA 2.1 换成 **VisionMix163M**，核心变化是<Cite n={1} />：
+
+- 用 **LVD-142M** 替换 1M ImageNet，图像从 1M 扩到 142M；
+- 提高 SSv2 采样权重（0.056 → 0.170），增加运动丰富的第一视角视频；
+- 提高 YT-1B 权重（0.188 → 0.720），利用其更异构的场景分布；
+- 降低 Kinetics（0.188 → 0.010）与 Howto100M（0.318 → 0.100）的权重。
+
+| 来源 | 样本数 | 类型 | 总时长 | V-JEPA 2 权重 | V-JEPA 2.1 权重 |
+|---|---:|---|---:|---:|---:|
+| SSv2 | 168K | 第一视角视频 | 168 h | 0.056 | 0.170 |
+| Kinetics | 733K | 第三视角视频 | 614 h | 0.188 | 0.010 |
+| Howto100M | 1.1M | 第三视角视频 | 134K h | 0.318 | 0.100 |
+| ImageNet | 1M | 图像 | — | 0.250 | 0 |
+| YT-1B | 19M | 第三视角视频 | 1.6M h | 0.188 | 0.720 |
+| LVD-142M | 142M | 精选图像 | — | — | — |
+
+训练时不在同一个 batch 里混图像和视频，而是把图像与视频分给不同的分布式 worker，每个 iteration 后聚合梯度；图像/视频比例由各自的 batch size 控制<Cite n={1} />。论文报告的最佳配置是全局 batch **128 个视频 clip（每个 16 帧）+ 2304 张图像**<Cite n={1} />。
+
+数据扩展的收益覆盖所有任务：SSv2 72.1 → 72.6、ImageNet 80.8 → 81.6、ADE20K 38.6 → 40.8、NYUv2 0.463 → 0.418 RMSE<Cite n={1} />。
+
+### 3.4 模型 scaling 与高分辨率 cooldown
+
+编码器从 ViT-L（300M）扩到 **ViT-G（2B）**，所有下游任务都明显提升：SSv2 72.6 → 76.1、ImageNet 81.6 → 84.8、ADE20K 41.4 → 47.1、NYUv2 0.415 → 0.365 RMSE<Cite n={1} />。
+
+训练分两段<Cite n={1} />：
+
+- **主阶段**：135K iterations，视频 16 帧、256×256，图像 256×256；
+- **cooldown 阶段**：12K iterations，视频升到 64 帧、384×384，图像升到 512×512。
+
+cooldown 把 SSv2 推到 **77.7**、ImageNet **85.5**、ADE20K **47.9**、NYUv2 **0.307**<Cite n={1} />。深度估计的收益尤其大（0.365 → 0.307），说明高分辨率对几何细节很关键。
+
+最后，论文把 2B 的 ViT-G 蒸馏到 **ViT-L（300M）** 与 **ViT-B（80M）**<Cite n={1} />。蒸馏沿用 JEPA 损失，但把 EMA teacher 换成冻结 teacher，只在最后一层计算损失，不使用深层自监督，预测器缩到 12 层；学生编码器另有一份 EMA 副本作为最终发布模型<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig4-architecture.svg" alt="V-JEPA 2.1 架构：图像走 2D 卷积、视频走 3D 卷积，加入模态嵌入与 3D RoPE；x-encoder 处理可见 token，输出多层表征并由 MLP 融合；context token 与 mask token 拼接后送入多层预测器；训练同时计算 mask token 的预测损失和距离加权的 context 损失，目标来自 y-encoder 的多层输出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2.1 架构：图像走 2D 卷积、视频走 3D 卷积，加入模态嵌入与 3D RoPE；x-encoder 处理可见 token，输出多层表征并由 MLP 融合；context token 与 mask token 拼接后送入多层预测器；训练同时计算 mask token 的预测损失和距离加权的 context 损失，目标来自 y-encoder 的多层输出</span>
+    <span className="figure-caption-source">图源：Meta FAIR，<em>V-JEPA 2.1: Unlocking Dense Features in Video Self-Supervised Learning</em>（arXiv:2603.14482）Figure 4</span>
+  </figcaption>
+</figure>
+
+### 3.5 消融：每个改动各自贡献多少
+
+论文在 ViT-L 上逐项加组件，结果如下<Cite n={1} />：
+
+| 配置 | IN1K Acc. | SSv2 Acc. | NYUv2 RMSE ↓ | ADE20K mIoU |
+|---|---:|---:|---:|---:|
+| V-JEPA 2 | 82.2 | 72.8 | 0.682 | 22.2 |
+| + Context Loss | 72.6 | 62.5 | 0.474 | 33.8 |
+| + Multi-level Pred. | 80.8 | 72.1 | 0.463 | 38.6 |
+| + VisionMix | 81.6 | 72.6 | 0.418 | 40.8 |
+| + Multi-modal Tok. | 81.6 | 72.6 | 0.415 | 41.4 |
+| + Model Scaling | 84.8 | 76.1 | 0.365 | 47.1 |
+| + Cool-down | 85.5 | 77.7 | 0.307 | 47.9 |
+
+这张表最值得读的是第二行与第三行：**context loss 单独使用会让全局任务明显退化，多层预测把它拉回来，同时继续提升密集任务**<Cite n={1} />。换句话说，V-JEPA 2.1 不是“加一个 loss 就变好”，而是“加一个 loss 后必须补上深层监督，配方才闭合”。
+
+<figure className="my-6">
+  <img src="./fig5-ablation.svg" alt="V-JEPA 2.1 训练配方的逐项消融：从 V-JEPA 2 的 22.2 mIoU / 72.8 SSv2 出发，加入 context loss 后分割升到 33.8 但分类掉到 62.5；加入深层自监督后分割 38.6、分类回到 72.1；再叠加数据、tokenizer、模型 scaling 与高分辨率退火，最终达到 47.9 mIoU / 77.7" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2.1 训练配方的逐项消融：从 V-JEPA 2 的 22.2 mIoU / 72.8 SSv2 出发，加入 context loss 后分割升到 33.8 但分类掉到 62.5；加入深层自监督后分割 38.6、分类回到 72.1；再叠加数据、tokenizer、模型 scaling 与高分辨率退火，最终达到 47.9 mIoU / 77.7</span>
+    <span className="figure-caption-source">图源：Meta FAIR，<em>V-JEPA 2.1: Unlocking Dense Features in Video Self-Supervised Learning</em>（arXiv:2603.14482）Figure 5</span>
+  </figcaption>
+</figure>
+
+## 四、实验结果：密集任务补课，全局任务守住
+
+<figure className="my-6">
+  <img src="./fig2-benchmarks.svg" alt="V-JEPA 2.1 ViT-G 在密集与全局任务上的相对提升：NYUv2 深度误差降低 52%，Ego4D 短期交互预测从 6.02 提到 7.71，DAVIS 跟踪提升 31%，ADE20K 分割提升 96%；SSv2、EK100、K400、IN1K 等全局任务与 V-JEPA 2 及此前冻结骨干 SOTA 对比" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">V-JEPA 2.1 ViT-G 在密集与全局任务上的相对提升：NYUv2 深度误差降低 52%，Ego4D 短期交互预测从 6.02 提到 7.71，DAVIS 跟踪提升 31%，ADE20K 分割提升 96%；SSv2、EK100、K400、IN1K 等全局任务与 V-JEPA 2 及此前冻结骨干 SOTA 对比</span>
+    <span className="figure-caption-source">图源：Meta FAIR，<em>V-JEPA 2.1: Unlocking Dense Features in Video Self-Supervised Learning</em>（arXiv:2603.14482）Figure 2</span>
+  </figcaption>
+</figure>
+
+### 4.1 短期交互预测与动作预测
+
+**Ego4D STA** 要求模型在看到当前帧后，预测下一个交互物体的边界框、名词类别、动作动词，以及距离接触还有多少秒<Cite n={1} />。这是一个同时考局部定位、语义理解与时间推理的任务，正好对应 V-JEPA 2.1 想补的密集能力<Cite n={1} />。
+
+| 方法 | 参数量 | mAP All |
+|---|---:|---:|
+| STAformer（此前 SOTA） | — | 5.67 |
+| V-JEPA 2 ViT-g | 1B | 6.02 |
+| V-JEPA 2.1 ViT-g | 1B | 6.75 |
+| **V-JEPA 2.1 ViT-G** | **2B** | **7.71** |
+
+论文报告这比此前最好的任务专用方法相对提升约 **35%**，并且边界框 AP 达到 50.7，超过 DINOv3 ViT-7B<Cite n={1} />。提升主要来自“下一个动作”和“接触时间”两项，说明密集特征不仅让定位更准，也让模型对“何时发生”更敏感<Cite n={1} />。
+
+**EPIC-KITCHENS-100 动作预测**要求在动作发生前 1 秒的上下文上预测 verb、noun 与 action<Cite n={1} />：
+
+| 方法 | 参数量 | Verb | Noun | Action |
+|---|---:|---:|---:|---:|
+| PlausiVL | 8B | 55.6 | 54.2 | 27.6 |
+| V-JEPA 2 ViT-g | 1B | 63.6 | 57.1 | 39.7 |
+| V-JEPA 2.1 ViT-g | 1B | 63.6 | 56.2 | 38.4 |
+| **V-JEPA 2.1 ViT-G** | **2B** | **64.3** | **59.9** | **40.8** |
+
+这里有一个必须诚实指出的细节：**同样是 1B，V-JEPA 2.1 的 action Recall@5 是 38.4，反而低于 V-JEPA 2 的 39.7**；只有扩到 2B 才以 40.8 超过前代<Cite n={1} />。论文的表述是“1B 规模可比，2B 规模取得新 SOTA”，这更像是 scaling 带来的收益，而不是密集损失在动作预测上的直接胜利<Cite n={1} />。
+
+### 4.2 深度、分割与视频对象分割
+
+密集任务用冻结编码器 + 线性探针评估，不微调编码器<Cite n={1} />。结果如下<Cite n={1} />：
+
+| 方法 | 参数量 | NYUv2 RMSE ↓ | KITTI RMSE ↓ | ADE20K mIoU | Cityscapes mIoU | VOC12 mIoU | DAVIS J&F | YT-VOS J&F |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| V-JEPA 2 ViT-g | 1B | 0.642 | 4.650 | 24.4 | 45.9 | 63.9 | 52.5 | 53.7 |
+| V-JEPA 2.1 ViT-g | 1B | 0.350 | 2.601 | 47.8 | 71.8 | 84.7 | 68.1 | 72.3 |
+| V-JEPA 2.1 ViT-G | 2B | **0.307** | 2.461 | 47.9 | 73.5 | 85.0 | 69.0 | 72.7 |
+| DINOv3 ViT-7B | 7B | 0.309 | **2.346** | **55.9** | **81.1** | **86.6** | **71.1** | **74.1** |
+
+表中粗体为该列最好结果，几个结论需要分开看<Cite n={1} />：
+
+- **深度估计是明确的强项**：NYUv2 0.307 超过 DINOv3 ViT-7B 的 0.309，而且参数量只有 2B；相比 V-JEPA 2 的 0.642 是数量级式的改善。
+- **语义分割进步很大，但仍落后图像专精模型**：ADE20K 从 24.4 提到 47.9，翻了一倍；但 DINOv3 ViT-7B 仍有 55.9，Cityscapes 的差距更大（73.5 vs 81.1）。论文把原因归结为 VisionMix 中“杂乱场景”相对较少，限制了细粒度分割的暴露<Cite n={1} />。
+- **视频对象分割体现时间一致性**：DAVIS 69.0、YouTube-VOS 72.7，已经接近 DINOv3，说明特征在跨帧匹配上是稳定的<Cite n={1} />。
+
+这也解释了论文标题里的“dense features”：它不是单纯指“分割分数高”，而是指特征在**空间上结构化、语义上连贯、时间上一致**<Cite n={1} />。深度和 VOS 的强项，正好对应几何结构与时间一致性；语义分割的短板，则说明“密集”并不自动等于“类别级语义细”。
+
+### 4.3 全局分类与视频问答
+
+V-JEPA 2.1 在 2B 规模上没有为了密集任务牺牲全局任务<Cite n={1} />：
+
+| 方法 | 参数量 | SSv2 | Diving-48 | K400 | IN1K |
+|---|---:|---:|---:|---:|---:|
+| V-JEPA 2 ViT-g | 1B | 77.3 | 90.2 | 87.3 | 85.1 |
+| V-JEPA 2.1 ViT-g | 1B | 76.9 | 89.0 | 87.0 | 84.8 |
+| **V-JEPA 2.1 ViT-G** | **2B** | **77.7** | 89.2 | **87.7** | **85.5** |
+
+同样地，1B 的 V-JEPA 2.1 在 SSv2、Diving-48、K400、IN1K 上都略低于 V-JEPA 2；2B 在 SSv2、K400、IN1K 上超过前代，Diving-48 仍略低（89.2 vs 90.2）<Cite n={1} />。这说明 context loss 的“密集化”确实有全局代价，配方靠更大的模型与更深监督把它补回来，而不是无损转换。
+
+视频问答方面，论文把 V-JEPA 2.1 编码器接到 Llama 3.1 8B 上，用相同的过滤后 PerceptionLM 数据训练，和同数据重训的 V-JEPA 2 对比<Cite n={1} />：
+
+| 基准 | V-JEPA 2 ViT-g384 | V-JEPA 2.1 ViT-G384 |
+|---|---:|---:|
+| PerceptionTest | 80.1 | **83.1** |
+| MVP（paired acc） | 40.9 | **43.2** |
+| TempCompass（multi-choice） | 74.1 | 74.0 |
+| TemporalBench（MBA-short QA） | **32.3** | 28.5 |
+| TOMATO | **41.4** | 38.0 |
+| TVBench | 62.6 | **62.8** |
+| MVBench | 73.3 | **75.4** |
+| 平均 | 57.8 | **57.9** |
+
+平均只高 0.1 分，但结构上有得有失：PerceptionTest、MVP、MVBench 更好，TemporalBench、TOMATO 更差<Cite n={1} />。论文的解释是后两者更依赖短视频里的运动事件理解，而 V-JEPA 2.1 的密集特征偏向空间结构<Cite n={1} />。另外，这个对比使用的是 72.5M 对齐样本，少于 V-JEPA 2 原论文的 88.5M，因此不能把差距全部归因于编码器<Cite n={1} />；PerceptionTest 的测试服务器已停用，论文改用验证集口径，跨表比较也要留意<Cite n={1} />。
+
+## 五、机器人：密集特征如何变成抓取成功率
+
+V-JEPA 2.1 没有重新设计动作条件世界模型，而是直接复用 V-JEPA 2-AC 的协议：冻结视频编码器，训练一个 24 层、约 300M 参数的 frame-causal 动作条件预测器，用 teacher forcing + 两步 rollout 损失在 DROID 上训练<Cite n={[1,2,9]} />。然后在真实桌面 Franka Panda 机械臂上零样本部署，用 MPC + CEM 做规划<Cite n={1} />。
+
+| 方法 | CEM 样本 | 迭代 | Horizon | 单次规划时间 | Reach | Grasp | Pick-and-Place |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| V-JEPA 2-AC | 800 | 10 | 1 | 3 s | 100% | 60% | 80% |
+| V-JEPA 2.1（同配置） | 800 | 10 | 1 | 3 s | 100% | 70% | 80% |
+| **V-JEPA 2.1（长 rollout）** | **300** | **15** | **8** | **14 s** | **100%** | **80%** | **80%** |
+
+同配置下抓取从 **60% 提到 70%**；把规划 horizon 拉到 8 步、同时减少 CEM 样本后，抓取到 **80%**，论文摘要把这一最好配置概括为相对 V-JEPA 2-AC 提升 **20%**（成功率 60% → 80%）<Cite n={1} />。一个有意思的发现是：V-JEPA 2 在更长 horizon 下成功率反而下降，而 V-JEPA 2.1 能利用更长的 rollout<Cite n={1} />。作者认为这是因为密集特征更好地编码了深度信息，抓取杯子这类需要沿相机深度轴推理的动作因此受益<Cite n={1} />。
+
+但失败模式也很具体：Pick-and-Place 与 Grasp 的失败主要不是空间理解错误，而是**夹爪动作规划错误**——比如过早闭合夹爪，或者在移动中略微张开导致物体掉落<Cite n={1} />。这说明密集特征改善了“看见与定位”，但没有自动解决“精细操作控制”。
+
+导航任务进一步验证了特征的通用性。论文在 V-JEPA 2.1 表征上训练一个条件扩散 Transformer（CDiT），用 CEM 采样 2 秒、4 FPS 的候选轨迹，在 3-DoF 动作空间里规划<Cite n={[1,8]} />。结果如下<Cite n={1} />：
+
+| 方法 | 规划时间 | Tartan Drive ATE ↓ | Scand ATE ↓ | Sacson ATE ↓ | 平均 ATE ↓ |
+|---|---:|---:|---:|---:|---:|
+| NWM（SD-VAE） | 103.2 s | 5.831 | 1.113 | 4.037 | 3.032 |
+| V-JEPA 2.1 ViT-g | **10.6 s** | 5.758 | 1.094 | 3.904 | **2.975** |
+| V-JEPA 2.1 ViT-G | **10.6 s** | **5.687** | **1.038** | 4.054 | 2.990 |
+
+规划速度快了约 **10×**，精度不降反升<Cite n={1} />。技术上有一个值得记住的坑：V-JEPA 2.1 的表征维度至少是 SD-VAE 的 80 倍，直接在高维嵌入空间做扩散、向任意方向加噪，很容易把样本推出数据流形；论文的解决办法是**预测干净表征而不是噪声**，并用 DDIM 替代 DDPM 以降低随机性<Cite n={1} />。此外只需要 8 步去噪，而 SD-VAE 的最佳配置要 128 步<Cite n={1} />。
+
+## 六、与 V-JEPA 2、LeJEPA、SADL 的关系
+
+### 6.1 V-JEPA 2 → 2.1：同一框架，不同监督覆盖
+
+| 维度 | V-JEPA 2 | V-JEPA 2.1 |
+|---|---|---|
+| 预训练损失 | 只监督 mask token | mask token + 距离加权 context token |
+| 监督层级 | 最后一层 | 4 层（3 个中间层 + 输出层） |
+| 图像/视频 tokenizer | 单一 3D 卷积，图像复制成 16 帧 | 2D 图像卷积 + 3D 视频卷积 + 模态 token |
+| 预训练数据 | VideoMix22M（含 1M ImageNet） | VisionMix163M（LVD-142M，无 ImageNet） |
+| 模型规模 | ViT-g 1B | ViT-g 1B / ViT-G 2B |
+| 蒸馏 | — | ViT-L 300M / ViT-B 80M |
+| 主要卖点 | 全局理解 + 机器人规划 | 密集特征 + 全局理解 + 机器人/导航 |
+
+最核心的差别不是架构，而是**损失覆盖范围**<Cite n={[1,2]} />。V-JEPA 2 证明了“在潜空间预测被遮住部分”可以扩展到 1B 参数和机器人规划；V-JEPA 2.1 则指出，这个目标对“可见部分”没有约束，因而不能自动得到好的密集特征。这是一个很典型的“目标函数决定了表征把算力花在哪里”的案例。
+
+### 6.2 与 LeJEPA：一个改“损失施加位置”，一个改“防崩塌机制”
+
+[LeJEPA](/papers/lejepa) 关心的是 JEPA 的另一个问题：防崩塌依赖 stop-gradient、EMA、predictor 等启发式，缺少可证明的目标；它提出 SIGReg，把表征约束到各向同性高斯，并给出线性时间/内存的统计检验<Cite n={5} />。
+
+V-JEPA 2.1 与 LeJEPA 是**正交**的两条线<Cite n={[1,5]} />：
+
+- V-JEPA 2.1 的方法描述里没有使用 SIGReg，仍使用 stop-gradient 与 EMA teacher；
+- 它改的是“损失施加在哪些 token、哪些层”，而不是“如何约束表征分布”；
+- 论文在 JEPA 的预备知识部分把 LeJEPA 列为显式正则化路线之一，但没有做两者的联合实验<Cite n={1} />。
+
+因此不能把 V-JEPA 2.1 说成“LeJEPA 的工程实现”，也不能说它解决了 JEPA 的理论问题。它解决的是一个更具体的经验问题：**mask-only 监督不足以逼出局部结构**。
+
+### 6.3 与 SADL：都在问“梯度送到哪里”，但诊断不同
+
+[SADL](/papers/sadl) 从“需求–供给”几何分析 JEPA 的表征崩塌：编码器表征可能从初始化起就被跨样本共享分量主导，而 BN projector 会让末端正则的梯度在共享方向上消失<Cite n={10} />。它关心的是**表征崩塌**。
+
+V-JEPA 2.1 关心的是**损失覆盖不足**：context token 没有被监督，模型可以把它们当成全局聚合器，局部信息因此不被编码<Cite n={1} />。两者都在问“目标函数把梯度送到哪里”，但结论与干预不同：
+
+- SADL 在编码器侧补一个条件性的供给约束，防止共享分量压扁样本差异；
+- V-JEPA 2.1 把监督扩展到可见 token 与中间层，迫使局部信息进入表征。
+
+论文没有做 V-JEPA 2.1 + SADL 的联合实验，所以不能声称两者叠加一定更好；可确定的是，它们针对的是不同的失效模式<Cite n={[1,10]} />。
+
+## 七、局限与批判
+
+1. **语义分割仍明显落后图像专精模型**。ADE20K 47.9 vs DINOv3 ViT-7B 55.9，Cityscapes 73.5 vs 81.1；论文自己把原因归于预训练数据中杂乱场景不足<Cite n={[1,6]} />。这说明“视频自监督 + 密集损失”还没有在类别级分割上全面替代图像 SSL。
+
+2. **1B 模型上并非全面超越 V-JEPA 2**。SSv2 76.9 vs 77.3、Diving-48 89.0 vs 90.2、K400 87.0 vs 87.3、IN1K 84.8 vs 85.1、EK100 action 38.4 vs 39.7<Cite n={1} />。V-JEPA 2.1 的领先主要出现在 2B 模型上，因此“2.1 更好”要附上规模条件。
+
+3. **密集损失有真实的全局代价**。context loss 单独使用会让 SSv2 掉 10.3 分、IN1K 掉 9.6 分，必须靠深层监督、距离加权、warmup 和更大模型补回来<Cite n={1} />。这是一套调参敏感、组件相互依赖的配方，不是即插即用的损失。
+
+4. **视频问答的收益不均匀**。平均只从 57.8 到 57.9，TemporalBench 与 TOMATO 反而下降；而且对齐数据量（72.5M）少于 V-JEPA 2 原论文（88.5M），对比并非完全同条件<Cite n={1} />。
+
+5. **机器人证据仍是“存在性证明”**。只有桌面 Franka、并行夹爪、杯子抓取与放置，每个技能 10 次试验，单一实验室；失败主要来自夹爪动作规划，而不是空间理解<Cite n={1} />。60% → 80% 的提升不能直接外推到其他机器人、物体或任务。
+
+6. **导航的动作空间被简化**。规划只在 3-DoF（平移 + 偏航）、2 秒 horizon 上进行，依赖图像目标；这离开放世界、长程、语言条件导航还有距离<Cite n={1} />。
+
+7. **高维潜空间扩散并不好训**。论文需要“预测干净表征 + DDIM”才能稳定，说明直接在 V-JEPA 2.1 的 80× 高维嵌入上做生成式世界模型仍有工程门槛<Cite n={1} />。
+
+8. **预训练成本未披露**。论文给出 135K + 12K iterations、2B 参数、VisionMix163M，但没有报告 GPU hours、能耗或数据许可细节；这让“可复现的规模化成本”无法评估<Cite n={1} />。
+
+9. **评测口径需要谨慎横向比较**。不同模型的 attentive probe、输入分辨率、是否使用中间层、训练数据都不同；论文自己也指出 DINOv3 的 probe 带有额外位置嵌入与 3D RoPE<Cite n={[1,6]} />。表里的分数适合看趋势，不适合当作严格排名。
+
+10. **蒸馏仍保留差距**。ViT-L 蒸馏后在 ADE20K 上是 46.7，低于教师 47.9；SSv2 76.5 也低于 77.7<Cite n={1} />。小模型适合部署，但不是“无损压缩”。
+
+## 八、常见误解 FAQ
+
+**Q1：V-JEPA 2.1 是不是 V-JEPA 3？**
+
+不是。它沿用 V-JEPA 2 的 mask-denoising 框架、编码器/预测器结构和机器人 AC 协议，主要改的是损失覆盖、监督层级、tokenizer 与数据/模型规模<Cite n={[1,2]} />。把它理解为“V-JEPA 2 的密集特征增强版”更准确。
+
+**Q2：为什么只加 context loss，SSv2 会掉这么多？**
+
+因为对全部 context token 一视同仁地做 L1 回归，会把表征推向局部平滑，甚至出现“复制 context 特征”的捷径；全局语义因此受损<Cite n={1} />。距离加权、warmup 与深层监督都是为了在“补局部”和“保全局”之间找平衡。
+
+**Q3：dense features 和像素重建有什么区别？**
+
+V-JEPA 2.1 仍然在**表征空间**预测，不重建像素<Cite n={1} />。像素重建会把算力花在不可预测的纹理细节上；潜空间预测只要求预测目标编码器的表征，因此更关注语义与结构。代价是表征可能丢掉对精细操作重要的像素级细节，这也是机器人夹爪控制仍会失败的原因之一<Cite n={1} />。
+
+**Q4：它和 DINOv3 谁更强？**
+
+取决于任务。V-JEPA 2.1 在 NYUv2 单目深度（0.307 vs 0.309）和视频运动理解（SSv2 77.7）上更强，且能处理视频时间动态；DINOv3 在 ADE20K、Cityscapes 语义分割和 DAVIS/YT-VOS 上仍领先<Cite n={[1,6]} />。两者训练数据、模态与 probe 协议不同，不能简单说“谁替代谁”。
+
+**Q5：机器人抓取提升 20% 可信吗？**
+
+论文的 20% 对应成功率从 60% 到 80%，来自桌面 Franka 的杯子抓取/放置，每个技能 10 次试验<Cite n={1} />。它证明了密集特征对深度推理有帮助，但样本量小、任务窄、单实验室，应该当作方向性证据而不是通用机器人性能承诺。
+
+**Q6：V-JEPA 2.1 用上了 LeJEPA 的 SIGReg 吗？**
+
+没有。V-JEPA 2.1 的方法描述里仍是 stop-gradient 与 EMA，LeJEPA 只是在 JEPA 预备知识里被列为显式正则化路线<Cite n={[1,5]} />。两者的结合是开放问题，论文没有做联合实验。
+
+## 小结
+
+- V-JEPA 2 的 mask-only 损失让可见 token 缺少编码局部空间的激励，导致密集任务特征噪声大；这是 V-JEPA 2.1 的出发点<Cite n={1} />。
+- V-JEPA 2.1 把预测损失扩展到全部 token，用距离加权 context loss 补局部，用四层深层监督把全局性能拉回来，再用 2D/3D 双 tokenizer、VisionMix163M、2B 模型与高分辨率 cooldown 放大收益<Cite n={1} />。
+- 结果上，密集任务提升最大：NYUv2 0.642 → 0.307 RMSE，ADE20K 24.4 → 47.9 mIoU，DAVIS 52.5 → 69.0 J&F；2B 上全局任务守住并小幅提升：SSv2 77.7、K400 87.7、IN1K 85.5<Cite n={1} />。
+- 机器人上，密集特征让真实 Franka 抓取从 60% 提到 70%（同配置）或 80%（长 rollout），导航规划快 10×；但失败仍集中在夹爪控制，说明“看得细”不等于“操作准”<Cite n={1} />。
+- 边界同样明确：1B 模型并非全面超越 V-JEPA 2，语义分割仍落后 DINOv3，视频问答有得有失，机器人证据仍是小样本存在性证明<Cite n={[1,6]} />。
+- 与 [LeJEPA](/papers/lejepa)、[SADL](/papers/sadl) 的关系是互补而非替代：前者改防崩塌机制，后者分析表征崩塌几何，V-JEPA 2.1 改损失覆盖范围<Cite n={[1,5,10]} />。
+
+## 参考资料
+
+<References>
+1. Mur-Labadia, L., Muckley, M., Bar, A., Assran, M., Sinha, K., Rabbat, M., LeCun, Y., Ballas, N., Bardes, A. (2026). *V-JEPA 2.1: Unlocking Dense Features in Video Self-Supervised Learning*. arXiv: [2603.14482](https://arxiv.org/abs/2603.14482)；代码 [github.com/facebookresearch/vjepa2](https://github.com/facebookresearch/vjepa2)。—— 主论文：mask-only 诊断、context loss、深层自监督、多模态 tokenizer、VisionMix163M、ViT-G 2B、蒸馏、机器人/导航实验、Figures 1/2/4/5 与 Tables 1–11。
+2. Assran, M., Bardes, A., Fan, D., Garrido, Q., Howes, R., Muckley, M., Rizvi, A., Roberts, C., Sinha, K., Zholus, A. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985). —— 前代模型：1B 视频 JEPA、62 小时 DROID 动作条件后训练、机器人 MPC 规划；站内精读见 [V-JEPA 2](/papers/v-jepa-2)。
+3. Bardes, A., Garrido, Q., Ponce, J., Chen, X., Rabbat, M., LeCun, Y., Assran, M., Ballas, N. (2024). *Revisiting Feature Prediction for Learning Visual Representations from Video*. arXiv: [2404.08471](https://arxiv.org/abs/2404.08471). —— V-JEPA 的视频特征预测目标与 masking 策略来源。
+4. Assran, M., Duval, Q., Misra, I., Bojanowski, P., Vincent, P., Rabbat, M., LeCun, Y., Ballas, N. (2023). *Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture*. CVPR 2023, arXiv: [2301.08243](https://arxiv.org/abs/2301.08243). —— I-JEPA 与图像掩码表征预测，JEPA 路线的源头之一。
+5. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544). —— SIGReg 与各向同性高斯目标；与 V-JEPA 2.1 的 stop-gradient/EMA 路线形成对照；站内精读见 [LeJEPA](/papers/lejepa)。
+6. Siméoni, O., Vo, H., Rose, M., Su, Y., Garrido, Q., Oquab, M., Bojanowski, P., Joulin, A. et al. (2025). *DINOv3*. arXiv: [2508.10104](https://arxiv.org/abs/2508.10104). —— 图像 SSL 的密集特征与分割/深度强基线，V-JEPA 2.1 的主要对照。
+7. Oquab, M., Darcet, T., Moutakanni, T., Vo, H., Szafraniec, M., Khalidov, V., Fernandez, P., Haziza, D., Massa, F., El-Nouby, A. et al. (2023). *DINOv2: Learning Robust Visual Features without Supervision*. arXiv: [2304.07193](https://arxiv.org/abs/2304.07193). —— LVD-142M 图像数据来源与图像 SSL 密集特征基线。
+8. Bar, A., Zhou, G., Tran, D., Darrell, T., LeCun, Y. (2025). *Navigation World Models*. CVPR 2025, arXiv: [2412.03572](https://arxiv.org/abs/2412.03572). —— NWM 导航世界模型与 SD-VAE 基线，V-JEPA 2.1 导航实验的对照。
+9. Khazatsky, A., Pertsch, K., Nair, S., Balakrishna, A., Dasari, S., Karamcheti, S. et al. (2024). *DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset*. arXiv: [2403.12945](https://arxiv.org/abs/2403.12945). —— 机器人动作条件后训练数据来源。
+10. Sun, J., Feng, Y., Liu, M., Xu, H., Ye, L., Han, Z., Bai, H., Zhang, Y., Zhao, H., Zhang, G. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596). —— JEPA 表征崩塌的需求–供给几何分析；站内精读见 [SADL](/papers/sadl)。
+</References>

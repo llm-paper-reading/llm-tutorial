@@ -1,0 +1,222 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Vidu S3：实时交互、编辑与代码驱动游戏
+
+视频生成模型通常有两个限制：**离线**（生成一段固定视频）和**被动**（只能接受一次性 prompt）。Sora 报告把视频生成视为「世界模拟器」<Cite n={8} />，但主流系统仍以离线生成为主；Vidu S3 想把它变成**实时、可交互、可编辑、可被代码驱动**的系统<Cite n={1} />。
+
+论文先用一个简单的需求模型论证这件事为什么重要：若每个用户对实时交互内容的需求为 $\alpha$、对离线视频的需求为 $\beta$，离线视频可以被重复观看和分享，其生成需求大致按 $\beta N/m$ 增长（$m$ 为平均观看次数）；当 $\alpha\approx\beta$ 且 $m>100$ 时，实时交互生成的总需求远大于离线生成<Cite n={1} />。这不是严格的产业测算，但它点明了 S3 的产品假设：**交互本身会创造新的视频需求，而不是只替代离线创作**。
+
+Vidu S3 不是一个模型，而是一个家族：
+
+| 模型 | 任务定义 | 输入 | 输出 |
+|---|---|---|---|
+| **Vidu S3-Avatar** | 角色在直播流中听指令做事 | 语音、文本指令、首帧、可选视觉参考 | 带同步语音驱动的角色视频 chunk |
+| **Vidu S3-Editing** | 对到达的视频流做指令/参考编辑 | 源视频流、编辑指令、可选参考图 | 保持源运动与时序的编辑后视频 |
+| **Vidu S3-Game** | 把游戏描述变成可玩世界 | 游戏描述、玩家操作、风格参考 | 代码定义玩法，流式模型渲染画面 |
+
+三者共享 **130B+ MoE 骨干**，在**消费级 GPU** 上实时输出 **1080p** 视频，并支持左右眼同步的立体视图<Cite n={1} />。这篇精读按「任务定义 → 共享流式架构 → 训练与数据 → 实时推理栈 → 评测 → 局限」展开。
+
+> 📌 前置：扩散 Transformer 的基础见 [DiT 与 Sora](/papers/dit-sora)，扩散采样的概率视角见 [DDPM](/papers/ddpm)。Vidu S3 的流式化建立在因果化与少步蒸馏之上，读的时候可以把它看成「DiT + 自回归 KV cache + 分布匹配蒸馏」的系统工程。
+
+<figure className="my-6">
+  <img src="./fig-1-overview.png" alt="Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 一、三个任务：同一骨干上的三种「流式条件生成」
+
+### 1.1 S3-Avatar：把对话、动作与参考图接进视频流
+
+S3-Avatar 的目标是「让角色在视频里听指令做事」：用户可以要求角色拿起物体、换衣服、走到新背景，或执行一串有先后顺序的动作，而视频生成不中断<Cite n={1} />。它承接 Vidu S1/S2 的语音驱动头像路线，但把交互从「说一句话」扩展到**流式多轮指令 + 参考图切换**<Cite n={[1,2]} />。
+
+工程上，Avatar 不是一个端到端大模型独揽全部工作，而是一个 **agentic system**：VLM agent 负责意图识别、状态感知与长程任务规划；Omni 对话模型生成角色要说的话；状态机把计划、角色姿态、手持道具、场景描述与当前参考图合成每一段视频的 visual prompt<Cite n={1} />。首帧作为整个会话的持久外观参考，参考图更新则被状态机当作「待提交事务」处理——只有生成器的确认与预期参考集匹配时才正式生效<Cite n={1} />。
+
+这套设计的价值在于**把「交互逻辑」与「视觉生成」解耦**：VLM 可以规划「先站起、再放下书、拿起扇子、开始跳舞」，状态机负责记录角色是否已经处于坐姿、哪只手空着，视频模型只负责把当前段落渲染出来<Cite n={1} />。代价是系统链路很长，任何一环的延迟都会叠加到端到端响应上。
+
+### 1.2 S3-Editing：帧对齐的流式视频编辑
+
+S3-Editing 处理**输入视频流**，在同一个模型里覆盖六类能力：服装替换、风格迁移、背景替换、主体替换、局部编辑（增删改）与视觉特效<Cite n={1} />。它复用 Avatar 的 DiT 骨干但去掉音频条件，源视频提供需要保留的内容与运动，文本指令和可选参考图指定要改什么<Cite n={1} />。
+
+关键机制是 **frame-aligned attention**：每个目标帧只 attend 到同一时间索引的源视频 token，而参考图作为全片共享的视觉条件<Cite n={1} />。这样源视频的运动与时序被硬约束住，模型只被允许改变外观；源音频也原样保留<Cite n={1} />。与 Avatar 一样，编辑按 chunk 流式生成，再用一步超分细化。
+
+### 1.3 S3-Game：代码定义玩法，模型定义画面
+
+S3-Game 是最特别的一个。它把游戏拆成两层<Cite n={1} />：
+
+1. **coding agent** 根据游戏描述初始化场景与规则，并在游玩过程中持续写/改游戏代码；
+2. **game engine** 执行代码，渲染低多边形、低分辨率的 RGB 画面，携带场景布局、角色运动、相机轨迹与服装基础色；
+3. **流式视频渲染器**以这帧 RGB 为几何/运动条件，以一张独立风格图为外观条件，实时生成带纹理与光照的画面；
+4. 左右眼画面由引擎同步渲染后拼在一起，渲染器一次处理立体对。
+
+三个专职 agent 分别负责叙事（写下一段剧情与角色）、角色扮演（驱动 NPC 对话与决策）、代码精修（把新需求翻译成增量 patch）；patch 原地生效、不重置会话，世界状态跨场景保留<Cite n={1} />。这使 S3-Game 不是「生成一段游戏视频」，而是**代码负责逻辑、视频模型负责观感**的闭环。
+
+值得注意的是，论文明确说引擎输出的是 **low-fidelity RGB**，而不是深度图或语义分割图。原因是深度图不描述服装颜色与材质，语义分割会让不同服装的角色共享同一标签，而 RGB 代理能把「中途入场角色」的基础颜色也带进来<Cite n={1} />。这是一个很务实的选择：把「几何与身份」交给引擎，把「纹理与光照」交给生成模型。
+
+## 二、共享架构：块因果流式 DiT
+
+### 2.1 多模态 token 化与联合注意力
+
+Avatar 的流式架构把视频、语音、文本分别投影成 token，再用 **block-causal joint attention** 混合三路信息<Cite n={1} />。视频流走带噪 latent，语音流由外部语音经 **Wav2Vec2** 语义特征与 **DAC** latent 组合而成，文本流由 **T5 Gemma** 编码；首帧、参考图与扩散时间步作为额外条件进入网络<Cite n={1} />。
+
+DiT 的 FFN 结构<Cite n={3} />是刻意不对称的：视频流第一个 block 用 dense FFN，后续 block 换成稀疏 MoE；音频与文本流全程 dense<Cite n={1} />。这符合参数预算的分配逻辑——视频 token 最多、最需要容量，语音与文本 token 较少且语义更稳定。
+
+<figure className="my-6">
+  <img src="./fig-4-avatar-arch.svg" alt="Vidu S3-Avatar 流式架构：视频、语音、文本分别经 token projection 进入 DiT；视频流由参考 latent 图、带噪 latent 帧与扩散时间步条件化，语音流由外部语音经 DAC 与 Wav2Vec2 编码，文本流由 T5 Gemma 编码；DiT 用块因果联合注意力混合三路 token，并接收缓存历史；视频 FFN 首块为 dense、后续为 MoE，音频与文本 FFN 全程 dense" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Vidu S3-Avatar 流式架构：视频、语音、文本分别经 token projection 进入 DiT；视频流由参考 latent 图、带噪 latent 帧与扩散时间步条件化，语音流由外部语音经 DAC 与 Wav2Vec2 编码，文本流由 T5 Gemma 编码；DiT 用块因果联合注意力混合三路 token，并接收缓存历史；视频 FFN 首块为 dense、后续为 MoE，音频与文本 FFN 全程 dense</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 4</span>
+  </figcaption>
+</figure>
+
+### 2.2 从双向扩散到块因果流式
+
+设一段 avatar 视频有 $M$ 个 chunk，第 $i$ 个 chunk 的干净 latent 为 $x_i^0$，外部语音条件为 $a_i$，所属 segment 的文本条件为 $c_i$，首帧与参考图为 $r_{\rm first}, r_{\rm ref}$。Vidu S3 用 rectified flow 的线性插值构造带噪 chunk<Cite n={1} />：
+
+$$
+x_i^{t_i}=(1-t_i)x_i^0+t_i\epsilon_i,\qquad \epsilon_i\sim\mathcal{N}(0,I),\qquad v_i^\star=\epsilon_i-x_i^0
+$$
+
+自回归速度预测器在时间步 $t_i$ 上估计速度，并读取此前 chunk 的缓存历史 $h_{<i}$：
+
+$$
+\hat v_i=f_\theta^{\rm ar}\big(x_i^{t_i},\,t_i,\,r_{\rm first},\,r_{\rm ref},\,a_i,\,c_i,\,h_{<i}\big)
+$$
+
+缓存不是简单的全部历史：它保留一个 **attention sink** 与最近 chunk 的滑动窗口，做法与 LongLive 一致<Cite n={[1,7]} />。block-causal attention 让模型可以逐 chunk 生成，而干净首帧在整个流中持续提供外观锚点<Cite n={1} />。
+
+训练分三步。先在**双向模型**上训练：一次 attend 全片 $M$ 个 chunk，每个 chunk 独立采样扩散时间步<Cite n={1} />：
+
+$$
+\hat v_{1:M}=f_\theta^{\rm bi}\big(x_{1:M}^{t},\,t,\,r_{\rm first},\,r_{\rm ref},\,a_{1:M},\,c_{1:M}\big)
+$$
+
+独立时间步是关键设计——它让骨干提前适应「历史 chunk 处于不同噪声水平」的情形，为后面的 Diffusion Forcing 与块因果流式铺路<Cite n={1} />。然后做因果适配：把双向时序注意力换成块因果注意力，并在 **Teacher Forcing**（干净历史）与 **Diffusion Forcing**（给历史加噪）之间采样，即 Hybrid Forcing<Cite n={1} />。
+
+### 2.3 Self-Replay Forcing：在自己的输出上训练
+
+仅靠 Teacher Forcing 会带来曝光偏差：训练时历史永远干净，推理时历史来自模型自己、带有误差。**Self-Replay Forcing（SRF）** 的解法是让学生先跑一段无梯度的自回归 rollout，再在 rollout 上做可微回放<Cite n={1} />。
+
+具体地，SRF 不回放整段 rollout（显存吃不消），而是采样一个连续 chunk 窗口 $[a,b]$，只给窗口内的 chunk 加噪，并用一次可微的块因果前向重放；窗口之前的 KV 上下文 $h_{<a}$ 被 detach 固定<Cite n={1} />。于是梯度只能在窗口内从后向前传播，既模拟了推理时的误差累积，又把显存控制在可接受范围。重放得到速度预测后，反推干净 latent 估计：
+
+$$
+\hat x_i^0=x_i^{t_i}-t_i\hat v_i,\qquad i\in\{a,\dots,b\}
+$$
+
+监督信号是 **DMD 分布匹配蒸馏**加一项感知损失（LPIPS + DINOv2，作用在解码后的帧上）<Cite n={[1,5]} />：
+
+$$
+\mathcal{L}_{\rm SRF}(\theta)=\mathcal{L}_{\rm DMD}\big(\hat x_0^{a:b}\big)+\lambda_{\rm perc}\mathcal{L}_{\rm perc}\big(D(\hat x_0^{a:b})\big)
+$$
+
+其中 $D$ 是 VAE 解码器。DMD 让少步学生匹配教师分布，感知损失补上像素级细节；两者结合是 2025–2026 年实时视频蒸馏的常见配方<Cite n={[1,4,5]} />。
+
+<figure className="my-6">
+  <img src="./fig-5-srf.svg" alt="Self-Replay Forcing 训练流程：第一阶段无梯度自回归 rollout，采样窗口 [a,b] 并重新加噪，窗口前的上下文 h&lt;a 被 stop-grad 固定；第二阶段用一次可微块因果前向重放窗口内 chunk，梯度只在窗口内从后向前传播；第三阶段用 DMD 分布匹配（冻结教师真实分数与在线 critic 假分数之差）加 LPIPS/DINOv2 感知损失监督恢复出的干净 latent" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Self-Replay Forcing 训练流程：第一阶段无梯度自回归 rollout，采样窗口 [a,b] 并重新加噪，窗口前的上下文 h&lt;a 被 stop-grad 固定；第二阶段用一次可微块因果前向重放窗口内 chunk，梯度只在窗口内从后向前传播；第三阶段用 DMD 分布匹配（冻结教师真实分数与在线 critic 假分数之差）加 LPIPS/DINOv2 感知损失监督恢复出的干净 latent</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 5</span>
+  </figcaption>
+</figure>
+
+### 2.4 FastVS2R：一步流式超分
+
+流式骨干输出的是低分辨率 latent，要想到 1080p 还得超分。**FastVS2R** 把它做成「每个细化 chunk 只跑一次双向 DiT」的一步超分<Cite n={1} />：学习到的 latent upsampler 先做 2× 空间上采样，只保留新位置上采样后的 latent，再在固定噪声水平 $t_r$ 下混入高斯噪声：
+
+$$
+z_{i,t_r}=(1-t_r)\big[U(z_i^{\rm LR})\big]_{\rm new}+t_r\epsilon_i
+$$
+
+然后一步速度预测恢复高分辨率 latent：
+
+$$
+\hat z_i^{\rm HR}=z_{i,t_r}-t_r f_\phi^{\rm SR}\big(z_{i,t_r},\,t_r,\,r_i^{\rm HR},\,a_i^{\rm SR}\big)
+$$
+
+其中 $r_i^{\rm HR}$ 不是低噪 latent cache，而是把上一个 chunk 最后一帧**细化后的 RGB** 重新编码得到的干净参考；$a_i^{\rm SR}$ 是 chunk 对齐的语音条件，用来恢复口型<Cite n={1} />。VAE 解码器跨 chunk 保留时间状态，训练时也让 refiner 吃自己生成的参考，以匹配推理分布<Cite n={1} />。编辑与游戏渲染复用同一套 FastVS2R，只是条件换成纯视频或 RGB 代理。
+
+## 三、数据：把「交互」合成进训练集
+
+三个模型的数据 pipeline 都围绕一个难点：真实视频里很少有人对着镜头说「把书放下、拿起扇子、换件衣服」，更没有带时间戳的参考图切换。Vidu S3 的答案是**用编辑模型合成交互样本**<Cite n={1} />。
+
+**Avatar。** 数据从影视、直播、短剧、舞蹈、动画中采样，先做镜头切分、画质/音画同步筛选，再用视觉语言模型剔除口型遮挡、浮动字幕等坏样本；对画外人声，用主动说话人检测与语音活动检测对齐，丢弃持续说话但找不到可见说话人的镜头<Cite n={1} />。前景语音用目标声音提取分离，再用音乐源分离补回被漏掉的轻声<Cite n={1} />。交互样本由 V2V 编辑构造：让角色把物体拿进/拿出画面、在镜头中途换装、换背景，编辑时保留源音频与手势连续性<Cite n={1} />。标注采用**分层时序 caption**：整片 caption 说明人物、场景与事件顺序，segment caption 用局部音视频写成，动词要反映动作进度（「拿着托特包」「移向画面边缘」「离开画面后完成动作」）<Cite n={1} />。
+
+**Editing。** 复用 Vidu S2 的源/编辑成对视频，并新增局部编辑与视觉特效。主体替换用 SAM 3 掩码 + SCAIL-2 迁移运动；背景替换用空场景参考 + Bernini；手持物体编辑先在静态帧上改、验证手物接触，再沿同一虚拟相机路径动画化，避免 V2V 直接改视频时手部畸变<Cite n={1} />。风格迁移会先用 NormalCrafter 提取法线，防止参考图的内容泄漏到输出<Cite n={1} />。每条样本同时生成**单向 caption**（请求时只能看到指令与参考）与**双向 caption**（离线训练可看到编辑结果），分别服务流式推理与预训练<Cite n={1} />。
+
+**Game。** 训练需要「低保真 RGB → 高保真目标视频」的时间对齐配对。路线一从真实游戏/影视重建粗 3D proxy：视觉与几何专家估计深度、尺度、实例轨迹与人体运动，coding agent 搭低多边形场景并沿锁定相机路径渲染；路线二直接录制合成 3D 世界，再用图像编辑 + V2V 重绘出高保真目标<Cite n={1} />。风格参考会被重绘成**不同场景、同一风格**，防止渲染器从参考图抄布局或角色身份<Cite n={1} />。
+
+## 四、实时推理栈：130B+ MoE 怎么压进消费级 GPU
+
+这是全文工程含量最高的部分。论文把优化拆成四块，并强调软硬件协同<Cite n={1} />：
+
+<figure className="my-6">
+  <img src="./fig-7-inference.svg" alt="Vidu S3-Avatar 推理基础设施的四个组件：高效注意力、线性层量化、kernel fusion 与 launch 优化、多 GPU 并行；目标是在消费级 GPU 上以 130B+ MoE 模型实时输出 1080p" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">Vidu S3-Avatar 推理基础设施的四个组件：高效注意力、线性层量化、kernel fusion 与 launch 优化、多 GPU 并行；目标是在消费级 GPU 上以 130B+ MoE 模型实时输出 1080p</span>
+    <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 7</span>
+  </figcaption>
+</figure>
+
+1. **分层混合注意力**：不同层对量化与稀疏的敏感度不同，系统在 SageAttention、SpargeAttention 与 Sparse-Linear Attention（SLA）之间逐层选择，对不敏感的层用更激进的近似<Cite n={1} />。这不是「一种注意力打天下」，而是把注意力当成可配置的精度预算。
+2. **W4A8 线性层量化**：MoE 专家权重占显存、读取昂贵，因此权重用 4-bit、激活用 8-bit。量化前用 SmoothQuant 并逐层校准平滑系数 $\alpha$；权重用渐进分组量化（每组输入通道一个 UINT8 scale、每个输出通道一个 FP32 scale），激活用逐 token FP32 scale 的动态 INT8；再配一个 grouped GEMM kernel，在一次 launch 里处理不同大小专家的矩阵乘<Cite n={[1,6]} />。
+3. **Kernel fusion、launch 优化与 chunk 调度**：流式推理反复执行大量短算子，launch、同步与中间张量访存都是开销。相邻算子融合成 Triton/CUDA 自定义 kernel，形状稳定的子网络用 CUDA Graph 捕获，回放时一次 graph launch 执行整段<Cite n={1} />。调度以 chunk 为单位：每个 chunk 触发一次前向；历史 KV 窗口满后，一次 graph replay 即可执行整个 chunk 的计算。编辑模型因为去噪步数与每 chunk 帧数更少，固定开销占比更高，干脆把**整个网络**捕获成一张 CUDA Graph，并用预分配 buffer + 记录序列长度支持不同分辨率/参考图数量/ caption 长度<Cite n={1} />。
+4. **多 GPU 并行**：张量并行 + token 分片。激活沿 token 维切分，Q/K/V 投影按注意力头切分，每张 GPU 持有每个 MoE 专家的一份权重分片；跨卡传输用自定义后端并量化张量，MoE 层把通信与专家计算融合在同一个算子内，其余 gather、预量化、加权聚合按数据依赖异步重叠<Cite n={1} />。
+
+这套栈解释了「130B+ MoE 实时 1080p」何以可能：**MoE 降低每 token 激活计算，量化降低权重带宽，融合与 CUDA Graph 降低固定开销，并行把单卡放不下的模型摊开**。但论文没有给出各组件单独的消融或端到端延迟分解，只有「能实时」的结论，复现时仍需自行摸索配置<Cite n={1} />。
+
+## 五、评测：三套自建基准 + 公开基准
+
+论文的评测体量很大：自建 **S3-Bench** 共 500 例，分为 Avatar 147、Editing 229、Game 124（89 渲染 + 35 世界模型）<Cite n={1} />。此外还用了公开的 MoChaBench、HOIVG、GroundedInter、RefVIE-Bench、TryAny-Bench 与 Sparkle。
+
+| 套件 | 规模与构成 | 主要指标 |
+|---|---|---|
+| S3-Bench-Avatar | 147 例，7 任务各 21 例，60/120 s 流 | VQ、ID、Ref.、Stab.、Follow.、Pres.、Cont.、Overall |
+| S3-Bench-Editing | 229 例，8 个细标签，169 例多标签 | E、R、P、T、Q 加权，Overall |
+| S3-Bench-Game | 89 例 5 s 渲染 + 35 例 10 s 世界模型 | 人类成对偏好（VQ、MQ、首帧/时序一致性） |
+| 公开集 | MoChaBench、HOIVG、GroundedInter、RefVIE、TryAny、Sparkle | 各基准原生指标 |
+
+**Avatar。** S3-Bench-Avatar 的七个任务上，S3-Avatar 均取得最高 Overall；语音驱动 4.601，比第二名 Vidu S2-Avatar 高 0.123，Follow. 0.773、Cont. 0.985 明显超出外部基线区间<Cite n={1} />。六个交互任务的 Overall 为 3.215–3.888，瞬时换装（3.888）与瞬时换背景（3.751）最高，走入新背景（3.382）与中途换装（3.215）最低，说明**渐进过渡中的指令跟随与连续性**仍是短板<Cite n={1} />。
+
+公开集上，MoChaBench 单人物 142 例的 Sync-C 为 6.6674（参考视频 6.4090）、Sync-D 7.9544（参考 8.1481），两项口型指标都优于参考集；THEval 152 例 Overall 0.8573，但 Head motion dynamics 仅 0.3268，是最低单项<Cite n={1} />。HOIVG 上八项指标赢六项：TA 7.678 vs 7.601、FaceSim 0.8201 vs 0.7684、Sync-C 8.866 vs 6.680，但 MQ 与 IQA 略低于 TaoMate-R1<Cite n={1} />。GroundedInter 上 Full-step 完成率 56.93%，远高于 LongCat-Video-Avatar 1.6 的 22.06% 与 AptAvatar 的 21.64%，Step 完成率 79.71% vs 51.58%/50.39%<Cite n={1} />。
+
+**Editing。** S3-Bench-Editing 全量 229 例 Overall 3.53，高于 XMAX X2.1 的 3.13、SANA-Streaming 的 2.25、EdenLive 的 2.24；领先最多的是源保持 P（3.80 vs 3.06）、视觉质量 Q（3.71 vs 3.02）与时序稳定 T（3.75 vs 3.11）<Cite n={1} />。DOVER++ 感知质量 0.5950，也高于 XMAX 的 0.5134。公开集 RefVIE-Bench Overall 3.6750（JoyAI-Video-Edit 3.1139、SVEET 2.0750），背景替换的领先幅度大于主体替换<Cite n={1} />。TryAny-Bench 6.7942，九个维度里八个第一，只在视觉保真 VF 上略输 JoyAI-Video-Edit（6.369 vs 6.461）<Cite n={1} />。Sparkle 上 Overall 3.1488，与 JoyAI 的 3.1469 基本持平，OVQ、FI、BVQ 三项第一<Cite n={1} />。人类成对偏好对 Decart Lucy 2.6 / XMAX / SANA / EdenLive 分别为 73.3% / 95.2% / 99.6% / 100.0%<Cite n={1} />。
+
+**Game。** 世界模型赛道（35 例、10 s）对 Happy Oyster、Genie 4、Hy-Nomas、LingBot World 2.0 的 tie-adjusted 偏好率为 0.8714 / 0.9000 / 0.8857 / 0.9429，直接胜率 77.1%–91.4%；运动质量的优势最大（tie-adjusted 0.9571–0.9857）<Cite n={1} />。渲染赛道（89 例、5 s）对 SolarRenderer、StreamRender-H3、Invoker-Render 的 tie-adjusted 偏好率为 0.5674 / 0.6685 / 0.7247，优势明显小于世界模型赛道<Cite n={1} />。论文自己也声明：这部分只评估渲染片段的主观质量，**不测试运行时改代码、交互规则正确性与可执行状态跨场景持久性**<Cite n={1} />。
+
+## 六、实时与质量的权衡、游戏保真度与安全边界
+
+1. **实时是有条件的实时**。1080p、消费级 GPU、130B+ MoE 三个约束同时成立，靠的是量化、稀疏注意力、少步蒸馏与 CUDA Graph 的叠加；论文没有给出具体 GPU 型号、帧率、首帧延迟与端到端 p99，也没有拆分各优化的贡献<Cite n={1} />。读者应把「real-time」理解为系统级结论，而不是可直接复现的 SLA。
+2. **质量损失被分散到多个近似**。W4A8、分层稀疏注意力、一步超分、DMD 少步采样，每一环都在用近似换速度。论文用人类偏好与 VLM 评分证明整体可接受，但没有报告这些近似分别损失了什么<Cite n={1} />。
+3. **代码驱动游戏不等于真实 3D 引擎**。低多边形 RGB 代理只携带布局、运动与基础色，纹理与光照由生成模型补；这适合风格化游戏，却难以支撑需要精确物理、碰撞、遮挡与任意视角一致性的玩法<Cite n={1} />。10 s 的世界模型评测也远短于真实游玩会话。
+4. **评测口径的自建成分高**。S3-Bench 的任务、参考图分布与评分 prompt 都由作者设计，VLM-as-judge 的偏好可能受提示词影响；跨系统比较应优先看公开集，而公开集的指标又各自不同，不能横向排名<Cite n={1} />。
+5. **安全与版权未被展开**。角色换装、主体替换、风格迁移、真人头像驱动都直接涉及身份权、肖像权与训练数据版权；论文没有讨论同意机制、水印、deepfake 检测或滥用防护<Cite n={1} />。权重与代码的开放会放大这些风险，部署方需要自行补齐治理层。
+
+## 小结
+
+- **任务层**：S3-Avatar / S3-Editing / S3-Game 共享 130B+ MoE 骨干，分别解决「角色交互」「流式编辑」「代码驱动游戏」；三者都输出 1080p、支持左右眼立体视图<Cite n={1} />。
+- **架构层**：多模态 token 投影 + 块因果联合注意力；双向训练（独立 chunk 时间步）→ Hybrid Forcing → Self-Replay Forcing；FastVS2R 用一步双向 DiT 做流式超分，并用上一帧细化 RGB 作为干净参考<Cite n={[1,2]} />。
+- **数据层**：用 V2V 编辑合成物体交互、换装、换背景样本；分层时序 caption 区分整片与 segment；游戏数据用 3D proxy 与重绘两条路线构造低/高保真配对<Cite n={1} />。
+- **系统层**：分层混合注意力、W4A8 group-wise 量化、kernel fusion + CUDA Graph、张量并行 + token 分片，是把 MoE 视频模型压进消费级 GPU 的关键<Cite n={[1,6]} />。
+- **批判点**：实时指标缺少硬件与延迟明细；游戏评测不覆盖真实运行时逻辑；自建基准与 VLM 评分需谨慎解读；安全与版权治理缺位<Cite n={1} />。
+
+Vidu S3 的信息量不在单个算法，而在**把「流式视频生成」拆成一条可部署的系统链路**：训练侧用 SRF 缩小训练/推理差距，数据侧用编辑模型批量造交互，推理侧用量化与并行兑现实时。它也暴露了这条路线当前的边界——实时是系统级承诺，质量是多项近似的折中，而「代码驱动世界」离真正的游戏引擎还有距离。
+
+## 参考资料
+
+<References>
+1. Zhang, J., Jiang, K., Chen, J. et al. (2026). *Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming*. arXiv: [2612.05429](https://arxiv.org/abs/2612.05429). —— 主论文：三个模型的任务定义、流式 DiT、双向训练、SRF、FastVS2R、数据管线、推理栈、S3-Bench 与全部实验数字，支撑 Figures 1/4/5/7 与 Tables 1–6。
+2. Zhang, J., Jiang, K., Chen, J. et al. (2026). *Vidu S2: Real-Time Interactive, Editable, and Spatial Video Generation*. arXiv: [2609.11638](https://arxiv.org/abs/2609.11638). —— 流式视频生成、Self-Replay Forcing 与 FastVS2R 的直接前作，支撑 Avatar/Editing 的流式与立体管线背景。
+3. Peebles, W., Xie, S. (2023). *Scalable Diffusion Models with Transformers*. ICCV 2023, arXiv: [2212.09748](https://arxiv.org/abs/2212.09748). —— DiT 骨干与扩散 Transformer 的基础。
+4. Huang, X., Li, Z., He, G., Zhou, M., Shechtman, E. (2025). *Self Forcing: Bridging the Train-Test Gap in Autoregressive Video Diffusion*. NeurIPS 2025, arXiv: [2506.08009](https://arxiv.org/abs/2506.08009). —— SRF 所基于的自强制（Self Forcing）训练框架。
+5. Yin, T., Gharbi, M., Park, T. et al. (2024). *One-step Diffusion with Distribution Matching Distillation*. CVPR 2024, arXiv: [2311.18828](https://arxiv.org/abs/2311.18828). —— SRF 监督中的 DMD 分布匹配蒸馏目标。
+6. Lin, Y., Tang, H., Yang, S. et al. (2024). *QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving*. arXiv: [2405.04532](https://arxiv.org/abs/2405.04532). —— W4A8 量化、渐进分组量化与 serving 协同设计的背景。
+7. Yang, S., Huang, W., Chu, R. et al. (2025). *LongLive: Real-time Interactive Long Video Generation*. arXiv: [2509.22622](https://arxiv.org/abs/2509.22622). —— attention sink + 滑动窗口 KV cache 的流式长视频方案。
+8. Brooks, T., Peebles, B., Holmes, C. et al. (2024). *Video Generation Models as World Simulators*. OpenAI technical report. [openai.com/index/video-generation-models-as-world-simulators](https://openai.com/index/video-generation-models-as-world-simulators/). —— 视频生成作为世界模拟器的路线背景。
+</References>

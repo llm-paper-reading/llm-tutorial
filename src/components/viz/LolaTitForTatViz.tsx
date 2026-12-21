@@ -158,7 +158,7 @@ function lolaGrad(x: number[]) {
   return g;
 }
 function run(gradFn: (x: number[]) => number[], steps: number) {
-  let x = [0.5, 0.5, 0.5, 0.5];
+  const x = [0.5, 0.5, 0.5, 0.5];
   const traj1: [number, number][] = [[x[0], x[1]]];
   const traj2: [number, number][] = [[x[2], x[3]]];
   for (let t = 0; t < steps; t++) {

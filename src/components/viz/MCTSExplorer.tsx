@@ -63,7 +63,7 @@ function uct(node: Node, parentN: number, c: number): number {
 // 确定性伪随机 rollout:围绕 truth 做有偏采样,种子由路径决定
 function rolloutValue(truth: number, seed: number): number {
   // 简单 LCG 伪随机
-  let s = seed * 1103515245 + 12345;
+  const s = seed * 1103515245 + 12345;
   const r = ((s >>> 16) & 0x7fff) / 0x7fff; // [0,1)
   // 采样值 = truth + 噪声,裁到 [-1,1]
   return Math.max(-1, Math.min(1, truth + (r - 0.5) * 0.6));

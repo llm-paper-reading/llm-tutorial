@@ -1,0 +1,261 @@
+import { frontierMetadata } from "@/lib/posts";
+
+export const metadata = frontierMetadata("text-vector-representations");
+
+<SearchMeta section="posts" slug="text-vector-representations" />
+
+# 文本的向量表示：稀疏、稠密与上下文嵌入
+
+**文本的向量表示，就是把字、词、句子或整段文档映射成一串数字（高维向量），让计算机能用数学距离计算语义相似度。** 检索、聚类、分类、去重、RAG，第一步都是这件事。
+
+真正要回答的只有四个问题：
+
+1. 用**稀疏**还是**稠密**向量？
+2. 表示的是**词**，还是**句子 / 文档**？
+3. 向量**是否随上下文变化**？
+4. 相似度怎么算、索引怎么存、模型怎么选？
+
+## 一、两条主线：稀疏 vs 稠密
+
+| | 稀疏向量 | 稠密向量 |
+|---|---|---|
+| 代表方法 | One-Hot、BoW、TF-IDF、BM25 | word2vec、GloVe、FastText、BERT、Sentence-BERT、E5 |
+| 每一维 | 对应词表里的一个词 | 没有单独的词义，整体表示语义 |
+| 相似度 | 关键词重叠 | 语义接近程度 |
+| 优点 | 可解释、无需训练、精确匹配强 | 能处理同义、换述、跨语言 |
+| 缺点 | 高维、稀疏、没有真正的语义泛化 | 需要训练 / 模型、存储与算力成本高 |
+| 典型场景 | 关键词检索、日志搜索、冷启动 | 语义搜索、RAG、聚类、推荐 |
+
+### 稀疏向量：从 one-hot 到 TF-IDF
+
+one-hot 给词表里每个词分配一个位置，第 $i$ 个词就是只有第 $i$ 维为 1 的向量。维度等于词表大小，任意两个不同词的余弦相似度都是 0——「猫」和「狗」的距离，跟「猫」和「量子力学」一样远。
+
+**词袋模型（BoW）** 把文本里所有词的 one-hot 加起来；**N-Gram** 统计连续 $n$ 个词的片段，保留一点局部语序；**TF-IDF** 再按词频与稀有度加权<Cite n={6} />：
+
+$$
+w_{t,d} = \mathrm{tf}_{t,d}\cdot \log\frac{N}{\mathrm{df}_t},
+$$
+
+其中 $\mathrm{tf}_{t,d}$ 是词 $t$ 在文档 $d$ 中的频率，$\mathrm{df}_t$ 是包含该词的文档数。BM25 在此基础上加入长度归一与饱和函数，至今仍是关键词检索的强基线。
+
+稀疏向量的优势是**精确匹配与可解释性**；局限是**没有真正的语义相似性**，中文还需要先分词，分词边界会直接影响表示。
+
+### 稠密向量：把语义压进低维空间
+
+稠密向量用固定长度（如 384、768、1024 维）表示一段文本，每一维不再对应某个词，而是整体承载语义。它又可以分为三代：
+
+1. **静态词向量**：word2vec、GloVe、FastText，一个词一个固定向量；
+2. **上下文词向量**：ELMo、BERT、GPT，同一个词在不同句子里得到不同隐状态；
+3. **句子 / 文档嵌入**：Sentence-BERT、SimCSE、E5、BGE，一句 / 一段 / 一篇一个向量。
+
+## 二、稠密向量的三种粒度
+
+### 1. 静态词向量
+
+word2vec 用上下文预测学习词向量<Cite n={1} />，Skip-gram 的目标是：
+
+$$
+p(w_o \mid w_i) =
+\frac{\exp(\mathbf{v}_{w_o}^\top \mathbf{u}_{w_i})}
+{\sum_{w \in V}\exp(\mathbf{v}_{w}^\top \mathbf{u}_{w_i})},
+$$
+
+再用负采样把昂贵的归一化变成二分类<Cite n={2} />。GloVe 结合全局共现统计<Cite n={3} />，FastText 用子词处理未登录词与形态丰富的语言<Cite n={4} />。**Doc2Vec** 在词向量基础上加入段落 / 文档向量，直接表征整段文本<Cite n={13} />。
+
+这一代最著名的性质是向量类比：
+
+$$
+\mathbf{v}_{\text{king}} - \mathbf{v}_{\text{man}} + \mathbf{v}_{\text{woman}} \approx \mathbf{v}_{\text{queen}} .
+$$
+
+但它有一个硬伤：**一个词只有一个向量**。「苹果」在「吃苹果」和「苹果发布会」里共享同一个表示，多义词只能被平均掉。站内 [word2vec 教程](/tutorials/word2vec) 有完整推导。
+
+### 2. 上下文词向量
+
+ELMo 用双向 LSTM 的隐状态<Cite n={7} />，BERT 用 Transformer 的掩码语言模型<Cite n={8} />。表示不再是查表得到的固定向量，而是整个句子一起算出的隐状态；同一个「bank」在「river bank」和「bank account」里会得到不同向量。
+
+两个常见误解：
+
+- **BERT 的 `[CLS]` 不天然等于句向量**。它主要服务下一句预测，直接拿来做余弦相似度经常偏弱；
+- **上下文词向量是 token 级表示**，不是句子级表示。做句子相似度还需要池化、对比学习或专门的句向量模型。
+
+站内 [BERT 精读](/papers/bert) 讲了掩码语言模型与微调范式。
+
+### 3. 句子 / 文档 / LLM embedding
+
+真正让「一句话一个向量」好用的，是**对比学习 + 句对监督**：
+
+- **Encoder 池化路线**：BERT / Sentence-BERT 用 `[CLS]`、Mean Pooling 或对比学习得到句向量<Cite n={9} />；BGE 系列进一步用中文语料与指令前缀优化检索<Cite n={14} />；
+- **SimCSE** 用 dropout 构造正样本、in-batch 负样本做对比学习<Cite n={10} />；
+- **E5** 用弱监督文本对做大规模对比预训练，检索表现突出<Cite n={11} />；
+- **Decoder / LLM embedding**：取大模型最后一层隐状态做池化；Matryoshka 表示学习支持可变维度，二值化 / 量化可进一步降低存储<Cite n={15} />。
+
+评测已经标准化。**MTEB** 把分类、聚类、检索、重排序、相似度、摘要等任务放在同一协议下比较<Cite n={12} />，比零散例子可靠得多。
+
+<figure className="my-6">
+  <img src="./fig-two-axes.svg" alt="文本表示的两个坐标：横轴是静态到上下文相关，纵轴是词到句子文档；四个象限分别列出稀疏计数与静态词向量、上下文词向量、静态池化句向量、Sentence-BERT 与 SimCSE 等句向量" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">文本表示的两个坐标：横轴是静态到上下文相关，纵轴是词到句子 / 文档；四个象限分别对应「词级静态」「词级上下文」「句级静态池化」「句级上下文」四类方法</span>
+    <span className="figure-caption-source">图源：本站绘制。坐标只用于区分设计取向，不代表严格的连续谱</span>
+  </figcaption>
+</figure>
+
+## 三、时间线：每一代解决了什么
+
+如果按时间看，五代路线可以压缩成一张表。共现与低秩路线（LSA / LSI）对「词—上下文」共现矩阵做截断 SVD，用低维向量表示词或文档<Cite n={5} />：
+
+| 阶段 | 代表 | 解决了什么 | 留下了什么 |
+|---|---|---|---|
+| 稀疏计数 | one-hot、BoW、TF-IDF | 文本可计算、关键词匹配 | 高维、稀疏、无语义泛化 |
+| 共现与低秩 | LSA、SVD、LDA | 用共现定义语义、低维稠密 | 仍以词为单位、计算昂贵 |
+| 静态词向量 | word2vec、GloVe、FastText | 稠密语义、类比、子词 | 多义词共用向量、脱离上下文 |
+| 上下文词向量 | ELMo、BERT、GPT | 同一个词随上下文变化 | token 级、句向量需额外训练 |
+| 句子 / 文档 | SBERT、SimCSE、E5、LLM | 一句 / 一段一个检索向量 | 长文本切块、领域适配、成本 |
+
+<figure className="my-6">
+  <img src="./fig-evolution.svg" alt="文本表示的五个阶段：稀疏计数、共现与低秩、静态词向量、上下文词向量、句子与文档嵌入；每个阶段列出核心思想、代表方法与主要局限" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">文本表示的五个阶段：稀疏计数、共现与低秩、静态词向量、上下文词向量、句子与文档嵌入；每一代都在解决上一代的某个具体缺陷，同时留下新的取舍</span>
+    <span className="figure-caption-source">图源：本站绘制。阶段划分参考 Mikolov et al.（2013）、Pennington et al.（2014）、Peters et al.（2018）、Devlin et al.（2019）、Reimers 与 Gurevych（2019）</span>
+  </figcaption>
+</figure>
+
+## 四、怎么算相似、存哪里
+
+最常用的是**余弦相似度**：
+
+$$
+\cos(\mathbf{u},\mathbf{v}) =
+\frac{\mathbf{u}\cdot\mathbf{v}}
+{\|\mathbf{u}\|_2\,\|\mathbf{v}\|_2}.
+$$
+
+它只看方向、不看长度，适合比较句子 / 文档向量。其他选择：
+
+- **点积**：向量已 L2 归一化时与余弦等价，计算更快；
+- **欧氏距离**：关注绝对位置，图像 embedding 里更常见；
+- **向量索引**：Faiss、Annoy、Milvus、带向量能力的 Elasticsearch / OpenSearch。
+
+检索系统里常见的分工是：
+
+- **Bi-Encoder** 先做快速召回（query 和 doc 分别编码，可离线建库）；
+- **Cross-Encoder** 对少量候选做精排（query 和 doc 拼起来过模型，精度高但慢）。
+
+## 五、进阶与工程组合方案
+
+单一路线很少是最终形态。生产系统通常在向量之上再叠一层工程组合。
+
+### 1. 混合检索（Dense + Sparse）
+
+同时存稠密语义向量与稀疏词权向量（BM25 或 learned sparse），查询时两路召回，再用 RRF 或加权分数融合。它兼顾同义泛化与专有名词、型号、法规条文的精确命中，是 RAG 最常用的默认形态。
+
+### 2. 多向量 / 晚期交互（ColBERT 类）
+
+ColBERT 不为整段文本压成一个向量，而是保留 token 级向量，用 MaxSim 做查询 token 与文档 token 的晚期交互<Cite n={16} />。召回精度通常更高，但存储与计算开销也更大；适合对精度敏感、语料规模可控的检索场景。
+
+### 3. 量化与压缩
+
+- **标量 / 乘积量化**：把浮点向量压成更低比特，降低内存与索引体积；
+- **二值化向量**：用汉明距离代替余弦，速度极快、内存最小，但召回损失更明显；
+- **Matryoshka 表示**：一次训练得到可变维度表示，可按预算截断到 256 / 512 / 768 维<Cite n={15} />。
+
+| 方案 | 存什么 | 优点 | 代价 |
+|---|---|---|---|
+| 单向量 dense | 一段文本一个向量 | 简单、检索快 | 细粒度信息被压掉 |
+| 混合检索 | dense + sparse 两套索引 | 语义与精确匹配兼顾 | 两套索引、融合调参 |
+| 多向量 / 晚期交互 | token 级向量 | 细粒度打分、精度高 | 存储与计算开销大 |
+| 量化 / 二值化 | 低比特向量 | 省内存、速度快 | 召回损失，需要重测 |
+
+## 六、工程里最容易踩的坑
+
+1. **模型不一致**。建库和查库必须用同一个 embedding 模型；混用不同模型或不同版本，分数没有意义。
+2. **语言与切分不匹配**。中文语料别硬套纯英文模型；长文档超窗会丢信息，需要先切块。
+3. **归一化遗漏**。算余弦前确认向量是否已做 L2 normalize，别盲信模型默认输出。
+4. **长文本直接截断**。按段落或固定 token 切块，保留重叠；先召回 chunk，再聚合到文档。
+5. **召回与精排不分**。向量检索负责快召回，精度要求高时再加 Cross-Encoder 精排。
+6. **领域漂移**。通用模型在医疗、法律、电商术语上可能失效；用领域正负对做对比学习，hard negative 比随机负样本更有价值。
+
+站内 [对比学习教程](/tutorials/contrastive-learning) 讲了 InfoNCE、SimCLR 与 hard negative 的基本机制。
+
+## 七、不同任务怎么选
+
+| 任务 | 首选 | 备选 / 组合 | 说明 |
+|---|---|---|---|
+| 关键词检索、日志搜索 | BM25 / TF-IDF | 混合检索 | 精确匹配仍然是强基线 |
+| 法规条文、SKU、型号精确匹配 | BM25 + 稀疏向量 | 混合检索 + 规则过滤 | 专有名词与数字不能只靠语义 |
+| 语义搜索、RAG | E5 / BGE / SBERT 类句向量 | BM25 + dense + Reranker | 单靠 dense 容易漏精确关键词 |
+| 轻量分类、聚类、低算力离线 | TF-IDF / FastText / 小尺寸句向量 | 微调小模型 | 优先控制延迟与成本 |
+| 文本分类 | 微调 BERT / RoBERTa | 句向量 + 线性分类器 | 数据少时先试句向量 |
+| 聚类、主题探索 | SBERT / E5 + UMAP | TF-IDF + LSA | 先降维再聚类更稳 |
+| 词类比、词相似度 | word2vec / GloVe / FastText | — | 词级静态表示仍够用 |
+| 低资源、形态丰富语言 | FastText | 多语言句向量 | 子词能覆盖未登录词 |
+| 长文档 | 分块 + 句向量 + 聚合 | 层次模型 | 直接截断会丢信息 |
+| 多语言检索 | 多语言 E5 / BGE-M3 | 翻译后单语检索 | 跨语言对齐是独立问题 |
+
+一个常见误区是「上了 embedding 就不需要 BM25」。实际检索系统里，**BM25 + dense 的混合检索**往往比任何单一路线都稳，因为两者漏掉的东西不一样。
+
+## 八、评测：别只看一个余弦值
+
+文本表示的评价分两类：
+
+- **内在评测**：词相似度、类比、句子相似度、检索命中率；
+- **外在评测**：把表示接到分类、聚类、检索、问答上，看下游指标。
+
+MTEB 属于后者的大集合<Cite n={12} />。但评测里有几个坑：
+
+1. **余弦阈值不可通用**。不同模型、不同归一化方式下，0.8 的含义完全不同。
+2. **各向异性与 hubness**。BERT 类向量可能集中在某个锥形区域，导致所有句子两两相似度都偏高；某些点还会成为「万金油邻居」。
+3. **长度与领域偏差**。长文本、短 query、领域术语的分布不同，通用 benchmark 排名不一定能迁移。
+4. **benchmark 污染**。预训练语料可能见过评测集，分数要结合数据时间与协议判断。
+
+更可靠的做法是：**在自己的数据上构造一小批带标签的句对 / query-doc 对，直接测 Recall@K、MRR、nDCG 与下游指标**，而不是只看排行榜。
+
+## 九、常见误解 FAQ
+
+**Q1：one-hot 和 TF-IDF 已经过时了吗？**
+
+没有。它们在精确匹配、稀有词、可解释性和冷启动上仍然很强，BM25 至今是检索系统的主力基线。语义向量解决的是「换了说法也能搜到」，不是替代关键词匹配。
+
+**Q2：word2vec 能处理多义词吗？**
+
+不能。每个词只有一个静态向量，多义词的多个含义被压进同一个点。要处理上下文歧义，需要 ELMo、BERT 这类上下文表示。
+
+**Q3：BERT 的 `[CLS]` 向量就是句向量吗？**
+
+不天然是。`[CLS]` 在预训练时主要服务下一句预测，直接做余弦相似度经常偏弱；Sentence-BERT、SimCSE、E5 这类模型才专门为句向量优化过。
+
+**Q4：embedding 维度越高越好吗？**
+
+不是。维度要与任务、数据量和存储预算匹配。很多 384 / 768 维模型在检索上已经足够，继续加维度的收益会递减。
+
+**Q5：余弦相似度 0.8 算高吗？**
+
+取决于模型与数据。不同模型的相似度分布差异很大，绝对阈值没有通用意义；更可靠的是在验证集上选阈值，或者用排序指标评估。
+
+## 小结
+
+- 文本向量表示的主流分工是：**稀疏向量负责精确匹配，稠密向量负责语义泛化**。
+- 稠密向量内部再分三代：静态词向量、上下文词向量、句子 / 文档嵌入；粒度和上下文决定了它适合什么任务。
+- 做检索与 RAG，优先考虑句向量 + 混合检索 + 领域微调；做分类与聚类，先试通用句向量，再决定是否微调。
+- 工程上最重要的是：同一模型、正确归一化、长文本切块、召回与精排分工，以及在自己的数据上评测。
+
+## 参考资料
+
+<References>
+1. Mikolov, T., Chen, K., Corrado, G., Dean, J. (2013). *Efficient Estimation of Word Representations in Vector Space*. arXiv: [1301.3781](https://arxiv.org/abs/1301.3781). —— word2vec 的 Skip-gram 与 CBOW 架构。
+2. Mikolov, T., Sutskever, I., Chen, K., Corrado, G., Dean, J. (2013). *Distributed Representations of Words and Phrases and their Compositionality*. arXiv: [1310.4546](https://arxiv.org/abs/1310.4546). —— 负采样、短语表示与词向量类比。
+3. Pennington, J., Socher, R., Manning, C. D. (2014). *GloVe: Global Vectors for Word Representation*. EMNLP 2014, [ACL Anthology D14-1162](https://aclanthology.org/D14-1162/). —— 全局共现统计与局部窗口目标结合的词向量。
+4. Bojanowski, P., Grave, E., Joulin, A., Mikolov, T. (2016). *Enriching Word Vectors with Subword Information*. arXiv: [1607.04606](https://arxiv.org/abs/1607.04606). —— FastText 的子词表示与未登录词处理。
+5. Deerwester, S., Dumais, S. T., Furnas, G. W., Landauer, T. K., Harshman, R. (1990). *Indexing by Latent Semantic Analysis*. Journal of the American Society for Information Science, 41(6), 391–407. —— LSA / LSI 的共现矩阵与截断 SVD。
+6. Salton, G., Buckley, C. (1988). *Term-Weighting Approaches in Automatic Text Retrieval*. Information Processing & Management, 24(5), 513–523. —— TF-IDF 与词项加权的系统梳理。
+7. Peters, M. E., Neumann, M., Iyyer, M. et al. (2018). *Deep Contextualized Word Representations*. arXiv: [1802.05365](https://arxiv.org/abs/1802.05365). —— ELMo 的上下文词表示。
+8. Devlin, J., Chang, M.-W., Lee, K., Toutanova, K. (2019). *BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding*. arXiv: [1810.04805](https://arxiv.org/abs/1810.04805). —— 掩码语言模型与上下文隐状态。
+9. Reimers, N., Gurevych, I. (2019). *Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks*. arXiv: [1908.10084](https://arxiv.org/abs/1908.10084). —— 孪生网络与句向量余弦训练。
+10. Gao, T., Yao, X., Chen, D. (2021). *SimCSE: Simple Contrastive Learning of Sentence Embeddings*. arXiv: [2104.08821](https://arxiv.org/abs/2104.08821). —— dropout 正样本与 in-batch 负样本的句向量对比学习。
+11. Wang, L., Yang, N., Huang, X. et al. (2022). *Text Embeddings by Weakly-Supervised Contrastive Pre-training*. arXiv: [2212.03533](https://arxiv.org/abs/2212.03533). —— E5 的弱监督对比预训练与检索表现。
+12. Muennighoff, N., Tazi, N., Magne, L., Reimers, N. (2022). *MTEB: Massive Text Embedding Benchmark*. arXiv: [2210.07316](https://arxiv.org/abs/2210.07316). —— 文本嵌入的大规模多任务评测协议。
+13. Le, Q., Mikolov, T. (2014). *Distributed Representations of Sentences and Documents*. arXiv: [1405.4053](https://arxiv.org/abs/1405.4053). —— Doc2Vec 的段落 / 文档向量。
+14. Xiao, S., Liu, Z., Zhang, P., Muennighoff, N. (2023). *C-Pack: Packed Resources For General Chinese Embeddings*. arXiv: [2309.07597](https://arxiv.org/abs/2309.07597). —— BGE 系列中文嵌入模型与训练资源。
+15. Kusupati, A., Bhatt, G., Rege, A. et al. (2022). *Matryoshka Representation Learning*. arXiv: [2205.13147](https://arxiv.org/abs/2205.13147). —— 可变维度表示与按预算截断。
+16. Khattab, O., Zaharia, M. (2020). *ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction over BERT*. arXiv: [2004.12832](https://arxiv.org/abs/2004.12832). —— token 级多向量与晚期交互检索。
+</References>

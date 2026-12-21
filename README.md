@@ -40,3 +40,5 @@ npm run build
 ```
 
 项目使用 Next.js 静态导出,部署到 GitHub Pages 时会由 GitHub Actions 自动构建。
+
+构建完成后会自动执行 `pagefind --site out` 生成站内搜索索引。索引只包含每篇文章的标题、摘要与标签（由 `<SearchMeta>` 组件提供），不索引正文；`npm run dev` 下没有构建产物，因此搜索需在 `npm run build` 后预览。

@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 392" role="img" aria-labelledby="title desc">
+  <title id="title">HDBSCAN 的三步流程示意</title>
+  <desc id="desc">左图是密度差异很大的原始数据：一个密集小簇、一个稀疏大簇和若干噪声点；中图在互达距离图上构建最小生成树，并标出两点的核心距离；右图是简化的 condensed tree，用分支的长度和粗细表示簇的密度范围与大小，稳定性对应分支面积。</desc>
+
+  <rect width="1120" height="392" fill="#ffffff"/>
+
+  <!-- Panel 1 -->
+  <rect x="16" y="16" width="340" height="360" rx="14" fill="#fafafa" stroke="#e4e4e7"/>
+  <text x="36" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="16" font-weight="700" fill="#18181b">① 原始数据：密度差异很大</text>
+  <text x="36" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#71717a">一个密集小簇 + 一个稀疏大簇 + 噪声</text>
+
+  <!-- dense cluster -->
+  <g fill="#2563eb">
+    <circle cx="112" cy="212" r="3.4"/><circle cx="124" cy="206" r="3.4"/><circle cx="108" cy="228" r="3.4"/>
+    <circle cx="118" cy="238" r="3.4"/><circle cx="130" cy="226" r="3.4"/><circle cx="136" cy="216" r="3.4"/>
+    <circle cx="102" cy="216" r="3.4"/><circle cx="116" cy="220" r="3.4"/><circle cx="126" cy="236" r="3.4"/>
+    <circle cx="110" cy="240" r="3.4"/><circle cx="122" cy="218" r="3.4"/><circle cx="132" cy="232" r="3.4"/>
+    <circle cx="106" cy="204" r="3.4"/><circle cx="116" cy="202" r="3.4"/><circle cx="128" cy="210" r="3.4"/>
+    <circle cx="140" cy="226" r="3.4"/><circle cx="100" cy="230" r="3.4"/><circle cx="114" cy="232" r="3.4"/>
+    <circle cx="120" cy="246" r="3.4"/><circle cx="134" cy="240" r="3.4"/><circle cx="108" cy="220" r="3.4"/>
+    <circle cx="124" cy="226" r="3.4"/><circle cx="130" cy="220" r="3.4"/><circle cx="112" cy="226" r="3.4"/>
+    <circle cx="118" cy="214" r="3.4"/><circle cx="126" cy="228" r="3.4"/>
+  </g>
+
+  <!-- sparse cluster -->
+  <g fill="#f59e0b">
+    <circle cx="210" cy="130" r="3.4"/><circle cx="225" cy="118" r="3.4"/><circle cx="245" cy="110" r="3.4"/>
+    <circle cx="265" cy="118" r="3.4"/><circle cx="280" cy="132" r="3.4"/><circle cx="288" cy="150" r="3.4"/>
+    <circle cx="285" cy="170" r="3.4"/><circle cx="272" cy="188" r="3.4"/><circle cx="252" cy="198" r="3.4"/>
+    <circle cx="232" cy="195" r="3.4"/><circle cx="215" cy="185" r="3.4"/><circle cx="202" cy="168" r="3.4"/>
+    <circle cx="198" cy="148" r="3.4"/><circle cx="206" cy="130" r="3.4"/><circle cx="220" cy="140" r="3.4"/>
+    <circle cx="235" cy="132" r="3.4"/><circle cx="250" cy="125" r="3.4"/><circle cx="262" cy="135" r="3.4"/>
+    <circle cx="270" cy="148" r="3.4"/><circle cx="268" cy="162" r="3.4"/><circle cx="258" cy="176" r="3.4"/>
+    <circle cx="244" cy="182" r="3.4"/><circle cx="230" cy="176" r="3.4"/><circle cx="218" cy="166" r="3.4"/>
+    <circle cx="212" cy="154" r="3.4"/><circle cx="220" cy="158" r="3.4"/><circle cx="238" cy="150" r="3.4"/>
+    <circle cx="252" cy="145" r="3.4"/><circle cx="260" cy="158" r="3.4"/><circle cx="250" cy="168" r="3.4"/>
+  </g>
+
+  <!-- noise -->
+  <g stroke="#9ca3af" stroke-width="1.6">
+    <line x1="166" y1="248" x2="173" y2="255"/><line x1="166" y1="255" x2="173" y2="248"/>
+    <line x1="307" y1="219" x2="314" y2="226"/><line x1="307" y1="226" x2="314" y2="219"/>
+    <line x1="186" y1="88" x2="193" y2="95"/><line x1="186" y1="95" x2="193" y2="88"/>
+    <line x1="296" y1="96" x2="303" y2="103"/><line x1="296" y1="103" x2="303" y2="96"/>
+    <line x1="158" y1="108" x2="165" y2="115"/><line x1="158" y1="115" x2="165" y2="108"/>
+    <line x1="326" y1="252" x2="333" y2="259"/><line x1="326" y1="259" x2="333" y2="252"/>
+  </g>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#52525b">
+    <circle cx="44" cy="342" r="4" fill="#2563eb"/><text x="54" y="346">密集小簇</text>
+    <circle cx="138" cy="342" r="4" fill="#f59e0b"/><text x="148" y="346">稀疏大簇</text>
+    <text x="238" y="346" fill="#9ca3af" font-size="14">×</text><text x="252" y="346">噪声</text>
+  </g>
+
+  <!-- arrow -->
+  <g stroke="#a1a1aa" stroke-width="2" fill="none">
+    <line x1="358" y1="196" x2="372" y2="196"/>
+    <path d="M368 190 L376 196 L368 202" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Panel 2 -->
+  <rect x="380" y="16" width="340" height="360" rx="14" fill="#fafafa" stroke="#e4e4e7"/>
+  <text x="400" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="16" font-weight="700" fill="#18181b">② 互达距离图与最小生成树</text>
+  <text x="400" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#71717a">先把稀疏点“推远”，再在图上建 MST</text>
+
+  <!-- faint points -->
+  <g fill="#c7d2fe">
+    <circle cx="476" cy="212" r="3"/><circle cx="488" cy="206" r="3"/><circle cx="472" cy="228" r="3"/>
+    <circle cx="482" cy="238" r="3"/><circle cx="494" cy="226" r="3"/><circle cx="500" cy="216" r="3"/>
+    <circle cx="466" cy="216" r="3"/><circle cx="480" cy="220" r="3"/><circle cx="490" cy="236" r="3"/>
+    <circle cx="474" cy="240" r="3"/><circle cx="486" cy="218" r="3"/><circle cx="496" cy="232" r="3"/>
+    <circle cx="470" cy="204" r="3"/><circle cx="480" cy="202" r="3"/><circle cx="492" cy="210" r="3"/>
+    <circle cx="504" cy="226" r="3"/><circle cx="464" cy="230" r="3"/><circle cx="478" cy="232" r="3"/>
+    <circle cx="484" cy="246" r="3"/><circle cx="498" cy="240" r="3"/><circle cx="472" cy="220" r="3"/>
+  </g>
+  <g fill="#fde68a">
+    <circle cx="574" cy="130" r="3"/><circle cx="589" cy="118" r="3"/><circle cx="609" cy="110" r="3"/>
+    <circle cx="629" cy="118" r="3"/><circle cx="644" cy="132" r="3"/><circle cx="652" cy="150" r="3"/>
+    <circle cx="649" cy="170" r="3"/><circle cx="636" cy="188" r="3"/><circle cx="616" cy="198" r="3"/>
+    <circle cx="596" cy="195" r="3"/><circle cx="579" cy="185" r="3"/><circle cx="566" cy="168" r="3"/>
+    <circle cx="562" cy="148" r="3"/><circle cx="570" cy="130" r="3"/><circle cx="584" cy="140" r="3"/>
+    <circle cx="599" cy="132" r="3"/><circle cx="614" cy="125" r="3"/><circle cx="626" cy="135" r="3"/>
+    <circle cx="634" cy="148" r="3"/><circle cx="632" cy="162" r="3"/><circle cx="622" cy="176" r="3"/>
+    <circle cx="608" cy="182" r="3"/><circle cx="594" cy="176" r="3"/><circle cx="582" cy="166" r="3"/>
+    <circle cx="576" cy="154" r="3"/><circle cx="584" cy="158" r="3"/><circle cx="602" cy="150" r="3"/>
+    <circle cx="616" cy="145" r="3"/><circle cx="624" cy="158" r="3"/><circle cx="614" cy="168" r="3"/>
+  </g>
+
+  <!-- MST edges: dense path -->
+  <g stroke="#2563eb" stroke-width="1.3" opacity="0.75" fill="none">
+    <path d="M476 212 L488 206 L494 226 L482 238 L472 228 L466 216 L470 204 L480 202 L492 210 L504 226 L498 240 L484 246 L474 240 L478 232 L490 236 L496 232"/>
+    <path d="M476 212 L480 220 L486 218 L492 210"/>
+    <path d="M472 220 L474 240 M482 238 L478 232 M488 206 L486 218"/>
+  </g>
+  <!-- MST edges: sparse path -->
+  <g stroke="#f59e0b" stroke-width="1.3" opacity="0.8" fill="none">
+    <path d="M574 130 L589 118 L609 110 L629 118 L644 132 L652 150 L649 170 L636 188 L616 198 L596 195 L579 185 L566 168 L562 148 L570 130 L584 140 L599 132 L614 125 L626 135 L634 148 L632 162 L622 176 L608 182 L594 176 L582 166 L576 154"/>
+    <path d="M584 158 L602 150 L616 145 L624 158 L614 168"/>
+    <path d="M574 130 L584 140 M599 132 L602 150 M626 135 L624 158 M636 188 L622 176"/>
+  </g>
+  <!-- bridge edge -->
+  <line x1="494" y1="226" x2="566" y2="168" stroke="#71717a" stroke-width="1.6" stroke-dasharray="5 4"/>
+
+  <!-- highlighted p and q with core radius -->
+  <circle cx="494" cy="226" r="22" fill="none" stroke="#2563eb" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <circle cx="566" cy="168" r="31" fill="none" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <circle cx="494" cy="226" r="5" fill="#2563eb"/>
+  <circle cx="566" cy="168" r="5" fill="#f59e0b"/>
+  <text x="478" y="252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" font-weight="700" fill="#1d4ed8">p</text>
+  <text x="572" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" font-weight="700" fill="#b45309">q</text>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#52525b">
+    <text x="410" y="274">虚线圆：核心距离 d_c</text>
+    <text x="410" y="292">灰虚线：p 与 q 的原始距离 d(p,q)</text>
+  </g>
+
+  <rect x="400" y="306" width="300" height="56" rx="8" fill="#ffffff" stroke="#e4e4e7"/>
+  <text x="414" y="328" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#18181b">d_m(p,q) = max{</text>
+  <text x="414" y="348" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#18181b">  d_c(p), d_c(q), d(p,q) }</text>
+
+  <!-- arrow -->
+  <g stroke="#a1a1aa" stroke-width="2" fill="none">
+    <line x1="722" y1="196" x2="736" y2="196"/>
+    <path d="M732 190 L740 196 L732 202" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Panel 3 -->
+  <rect x="744" y="16" width="360" height="360" rx="14" fill="#fafafa" stroke="#e4e4e7"/>
+  <text x="764" y="46" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="16" font-weight="700" fill="#18181b">③ 简化 condensed tree 与稳定性</text>
+  <text x="764" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" fill="#71717a">分支越长、越粗，稳定性面积越大</text>
+
+  <!-- axes -->
+  <line x1="786" y1="300" x2="1076" y2="300" stroke="#a1a1aa" stroke-width="1.2"/>
+  <line x1="786" y1="300" x2="786" y2="100" stroke="#a1a1aa" stroke-width="1.2"/>
+  <text x="1060" y="318" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#71717a">λ = 1 / 距离</text>
+  <text x="776" y="106" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#71717a">簇大小</text>
+  <text x="776" y="306" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#71717a">0</text>
+
+  <!-- root -->
+  <rect x="786" y="104" width="26" height="12" rx="3" fill="#a1a1aa"/>
+  <text x="818" y="114" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#71717a">根节点（不选为簇）</text>
+
+  <!-- dense branch -->
+  <path d="M812 110 L812 150 L1042 150" fill="none" stroke="#2563eb" stroke-width="15" stroke-linecap="round" opacity="0.9"/>
+  <text x="850" y="139" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" font-weight="700" fill="#1d4ed8">密集簇 C1</text>
+  <text x="850" y="170" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#1d4ed8">λ 范围宽 → 稳定性高</text>
+
+  <!-- sparse branch -->
+  <path d="M812 150 L812 214 L974 214" fill="none" stroke="#f59e0b" stroke-width="11" stroke-linecap="round" opacity="0.95"/>
+  <text x="846" y="204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="12" font-weight="700" fill="#b45309">稀疏簇 C2</text>
+  <text x="846" y="234" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11" fill="#b45309">λ 范围较窄 → 稳定性较低</text>
+
+  <!-- noise tails -->
+  <g stroke="#9ca3af" stroke-width="2" fill="none">
+    <path d="M1042 150 L1042 178"/>
+    <path d="M974 214 L974 246"/>
+    <path d="M900 150 L900 184"/>
+    <path d="M944 214 L944 250"/>
+  </g>
+  <text x="988" y="264" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="10.5" fill="#9ca3af">细小分支 = 噪声，不选为簇</text>
+
+  <!-- selected label -->
+  <rect x="786" y="324" width="288" height="34" rx="8" fill="#ffffff" stroke="#e4e4e7"/>
+  <text x="800" y="345" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif" font-size="11.5" fill="#52525b">EOM 选择：比较父簇与子簇的稳定性，取面积更大者</text>
+</svg>

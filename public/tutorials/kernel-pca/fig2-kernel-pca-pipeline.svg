@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" width="980" height="420" role="img" aria-labelledby="title desc">
+  <title id="title">Kernel PCA 的计算流程</title>
+  <desc id="desc">从原始数据计算 n 乘 n 核矩阵，对核矩阵做中心化，再解特征值问题，最后用特征向量与核值计算投影坐标；图中标注了各步复杂度，并说明不需要显式计算特征映射。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+    <style>
+      text { font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif; }
+      .box { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.5; }
+      .accent { fill: #eff6ff; stroke: #93c5fd; stroke-width: 1.5; }
+      .title { fill: #1e293b; font-size: 15px; font-weight: 600; }
+      .subtitle { fill: #64748b; font-size: 12px; }
+      .box-title { fill: #1e293b; font-size: 14px; font-weight: 600; }
+      .formula { fill: #1d4ed8; font-size: 12px; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+      .note { fill: #64748b; font-size: 10.5px; }
+      .bullet { fill: #334155; font-size: 12px; }
+    </style>
+  </defs>
+
+  <rect width="980" height="420" fill="#ffffff"/>
+  <text class="title" x="490" y="46" text-anchor="middle">Kernel PCA 的计算流程</text>
+  <text class="subtitle" x="490" y="70" text-anchor="middle">从 n 个样本的核矩阵出发，避免显式构造高维特征向量</text>
+
+  <!-- Box 1 -->
+  <rect class="box" x="15" y="95" width="170" height="150" rx="10"/>
+  <text class="box-title" x="100" y="124" text-anchor="middle">原始数据</text>
+  <text class="subtitle" x="100" y="148" text-anchor="middle">X ∈ R^(n×d)</text>
+  <text class="formula" x="100" y="177" text-anchor="middle">选择核函数 k(·,·)</text>
+  <text class="note" x="100" y="201" text-anchor="middle">RBF / 多项式 / sigmoid</text>
+  <text class="note" x="100" y="226" text-anchor="middle">n 个样本，d 维特征</text>
+
+  <!-- Arrow 1 -->
+  <line x1="188" y1="170" x2="205" y2="170" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Box 2 -->
+  <rect class="box" x="210" y="95" width="170" height="150" rx="10"/>
+  <text class="box-title" x="295" y="124" text-anchor="middle">核矩阵</text>
+  <text class="formula" x="295" y="150" text-anchor="middle">K_ij = k(x_i, x_j)</text>
+  <text class="formula" x="295" y="176" text-anchor="middle">K ∈ R^(n×n)</text>
+  <text class="note" x="295" y="201" text-anchor="middle">对称半正定矩阵</text>
+  <text class="note" x="295" y="226" text-anchor="middle">O(n²d) 时间 / O(n²) 内存</text>
+
+  <!-- Arrow 2 -->
+  <line x1="383" y1="170" x2="400" y2="170" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Box 3 -->
+  <rect class="accent" x="405" y="95" width="170" height="150" rx="10"/>
+  <text class="box-title" x="490" y="124" text-anchor="middle">中心化</text>
+  <text class="formula" x="490" y="150" text-anchor="middle">K̃ = K − 1_n K</text>
+  <text class="formula" x="490" y="172" text-anchor="middle">− K 1_n + 1_n K 1_n</text>
+  <text class="note" x="490" y="198" text-anchor="middle">1_n = (1/n) 11ᵀ</text>
+  <text class="note" x="490" y="226" text-anchor="middle">去掉特征空间均值</text>
+
+  <!-- Arrow 3 -->
+  <line x1="578" y1="170" x2="595" y2="170" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Box 4 -->
+  <rect class="box" x="600" y="95" width="170" height="150" rx="10"/>
+  <text class="box-title" x="685" y="124" text-anchor="middle">特征分解</text>
+  <text class="formula" x="685" y="152" text-anchor="middle">K̃α = λ̃α</text>
+  <text class="note" x="685" y="178" text-anchor="middle">取前 k 个特征向量</text>
+  <text class="note" x="685" y="202" text-anchor="middle">按 αᵀK̃α = 1 归一化</text>
+  <text class="note" x="685" y="226" text-anchor="middle">O(n³) 稠密特征分解</text>
+
+  <!-- Arrow 4 -->
+  <line x1="773" y1="170" x2="790" y2="170" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- Box 5 -->
+  <rect class="box" x="795" y="95" width="170" height="150" rx="10"/>
+  <text class="box-title" x="880" y="124" text-anchor="middle">投影坐标</text>
+  <text class="formula" x="880" y="150" text-anchor="middle">t_k(x) =</text>
+  <text class="formula" x="880" y="172" text-anchor="middle">Σ_i α_i^k k̃(x, x_i)</text>
+  <text class="note" x="880" y="198" text-anchor="middle">新样本用同一公式</text>
+  <text class="note" x="880" y="226" text-anchor="middle">单样本投影 O(n)</text>
+
+  <!-- Bottom summary -->
+  <rect x="15" y="280" width="950" height="110" rx="10" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text class="box-title" x="35" y="308">三个关键点</text>
+  <text class="bullet" x="35" y="334">• 不需要显式计算 φ(x)：整个流程只用到核值 k(x_i, x_j)</text>
+  <text class="bullet" x="35" y="356">• 中心化必须在核矩阵上完成，否则特征空间的均值没有去掉</text>
+  <text class="bullet" x="35" y="378">• 样本外投影需保留训练样本与 α；从投影重构原像（pre-image）通常只能近似求解</text>
+</svg>

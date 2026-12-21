@@ -1,0 +1,128 @@
+import { frontierMetadata } from "@/lib/posts";
+
+export const metadata = frontierMetadata("jepa-debate");
+
+<SearchMeta section="posts" slug="jepa-debate" />
+
+# 「彻底解决 JEPA」：SADL、推文与不可能性定理
+
+2026-12-13，浙江大学计算机系博一学生孙俊涵（@DavidSunok47）在 X 上发了一句话：
+
+> [“I’ve completely solved JEPA. A new era—the multimodal era—is coming. I will open-source it.”](https://x.com/DavidSunok47/status/2132123317746499813)<Cite n={5} />
+
+<figure className="my-6">
+  <img src="./x-post-sun-jepa.svg" alt="孙俊涵「彻底解决 JEPA」的 X 帖子与三条回复：帖子正文称 I’ve completely solved JEPA，并预告多模态时代与开源，显示约 1210 万次查看；第一条回复 Ansh Vivek 表示信任，第二条孙俊涵回复称 LLM 是错误路线，第三条 Yann LeCun 只回了两个眼睛表情" className="mx-auto h-auto w-full max-w-[599px] rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">「彻底解决 JEPA」原帖与前三条回复：Ansh Vivek 表示信任，孙俊涵回复称 LLM 是错误路线，Yann LeCun 只回了两个眼睛表情</span>
+    <span className="figure-caption-source">图源：@DavidSunok47 的 X 帖子（2026-12-13）；前三条回复按页面显示顺序重绘，数据截至 2026-12-17，已省略回复输入框</span>
+  </figcaption>
+</figure>
+
+这条推文迅速获得了几百万到上千万级曝光，也把 JEPA 这个原本偏学术的表征学习路线推到了公众视野。问题是：**「彻底解决 JEPA」到底是什么意思？它被论文支持了吗？**
+
+这篇博客不复述新闻，而是把三样东西分开看：
+
+1. **SADL**：孙俊涵在 11 月发表的论文，确实有实验、有 arXiv 编号<Cite n={4} />；
+2. **推文声明**：截至 2026-12-18，没有对应论文、权重或可复现仓库<Cite n={5} />；
+3. **不可能性定理**：12 月 16 日的一篇理论论文，构造出 JEPA / LeJEPA 在每个全局最优都失败的任务<Cite n={6} />。
+
+把三者混在一起，就会得到「JEPA 已经被解决」或「JEPA 被证明没用」这两种同样过度的结论。分开看，才能判断哪些是工程进步、哪些是开放问题。
+
+## 一、JEPA 是什么
+
+JEPA（Joint-Embedding Predictive Architecture）是 LeCun 长期推动的表征学习路线：**不在像素或 token 空间重建输入，而是在表征空间预测另一个视角或未来状态**<Cite n={1} />。
+
+它的典型结构是：
+
+- 一个编码器把输入 $x$ 映射到表征 $z$；
+- 一个预测器根据上下文表征，预测目标表征 $\hat z$；
+- 损失只在**表征空间**计算，不要求重建原始输入。
+
+这条路线认为：像素级重建会把算力浪费在不可预测的细节上；在表征空间预测，才能学到更抽象、更接近「世界模型」的结构。I-JEPA、V-JEPA、[V-JEPA 2](/papers/v-jepa-2) 都是这一家族的代表；V-JEPA 2 进一步把视频自监督预训练用于理解、预测与规划<Cite n={3} />。
+
+JEPA 的核心风险一直是 **representation collapse**：如果编码器把所有输入映射到同一个点，预测损失可以很低，但表征没有信息。[LeJEPA](/papers/lejepa) 用各向同性高斯正则（SIGReg）替代启发式防崩塌手段，试图给 JEPA 一个可证明、可扩展的训练目标<Cite n={2} />。
+
+## 二、SADL：先把「崩塌」按住
+
+[SADL 精读](/papers/sadl)（Supply And Demand Loss）是孙俊涵等人在 2026-11 发表的论文，arXiv:2611.21596<Cite n={4} />；他的另一项世界模型工作 INTACT 见站内 [论文精读](/papers/intact-jepa)。它的出发点不是「JEPA 的理论对不对」，而是一个非常具体的训练现象：
+
+- 在 JEPA 里，即使 projector 输出被约束得很好，**编码器表征仍可能被一个跨输入共享的分量主导**；
+- BatchNorm projector 会移除这个分量，所以只在 projector 之后做正则，修不到编码器；
+- 表征差异会持续缩小，直到崩塌。
+
+SADL 的做法是在**编码器侧**加一个「供给—需求」约束：
+
+- 比较 projector 输出**需要**的表征差异（demand）；
+- 与编码器实际能保留、传递给 projector 的差异（supply）；
+- 只有当供给不足时才加约束，尽量不干扰原有训练目标。
+
+论文报告：在 LeWM 与 INTACT 的单任务/四任务实验中，**十次随机种子的崩塌率从 50% 降到 0%**，且不引入额外网络、可训练参数或架构改动<Cite n={4} />。这是一个扎实的工程贡献：它让 JEPA 的训练更稳，但没有声称解决 JEPA 的所有理论问题。
+
+## 三、12 月 13 日的推文：一个需要分开看的声明
+
+推文的原文很短，信息量却很大：
+
+- **“completely solved JEPA”**：这是一个非常强的表述，按字面理解，意味着 JEPA 的核心失败模式都被消除；
+- **“A new era—the multimodal era”**：把技术突破与多模态时代绑定；
+- **“I will open-source it”**：承诺开源，但没有给出时间、仓库或论文。
+
+截至 **2026-12-18**，可以核对的事实是：
+
+- 没有与该声明对应的论文、技术报告或可复现权重；
+- 他的公开 GitHub 主页没有出现与「solved JEPA」对应的新仓库；
+- 社区讨论大多把它当作待验证的声明，而不是既成事实<Cite n={5} />。
+
+这里要区分既有成果与这条声明：作者的 [INTACT-JEPA](https://github.com/zju3dv/INTACT-JEPA) 仓库对应 2026 年 7 月的 INTACT 论文，[SADL](https://github.com/zju3dv/SADL) 仓库对应 2026 年 11 月的 SADL 论文；两者都已经公开论文、代码与 checkpoints，但不是 12 月 13 日声明的新成果。
+
+需要特别说明 LeCun 的反应：他在 **11 月 19 日 SADL 发布时**回复过 “Nice 👏”，但这不等于对 12 月 13 日「彻底解决 JEPA」声明的背书。把「SADL 被关注」与「JEPA 被解决」混为一谈，是这条推文传播中最大的语义跳跃<Cite n={[4,5]} />。
+
+## 四、12 月 16 日的不可能性定理：JEPA 不是「已经安全」
+
+就在推文几天后，arXiv 出现了一篇唱反调的理论文章：**Why JEPA and LeJEPA Can Fail at Every Global Optimum**<Cite n={6} />。它构造了一个平稳过程和固定任务：
+
+- 输入本身允许 **99%** 的准确率；
+- 但 JEPA / LeJEPA 的**每一个全局最优解**都只能达到 **1%**；
+- 在很小的 excess loss 下，相同的损失值可以对应 **990,001 种不同的准确率**，包括两个极端。
+
+这不是说「JEPA 没用」，而是说：**预测表征的目标函数，在某些数据分布下不能保证保留预测下一个观测所需的信息**。论文还分析了 readout noise、Lipschitz 解码器的风险上界，并给出构造性条件。
+
+它和 SADL 解决的是不同层面的问题：
+
+| 工作 | 解决的问题 | 不能推出什么 |
+|---|---|---|
+| SADL | 训练动力学层面的表征崩塌 | 不能推出「所有 JEPA 目标都安全」 |
+| INTACT | 部署时把目标直接映射成动作，省掉在线搜索 | 不能推出 JEPA 的表征或目标函数已经安全 |
+| 不可能性定理 | 目标函数/可识别性层面的信息不足 | 不能推出「JEPA 在所有任务上都失败」 |
+| LeJEPA | 用 SIGReg 提供可证明的防崩塌目标 | 不能覆盖任意数据分布与任意下游任务 |
+
+把这四项放在一起看，「彻底解决 JEPA」显然是一个过强的表述。更准确的说法是：**SADL 修训练动力学，INTACT 修部署搜索，不可能性定理质疑目标函数；它们不是同一层面的「解决」**。JEPA 的工程稳定性在进步，但理论边界仍在被重新划定。
+
+## 五、怎么判断「solved」：四条最低标准
+
+以后看到「彻底解决 X」这类声明，可以用四条标准过滤：
+
+1. **论文**：有没有技术报告或同行评审论文，写清楚方法、假设与失败案例？
+2. **代码与权重**：有没有可运行的仓库与 checkpoint，而不是只有一句「即将开源」？
+3. **独立复现**：有没有第三方在相同设置下复现出核心数字？
+4. **边界声明**：作者有没有明确说明「在哪些数据、哪些任务、哪些条件下成立」？
+
+SADL 满足第 1、2 条（论文、代码与 checkpoints 均已公开）；12 月 13 日的声明目前四条都不完整。**这不是否定作者的工作，而是把「论文进展」与「社交媒体声明」放在不同的证据层级上**。
+
+## 六、小结
+
+- JEPA 在表征空间预测，核心风险是表征崩塌；LeJEPA 用 SIGReg 给出可证明的防崩塌目标；
+- SADL 从编码器侧约束「供给—需求」，把十次随机种子的崩塌率从 50% 降到 0%，是实打实的工程进展；
+- 12 月 13 日的「彻底解决 JEPA」是一条社交媒体声明，截至 2026-12-18 没有论文/权重/仓库支撑；
+- 12 月 16 日的不可能性定理提醒我们，JEPA/LeJEPA 的目标函数在某些数据分布下可以在每个全局最优都失败；
+- 最合理的判断是：**JEPA 的训练稳定性在进步，但「彻底解决」仍然是一个未被证据支持的强声明。**
+
+## 参考资料
+
+<References>
+1. LeCun, Y. (2022). *A Path Towards Autonomous Machine Intelligence*. OpenReview. [openreview.net/forum?id=BZ5a1r-kVsf](https://openreview.net/forum?id=BZ5a1r-kVsf) —— JEPA 的总体构想与表征空间预测。
+2. Balestriero, R., LeCun, Y. (2025). *LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics*. arXiv: [2511.08544](https://arxiv.org/abs/2511.08544) —— SIGReg 与 LeJEPA 的理论框架。
+3. Assran, M. et al. (2025). *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning*. arXiv: [2506.09985](https://arxiv.org/abs/2506.09985) —— 视频 JEPA 的理解、预测与规划能力。
+4. Sun, J., Feng, Y., Liu, M. et al. (2026). *SADL: On the Demand-Supply Geometry of Representation Collapse*. arXiv: [2611.21596](https://arxiv.org/abs/2611.21596)；代码 [github.com/zju3dv/SADL](https://github.com/zju3dv/SADL)，项目页 [zju3dv.github.io/SADL](https://zju3dv.github.io/SADL/)。—— JEPA 表征崩塌的机制与 SADL，十次随机种子崩塌率 50% → 0%；论文、代码与 checkpoints 均已公开。
+5. Junhan Sun (@DavidSunok47) (2026-12-13). [X post](https://x.com/DavidSunok47/status/2132123317746499813): “I’ve completely solved JEPA. A new era—the multimodal era—is coming. I will open-source it.” 截至 2026-12-18，该声明仍未见对应论文、权重或新仓库；作者公开 GitHub 主页为 [github.com/DavidSunok](https://github.com/DavidSunok)。需要注意，[INTACT-JEPA](https://github.com/zju3dv/INTACT-JEPA) 与 [SADL](https://github.com/zju3dv/SADL) 仓库分别对应 2026 年 7 月与 11 月的既有论文，不是这条声明的新成果。
+6. Chen, T. (2026). *Why JEPA and LeJEPA Can Fail at Every Global Optimum: A Mathematical Impossibility Result for Predictive Representation Learning*. arXiv: [2612.26987](https://arxiv.org/abs/2612.26987) —— 构造出输入可达 99% 准确率、而每个全局最优仅 1% 的平稳过程。
+</References>

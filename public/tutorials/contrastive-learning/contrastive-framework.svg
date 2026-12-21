@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="fig1-title fig1-desc">
+  <title id="fig1-title">对比学习的基本框架：正样本对与负样本</title>
+  <desc id="fig1-desc">同一输入经过两种数据增强得到两个视图，共享编码器和投影头映射到表征空间；训练目标是把同一实例的两个视图拉近，把 batch 内其他样本推远。</desc>
+  <defs>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="620" fill="#ffffff"/>
+  <style>
+    text { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .title { font-size: 24px; font-weight: 700; fill: #18181b; }
+    .sub { font-size: 14px; fill: #71717a; }
+    .box-title { font-size: 15px; font-weight: 700; fill: #1e3a8a; }
+    .box-sub { font-size: 12px; fill: #3f3f46; }
+    .label { font-size: 13px; font-weight: 600; fill: #334155; }
+    .formula { font-size: 16px; font-weight: 700; fill: #065f46; }
+    .note { font-size: 12px; fill: #52525b; }
+    .source { font-size: 11px; fill: #a1a1aa; }
+    .point-label { font-size: 12px; font-weight: 600; }
+  </style>
+
+  <text x="40" y="44" class="title">对比学习：拉近正样本，推远负样本</text>
+  <text x="40" y="72" class="sub">同一实例的两种视图共享编码器；同一个 batch 内的其他样本充当负样本。</text>
+
+  <!-- 输入 -->
+  <rect x="45" y="150" width="140" height="170" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <rect x="62" y="170" width="106" height="72" rx="6" fill="#e2e8f0"/>
+  <circle cx="92" cy="196" r="9" fill="#fbbf24"/>
+  <path d="M 64 238 L 92 210 L 114 230 L 132 214 L 166 238 Z" fill="#64748b"/>
+  <text x="115" y="270" text-anchor="middle" class="label">输入 x</text>
+  <text x="115" y="292" text-anchor="middle" class="box-sub">一张图 / 一个样本</text>
+
+  <!-- 分支箭头 -->
+  <path d="M 185 205 C 205 205, 205 175, 225 175" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <path d="M 185 265 C 205 265, 205 295, 225 295" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+  <!-- 增强 -->
+  <rect x="228" y="135" width="150" height="80" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="303" y="166" text-anchor="middle" class="box-title">随机增强 t</text>
+  <text x="303" y="190" text-anchor="middle" class="box-sub">裁剪 · 翻转 · 颜色抖动</text>
+
+  <rect x="228" y="255" width="150" height="80" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="303" y="286" text-anchor="middle" class="box-title">随机增强 t′</text>
+  <text x="303" y="310" text-anchor="middle" class="box-sub">同一实例的另一个视图</text>
+
+  <path d="M 378 175 L 418 175" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <path d="M 378 295 L 418 295" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+  <!-- 编码器 -->
+  <rect x="421" y="135" width="160" height="80" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.5"/>
+  <text x="501" y="166" text-anchor="middle" class="box-title" fill="#155e75">编码器 f(·)</text>
+  <text x="501" y="190" text-anchor="middle" class="box-sub">共享参数（如 ResNet）</text>
+
+  <rect x="421" y="255" width="160" height="80" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="1.5"/>
+  <text x="501" y="286" text-anchor="middle" class="box-title" fill="#155e75">编码器 f(·)</text>
+  <text x="501" y="310" text-anchor="middle" class="box-sub">得到 h_i 与 h_j</text>
+
+  <path d="M 581 175 L 621 175" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <path d="M 581 295 L 621 295" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+
+  <!-- 投影头 -->
+  <rect x="624" y="135" width="150" height="80" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="699" y="166" text-anchor="middle" class="box-title" fill="#5b21b6">投影头 g(·)</text>
+  <text x="699" y="190" text-anchor="middle" class="box-sub">训练时使用的 MLP</text>
+
+  <rect x="624" y="255" width="150" height="80" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/>
+  <text x="699" y="286" text-anchor="middle" class="box-title" fill="#5b21b6">投影头 g(·)</text>
+  <text x="699" y="310" text-anchor="middle" class="box-sub">输出 z_i 与 z_j</text>
+
+  <!-- 表征空间 -->
+  <rect x="820" y="110" width="335" height="360" rx="16" fill="#fafafa" stroke="#d4d4d8" stroke-width="1.5"/>
+  <text x="987" y="142" text-anchor="middle" class="box-title" fill="#3f3f46">表征空间</text>
+
+  <path d="M 900 250 C 940 170, 1090 170, 1110 250 C 1130 335, 1030 405, 970 390 C 895 372, 870 310, 900 250 Z" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5" stroke-dasharray="5 4"/>
+
+  <circle cx="975" cy="255" r="9" fill="#059669"/>
+  <text x="963" y="239" class="point-label" fill="#047857">z_i</text>
+  <circle cx="1025" cy="285" r="9" fill="#059669"/>
+  <text x="1032" y="276" class="point-label" fill="#047857">z_j</text>
+  <line x1="982" y1="261" x2="1018" y2="280" stroke="#059669" stroke-width="2.5" stroke-dasharray="4 3"/>
+  <text x="1000" y="330" text-anchor="middle" class="label" fill="#047857">拉近</text>
+
+  <circle cx="910" cy="325" r="8" fill="#ef4444"/>
+  <text x="888" y="316" class="point-label" fill="#b91c1c">负样本</text>
+  <circle cx="1080" cy="220" r="8" fill="#ef4444"/>
+  <text x="1092" y="211" class="point-label" fill="#b91c1c">负样本</text>
+  <circle cx="1065" cy="365" r="8" fill="#ef4444"/>
+  <text x="1077" y="356" class="point-label" fill="#b91c1c">负样本</text>
+
+  <path d="M 962 275 C 935 290, 925 300, 918 312" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+  <path d="M 1005 245 C 1030 235, 1050 228, 1068 223" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+  <path d="M 1038 300 C 1048 320, 1055 340, 1060 354" fill="none" stroke="#dc2626" stroke-width="2" marker-end="url(#arrow-red)"/>
+  <text x="987" y="435" text-anchor="middle" class="label" fill="#b91c1c">推远</text>
+
+  <!-- 底部损失 -->
+  <rect x="45" y="485" width="1110" height="90" rx="14" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+  <text x="70" y="518" class="formula">InfoNCE：正样本相似度 ↑，负样本相似度 ↓</text>
+  <text x="70" y="547" class="note">分母同时包含正样本与所有负样本，等价于在 N+1 个候选里做一次分类；temperature τ 控制分布的尖锐程度。</text>
+
+  <text x="1130" y="605" text-anchor="end" class="source">图源：本站绘制</text>
+</svg>

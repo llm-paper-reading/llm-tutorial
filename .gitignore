@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# dev 搜索索引：由 scripts/sync-pagefind.mjs 从 out/pagefind 同步
+/public/pagefind/
+
 # production
 /build
 

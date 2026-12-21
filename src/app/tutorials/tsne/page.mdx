@@ -1,0 +1,279 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("tsne");
+
+<SearchMeta section="tutorials" slug="tsne" />
+
+
+# 🧲 t-SNE：把高维邻域压到二维
+
+高维数据画不出来。把 784 维的手写数字、50 维的用户画像或 2000 维的基因表达直接投到平面上，点往往会糊成一团。**t-SNE（t-distributed Stochastic Neighbor Embedding，t 分布随机邻域嵌入）** 是为此设计的非线性降维方法：它不追求保留全局方差，而是尽量让「在高维空间里互为邻居的点，在二维平面上也互为邻居」<Cite n={1} />。
+
+> 一句话直觉：t-SNE 像一位只关心「谁挨着谁」的地图绘制师。它不保证城市之间的真实距离，但会努力让原本相邻的街区在图上仍然挨在一起。
+
+## 动机：PCA 之后，还差什么
+
+[PCA](/tutorials/pca-dimensionality-reduction) 找的是方差最大的**线性**方向：把数据乘上一个投影矩阵，一步到位。这对近似线性的数据非常有效，但遇到卷曲的流形就会失效——一条 S 形曲线被压扁到平面上时，原本相隔很远的两端可能重叠，局部邻域也被破坏。
+
+t-SNE 的出发点不同。它先在高维空间里为每个点定义「邻居分布」，再在低维空间里定义一套类似的分布，然后让两者尽量接近<Cite n={1} />。因此它擅长回答的是：
+
+- 数据里有没有明显的分群？
+- 哪些样本在局部上彼此相似？
+- 高维特征空间中是否存在连续变化的轨迹？
+
+下面这张图用 700 个 S 曲线样本对比了 PCA 与 t-SNE。颜色表示样本在原始流形上的位置，同一种颜色在四个面板中对应同一批点：
+
+<figure className="my-6">
+  <img src="./fig-pca-vs-tsne.svg" alt="四个面板对比：原始 S 曲线三维流形、PCA 二维投影、困惑度为 5 的 t-SNE、困惑度为 50 的 t-SNE。PCA 把流形两端叠在一起，低困惑度 t-SNE 出现碎片，高困惑度 t-SNE 较完整地展开了流形" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">PCA 的线性投影把 S 曲线的两端叠在一起；t-SNE 能把流形展开，但困惑度过小时会碎成许多小团，困惑度较大时结构更连贯</span>
+    <span className="figure-caption-source">图源：本站绘制，使用 scikit-learn 在 <code>S 曲线</code> 数据上生成（700 个样本，随机种子 0）</span>
+  </figcaption>
+</figure>
+
+从图中还能看到两个重要事实：第一，t-SNE 的二维坐标没有单位，坐标轴数值本身没有意义；第二，困惑度会明显改变结果，不能把它当成无关紧要的默认参数。
+
+## 直觉：两个空间，两套相似度
+
+t-SNE 的前身是 **SNE（Stochastic Neighbor Embedding）**：它首次用条件概率描述高维邻域，并用 KL 散度对齐低维布局<Cite n={2} />。t-SNE 在此基础上做了两个关键改动——低维改用重尾的 t 分布、高维概率做对称化——从而显著缓解了拥挤问题<Cite n={1} />。
+
+t-SNE 的构造可以拆成三步：
+
+1. **高维空间**：对每个点 $x_i$，用高斯核衡量它与其他点的相似度，得到一个条件概率分布 $p_{j|i}$。每个点有自己的带宽 $\sigma_i$，由困惑度自动确定。
+2. **低维空间**：为每个低维点 $y_i$ 定义一套相似度 $q_{ij}$，这里改用**学生 t 分布（Student's t-distribution）**，自由度为 1。
+3. **对齐两个分布**：用 **KL 散度（Kullback–Leibler divergence）** 衡量 $P$ 与 $Q$ 的差异，梯度下降移动低维点，使 KL 尽可能小<Cite n={1} />。
+
+这套「高维高斯、低维 t 分布」的组合并非随意选择。低维空间容量有限，如果也用高斯核，许多中等距离的点会被强行挤到很小的区域，形成**拥挤问题（crowding problem）**。t 分布的重尾让「稍远一些」的点仍保留不可忽略的相似度，从而允许它们在平面上被推开<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-similarity.svg" alt="左图对比高斯核与 t 分布核随距离衰减的曲线，t 分布核具有明显重尾；右图是 t-SNE 的优化回路：高维高斯相似度与低维 t 分布相似度之间最小化 KL 散度，按梯度移动低维点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">高维用高斯核描述局部邻域，低维用重尾的 t 分布核；重尾带来的「远距离仍有微弱吸引/排斥」缓解了低维空间的拥挤</span>
+    <span className="figure-caption-source">图源：本站绘制，曲线按 t-SNE 原文的核函数形式归一化后示意</span>
+  </figcaption>
+</figure>
+
+## 关键公式
+
+### 高维：条件概率
+
+给定高维点 $x_i$ 与 $x_j$，先计算以 $x_i$ 为中心、带宽为 $\sigma_i$ 的高斯相似度，再归一化成条件概率：
+
+$$
+p_{j|i} = \frac{\exp\left(-\lVert x_i - x_j \rVert^2 / 2\sigma_i^2\right)}{\sum_{k \neq i}\exp\left(-\lVert x_i - x_k \rVert^2 / 2\sigma_i^2\right)}, \qquad p_{i|i} = 0
+$$
+
+$\sigma_i$ 不是全局固定的：数据稠密处的点用较小的带宽，稀疏处的点用较大的带宽。这样每个点的有效邻居数量大致相同，避免稠密区域主导目标函数<Cite n={1} />。
+
+### 对称化：从条件概率到联合概率
+
+$p_{j|i}$ 与 $p_{i|j}$ 并不相等。t-SNE 把它们对称化，得到联合概率：
+
+$$
+p_{ij} = \frac{p_{j|i} + p_{i|j}}{2n}
+$$
+
+其中 $n$ 是样本数。对称化后 $\sum_{i \neq j} p_{ij} = 1$，目标函数可以写成更简洁的 KL 形式；同时，任意一个点作为「中心」或「邻居」的贡献被拉平，优化更稳定<Cite n={1} />。
+
+### 低维：t 分布相似度
+
+低维点 $y_i$ 与 $y_j$ 的相似度用自由度为 1 的学生 t 分布定义：
+
+$$
+q_{ij} = \frac{\left(1 + \lVert y_i - y_j \rVert^2\right)^{-1}}{\sum_{k \neq l}\left(1 + \lVert y_k - y_l \rVert^2\right)^{-1}}, \qquad q_{ii} = 0
+$$
+
+与高斯核的 $\exp(-d^2)$ 相比，$(1+d^2)^{-1}$ 衰减慢得多：距离很大时仍有微弱但非零的相似度。这正是 t-SNE 能在低维空间里「撑开」簇的原因<Cite n={1} />。
+
+### KL 目标与梯度
+
+t-SNE 最小化两个联合分布之间的 KL 散度：
+
+$$
+C = KL(P \Vert Q) = \sum_i \sum_{j \neq i} p_{ij} \log \frac{p_{ij}}{q_{ij}}
+$$
+
+对低维坐标求导，得到著名的梯度：
+
+$$
+\frac{\partial C}{\partial y_i} = 4 \sum_{j \neq i} \left(p_{ij} - q_{ij}\right)\left(y_i - y_j\right)\left(1 + \lVert y_i - y_j \rVert^2\right)^{-1}
+$$
+
+这个梯度有很直观的物理解释：每一项都是一根连接 $y_i$ 与 $y_j$ 的「弹簧」<Cite n={1} />。
+
+- 若 $p_{ij} > q_{ij}$，高维里是邻居、低维里却离得远，弹簧产生**吸引**，把两点拉近；
+- 若 $p_{ij} < q_{ij}$，高维里不相邻、低维里却靠得太近，弹簧产生**排斥**，把两点推开；
+- 系数 $(1 + \lVert y_i - y_j \rVert^2)^{-1}$ 让距离很近的点承受更强的排斥，防止它们继续坍缩。
+
+> 注意 KL 的方向：$KL(P \Vert Q)$ 对「$p$ 大而 $q$ 小」的惩罚很重，对「$p$ 小但 $q$ 大」的惩罚较轻。因此 t-SNE 更在意「不要弄丢真正的邻居」，对「无关的点在图上靠得很近」相对宽容——这有助于保住局部结构，但也让簇间关系与全局布局变得不可靠<Cite n={1,4} />。
+
+## 困惑度：每个点该看多远
+
+每个点的带宽 $\sigma_i$ 由**困惑度（perplexity）**间接控制。先定义以 $x_i$ 为中心的条件分布的香农熵：
+
+$$
+H(P_i) = -\sum_{j \neq i} p_{j|i} \log_2 p_{j|i}
+$$
+
+困惑度定义为 $2^{H(P_i)}$。给定目标困惑度，t-SNE 对每个点二分搜索 $\sigma_i$，使 $2^{H(P_i)}$ 尽量接近目标值<Cite n={1} />。可以把困惑度粗略理解为「每个点有效关注的邻居数量」：
+
+- 困惑度小（如 5）：只看最近的几个邻居，局部细节多，但容易把连续结构切成碎片；
+- 困惑度大（如 50）：邻域更宽，结构更连贯，但过大会模糊小簇之间的边界；
+- 原始论文给出的常用范围是 **5–50**，并建议结合数据规模与探索目的多试几个值<Cite n={1} />。
+
+没有「唯一正确」的困惑度。更稳妥的做法是同时跑多个取值，只相信在不同设置下都稳定出现的结构<Cite n={4,5} />。
+
+## 训练与使用建议
+
+t-SNE 的优化是非凸的，结果对超参数和初始化都敏感。下面几条能显著减少「看起来有结构、其实是伪影」的情况。
+
+### 1. 先做 PCA，再跑 t-SNE
+
+对几百上千维的数据，先用 PCA 降到 30–50 维，再做 t-SNE，通常能去噪、加速并让结果更稳定<Cite n={1} />。这不是可有可无的预处理：高维空间里的距离会变得稀疏，直接喂给 t-SNE 既慢又容易被噪声维度干扰。若特征量纲差异大，先标准化再 PCA。
+
+### 2. 学习率、动量与早夸张
+
+- **学习率**：常取 100–1000；太小会让点挤成一团，太大则可能让簇「炸开」。scikit-learn 默认根据样本量自动估计<Cite n={7} />。
+- **动量（momentum）**：早夸张阶段常用 0.5，之后切到 0.8，帮助越过局部极小值<Cite n={7} />。
+- **早夸张（early exaggeration）**：前若干次迭代把 $p_{ij}$ 整体放大（常见取 12），让簇先收紧、再在后续迭代中放开，形成更清晰的全局布局<Cite n={1,7} />。
+
+### 3. 初始化、随机种子与多次运行
+
+不同随机初始化会让结果发生旋转、翻转，甚至改变簇的相对位置。建议：
+
+- 使用 `init="pca"`，让初始布局更稳定；
+- 固定 `random_state` 以保证可复现；
+- 至少跑 3–5 个随机种子，把「每次都能看到」的结构当作可信信号<Cite n={5,7} />。
+
+### 4. 规模与算法
+
+精确 t-SNE 需要计算所有点对，复杂度为 $O(n^2)$。**Barnes–Hut** 近似把复杂度降到约 $O(n \log n)$，是 scikit-learn 的默认方法；样本很大时还可以考虑 FFT 加速或先对数据下采样<Cite n={3,7} />。近似方法会引入额外误差，`angle` 参数控制精度与速度的权衡。
+
+### 5. 一个最小示例
+
+```python
+import numpy as np
+from sklearn.datasets import load_digits
+from sklearn.decomposition import PCA
+from sklearn.manifold import TSNE
+import matplotlib.pyplot as plt
+
+digits = load_digits()
+X, y = digits.data, digits.target          # 1797 个样本，64 维
+
+# 1) 先降到 30 维，去噪并加速
+X_pca = PCA(n_components=30, random_state=0).fit_transform(X)
+
+# 2) 多试几个困惑度，固定随机种子便于复现
+for perp in (5, 30, 50):
+    emb = TSNE(
+        n_components=2,
+        perplexity=perp,
+        init="pca",
+        learning_rate="auto",
+        random_state=0,
+    ).fit_transform(X_pca)
+    print(perp, emb.shape)
+
+# 3) 用真实标签上色，检查同一种数字是否聚在一起
+emb = TSNE(n_components=2, perplexity=30, init="pca",
+           learning_rate="auto", random_state=0).fit_transform(X_pca)
+plt.scatter(emb[:, 0], emb[:, 1], c=y, cmap="tab10", s=6)
+plt.xticks([]); plt.yticks([])
+plt.show()
+```
+
+注意标签只用于**上色和检验**，并没有参与 t-SNE 的训练——它仍然是无监督方法。
+
+## 常见误读
+
+t-SNE 图很好看，也很容易被过度解读。下面几条是最常见的坑<Cite n={4} />。
+
+### 簇之间的距离没有全局意义
+
+t-SNE 只对齐局部邻域概率，不约束簇与簇之间的绝对距离。两个簇在图上离得远，不代表它们在原始空间里更不相似；换一个随机种子或困惑度，簇的相对位置可能整体旋转、翻转或拉开<Cite n={1,4} />。
+
+### 簇的大小和密度也不可靠
+
+一个簇看起来更大，不代表它样本更多或更分散。t-SNE 会主动把稠密区域铺开、把稀疏区域压缩，簇的面积更多反映优化过程，而不是原始密度<Cite n={4} />。要比较簇的规模，应回到原始空间统计样本数，或结合 [K-means](/tutorials/kmeans-clustering) 等聚类结果。
+
+### 随机噪声也能长出「簇」
+
+在纯噪声数据上跑 t-SNE，常常也能看到一些看似有结构的小团。困惑度较低时尤其明显。判断一个簇是否真实，需要看它在不同困惑度、不同随机种子下是否稳定，并用原始特征做验证<Cite n={4,5} />。
+
+### 它主要用于可视化，不是通用降维特征
+
+t-SNE 没有为新样本提供 `transform`：新增一个点通常要重新拟合整个嵌入，计算代价高，坐标也会整体变化<Cite n={7} />。虽然**参数化 t-SNE** 可以学习一个从输入到嵌入的映射<Cite n={8} />，但在常规机器学习流水线里，t-SNE 更适合做探索和展示，而不是当作 PCA 那样的通用特征预处理器。
+
+### 坐标轴和绝对位置没有含义
+
+t-SNE 的输出只保留邻域关系，坐标原点、尺度、方向都不可解释。不要根据「PC1 越大越好」这类思路去读 t-SNE 的横纵轴；也不要把两次独立运行的坐标直接相减比较。
+
+## 与 PCA、UMAP 的对比
+
+| 维度 | PCA | t-SNE | UMAP |
+|---|---|---|---|
+| 方法类型 | 线性投影 | 非线性邻域嵌入 | 非线性流形学习 |
+| 保留的结构 | 全局方差与协方差 | 局部邻域概率 | 局部邻域与部分全局拓扑 |
+| 能否处理新样本 | 能（`transform`） | 不能（需重新拟合） | 能（`umap-learn` 提供 `transform`） |
+| 计算复杂度 | 很快（SVD） | 精确 $O(n^2)$，Barnes–Hut 约 $O(n \log n)$ | 通常较快；作者报告运行时间优于 t-SNE |
+| 随机性 | 确定性（至多符号不同） | 随机，需多次运行 | 随机，需固定种子 |
+| 典型用途 | 压缩、去噪、特征预处理 | 2D/3D 可视化与探索 | 可视化与通用降维 |
+
+需要强调：这三者不是互斥选项。常见流程是「标准化 → PCA 降维 → t-SNE 或 UMAP 可视化」；如果目标是给下游模型提供特征，PCA 或 UMAP 通常比 t-SNE 更合适<Cite n={5,6} />。
+
+UMAP 的作者报告，它在可视化质量上与 t-SNE 有竞争力，同时通常更快，并声称保留了更多全局结构<Cite n={6} />。但「保留更多全局结构」仍是近似说法，具体结论依赖数据与参数（如 `n_neighbors`、`min_dist`），不应把 UMAP 图当作精确的距离地图。
+
+## 常见问题 FAQ
+
+**Q：困惑度应该设多少？**
+
+从 5–50 之间多试几个值开始；数据量和每个点的邻居数量越大，困惑度通常也越大。不要只跑一个值就下结论<Cite n={1,4} />。
+
+**Q：为什么每次运行图都不一样？**
+
+t-SNE 在非凸目标上做随机初始化与梯度下降，存在多个局部最优。固定 `random_state`、使用 `init="pca"` 可以提高可复现性；更重要的是多次运行，只相信稳定出现的结构<Cite n={5,7} />。
+
+**Q：能不能把 t-SNE 的二维坐标当作特征训练分类器？**
+
+不建议。t-SNE 没有为新样本提供映射，坐标本身也只强调局部邻域，直接拿来训练容易过拟合且难以部署。需要低维特征时优先用 PCA、UMAP 或自编码器<Cite n={7,8} />。
+
+**Q：图上两个簇离得很远，说明它们很不相似吗？**
+
+不能这样推断。簇间距离受初始化、困惑度和优化路径影响，没有稳定的全局含义。要比较簇间相似性，应回到原始特征空间计算距离或做统计检验<Cite n={4} />。
+
+**Q：t-SNE 和 UMAP 怎么选？**
+
+想要成熟的局部细节展示、且数据规模中等，t-SNE 是稳妥选择；需要更快、要嵌入新样本、或希望保留稍多全局结构，可以试 UMAP。两者都建议多组参数、多个种子对照，不直接跨工具比较图形<Cite n={4,6} />。
+
+**Q：为什么图上的点会挤成一条线或一个圆盘？**
+
+常见原因是学习率过小、困惑度过低或迭代不足。适当提高学习率和困惑度、增加迭代次数，通常能缓解；若数据本身是连续流形，也可能本就不存在离散簇<Cite n={1,4} />。
+
+## 小结
+
+| 要点 | 说明 |
+|---|---|
+| 目标 | 让高维邻居在低维仍然是邻居，不保留全局距离 |
+| 高维相似度 | 高斯核，每个点自适应带宽 $\sigma_i$ |
+| 低维相似度 | 自由度为 1 的 t 分布，重尾缓解拥挤 |
+| 损失 | $KL(P \Vert Q)$，梯度由吸引项与排斥项组成 |
+| 关键超参数 | 困惑度（常用 5–50）、学习率、早夸张、随机种子 |
+| 使用流程 | 标准化 → PCA 降到 30–50 维 → t-SNE → 多组参数验证 |
+| 适用场景 | 高维数据探索与可视化 |
+| 不适用 | 通用特征提取、新样本嵌入、簇间距离比较 |
+
+> 🎯 一句话：**t-SNE 用两套相似度和一个 KL 目标，把高维邻域展开到二维。** 它是一台强大的「结构显微镜」，但不是一把可以测量全局距离的尺子——看图时请把注意力放在「谁和谁挨在一起」，而不是「谁离谁多远」。
+
+## 参考资料
+
+<References>
+1. van der Maaten, L., Hinton, G. (2008). *Visualizing Data using t-SNE*. Journal of Machine Learning Research, 9, 2579–2605. [论文页](https://www.jmlr.org/papers/v9/vandermaaten08a.html) —— t-SNE 原始论文：条件概率、t 分布低维相似度、KL 目标、梯度、困惑度与早夸张。
+2. Hinton, G. E., Roweis, S. T. (2003). *Stochastic Neighbor Embedding*. Advances in Neural Information Processing Systems 15 (NIPS 2002). [论文页](https://papers.nips.cc/paper_files/paper/2002/hash/6150ccc6069bea6b5716254057a194ef-Abstract.html) —— SNE 前身，t-SNE 的高维条件概率与 KL 框架直接继承自这项工作。
+3. van der Maaten, L. (2014). *Accelerating t-SNE using Tree-Based Algorithms*. Journal of Machine Learning Research, 15, 3221–3245. [论文页](https://jmlr.org/papers/v15/vandermaaten14a.html) —— Barnes–Hut 近似，把 t-SNE 扩展到更大规模的数据。
+4. Wattenberg, M., Viégas, F., Johnson, I. (2016). *How to Use t-SNE Effectively*. Distill. [文章](https://distill.pub/2016/misread-tsne/) —— 系统展示困惑度、随机种子与簇间距离等常见误读，并给出交互实验。
+5. Kobak, D., Berens, P. (2019). *The art of using t-SNE for single-cell transcriptomics*. Nature Communications, 10, 5416. [doi:10.1038/s41467-019-13056-x](https://doi.org/10.1038/s41467-019-13056-x) —— 高维数据上的实用配方：PCA 初始化、较高困惑度、多次运行与结果稳定性检查。
+6. McInnes, L., Healy, J., Melville, J. (2018). *UMAP: Uniform Manifold Approximation and Projection for Dimension Reduction*. arXiv:1802.03426. [论文页](https://arxiv.org/abs/1802.03426) —— UMAP 原始论文，包含与 t-SNE 在可视化质量、全局结构和运行时间上的对比。
+7. scikit-learn developers. *sklearn.manifold.TSNE*. [文档](https://scikit-learn.org/stable/modules/generated/sklearn.manifold.TSNE.html) —— 默认参数、Barnes–Hut 与 FFT 方法、学习率与动量设置，以及缺少 `transform` 的说明。
+8. van der Maaten, L. (2009). *Learning a Parametric Embedding by Preserving Local Structure*. AISTATS 2009, PMLR 5. [论文页](https://proceedings.mlr.press/v5/maaten09a.html) —— 参数化 t-SNE，为 t-SNE 补上新样本映射能力。
+</References>

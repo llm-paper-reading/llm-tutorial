@@ -3,8 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/sync-pagefind.mjs",
     "dev": "next dev --port 3742",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "check:content": "node scripts/check-content.mjs",
+    "check": "npm run lint && npm run typecheck && npm run check:content",
     "build": "next build",
+    "postbuild": "pagefind --site out",
+    "search:index": "pagefind --site out",
+    "search:dev": "node scripts/build-dev-search.mjs",
     "start": "next start --port 3742"
   },
   "dependencies": {
@@ -32,6 +40,9 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "^9.39.4",
+    "eslint-config-next": "^16.2.9",
+    "pagefind": "^1.6.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

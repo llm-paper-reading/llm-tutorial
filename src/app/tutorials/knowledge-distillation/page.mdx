@@ -2,6 +2,9 @@ import { tutorialMetadata } from "@/lib/tutorials";
 
 export const metadata = tutorialMetadata("knowledge-distillation");
 
+<SearchMeta section="tutorials" slug="knowledge-distillation" />
+
+
 # 🧪 知识蒸馏
 
 一个几亿参数的大模型准确率很高，但太慢太重，塞不进手机。能不能训练一个**小模型**，让它学会大模型的本事？直接用原始标签训练，小模型效果往往差一截。**知识蒸馏（Knowledge Distillation）** 给出的答案是：**让小模型（学生）去模仿大模型（老师）的输出概率分布**，而不只是模仿硬标签——大模型概率里藏着的「暗知识」，才是它真正值钱的地方。

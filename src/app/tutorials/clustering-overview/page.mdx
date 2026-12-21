@@ -1,0 +1,161 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("clustering-overview");
+
+<SearchMeta section="tutorials" slug="clustering-overview" />
+
+# 🗺️ 聚类算法全景
+
+聚类大概是机器学习里最「没有标准答案」的一类问题：K-means、GMM、DBSCAN、层次聚类、谱聚类……名字一大堆，但没有一个算法能在所有数据上赢。原因很简单——**它们对「簇」的定义不一样**<Cite n={[1,2]} />。
+
+- K-means 认为簇是「围绕中心的一块紧凑区域」；
+- DBSCAN 认为簇是「被低密度区分隔的高密度连通区域」；
+- 层次聚类认为簇是「树状结构在某个高度的切面」；
+- 谱聚类认为簇是「图上内部紧密、对外稀疏的节点组」；
+- GMM 认为簇是「生成数据的潜在高斯成分」。
+
+所以选型的第一步不是比分数，而是问清楚：**你的数据里，「簇」到底长什么样？** 这篇是地图，不是推导；每个方法的细节都指向站内精读。
+
+<figure className="my-6">
+  <img src="./clustering-taxonomy.svg" alt="聚类算法六大家族分类图：划分式、密度型、层次型、图与谱、概率模型、深度聚类，每个家族列出核心定义与代表算法" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">聚类算法的六大家族：按「簇是什么」划分，每个家族列出代表算法；同一个数据集换一种定义，就会得到不同的分组</span>
+    <span className="figure-caption-source">图源：本站绘制，参考 Xu &amp; Wunsch（2005）、Jain（2010）等聚类综述</span>
+  </figcaption>
+</figure>
+
+## 六个家族，六种「簇」的定义
+
+### 划分式：把数据切成 K 块
+
+代表：**[K-means](/tutorials/kmeans-clustering)**、**[K-medoids / PAM](/tutorials/k-medoids)**、**[Fuzzy C-means](/tutorials/fuzzy-c-means)**、**MiniBatch K-means**。
+
+划分式方法先假设有 $K$ 个簇，再反复把点分配给簇、更新簇中心或代表点。K-means 用均值当中心，速度快、可扩展；K-medoids 用真实样本点当中心，抗异常值；Fuzzy C-means 给每个点一个隶属度；MiniBatch K-means 用小批量样本更新，适合大数据。
+
+- 适合：球形、大小相近、样本量大的簇；
+- 注意：需要预设 K，对初始化和特征尺度敏感；
+- 站内精读：[K-means 聚类](/tutorials/kmeans-clustering)。
+
+### 密度型：把稠密区域连成簇
+
+代表：**DBSCAN**、**HDBSCAN**、**OPTICS**、**Mean Shift**、**DPC（密度峰值聚类）**。
+
+密度型方法不预设 K，而是从「哪里点多」出发。DBSCAN 用 ε 邻域和 MinPts 找核心点，再把密度可达的点连成簇；HDBSCAN 在不同密度层级上建树，用稳定性选簇<Cite n={7} />；OPTICS 输出一整个 ε 范围下的结构；Mean Shift 让点沿密度梯度爬到峰；DPC 用局部密度 ρ 和到更高密度点的距离 δ 选中心。
+
+- 适合：任意形状、含噪声、簇数未知的数据；
+- 注意：对密度尺度或参数敏感，高维下距离容易失效；
+- 站内精读：[DBSCAN](/tutorials/dbscan-clustering)、[HDBSCAN](/tutorials/hdbscan)、[Mean Shift](/tutorials/mean-shift)、[密度峰值聚类](/tutorials/dpc-clustering)。
+
+### 层次型：输出一棵树
+
+代表：**AGNES / DIANA**、**Ward**、**BIRCH**。
+
+层次聚类自底向上合并或自顶向下分裂，输出 dendrogram；你在某个高度切一刀，就得到簇。Ward 准则最小化簇内方差增量，是欧氏距离下常用的默认；BIRCH 用 CF 树一遍扫描概括大数据<Cite n={4} />。
+
+- 适合：需要层次结构、样本量中等的场景；
+- 注意：$O(n^2)$ 内存，对 linkage 和噪声敏感；
+- 站内精读：[层次聚类](/tutorials/hierarchical-clustering)。
+
+### 图与谱：在相似度图上切分
+
+代表：**谱聚类（Spectral Clustering）**、**Louvain**、**Leiden**、**标签传播**。
+
+谱聚类把数据建成相似度图，对拉普拉斯矩阵做特征分解，再在特征空间里跑 K-means，能切出非凸、环形、月牙形簇。Louvain / Leiden 直接优化模块度，适合社交网络、引用网络等天然图数据<Cite n={5} />。
+
+- 适合：非凸结构、图/网络数据；
+- 注意：谱聚类 $O(n^3)$、对相似度图参数敏感；社区发现假设的是图结构而非欧氏距离；
+- 站内精读：[谱聚类](/tutorials/spectral-clustering)。
+
+### 概率模型：用分布解释数据
+
+代表：**GMM**、**Bayesian GMM / Dirichlet 过程混合**、**LDA**、**NMF**。
+
+GMM 假设数据由若干个高斯成分加权生成，责任度给出软分配，协方差允许椭圆簇；Bayesian GMM 用变分推断自动裁掉多余成分；LDA / NMF 把文档-主题或非负矩阵分解看作软聚类。
+
+- 适合：需要概率、软分配、椭圆簇；
+- 注意：需要预设成分数（或用贝叶斯方法）、对初始化敏感；
+- 站内精读：[GMM 与 EM 算法](/tutorials/gmm-em)。
+
+### 深度聚类：先学表征，再分组
+
+代表：**DEC**、**DeepCluster**、**SCAN**、**SwAV**。
+
+深度聚类把表征学习和聚类交替进行：先用自编码器、对比学习或聚类伪标签学一个嵌入，再在嵌入空间里分组。DEC 用自编码器 + KL 自训练是代表性工作<Cite n={6} />。
+
+- 适合：图像、文本、音频等高维非结构化数据；
+- 注意：需要数据和算力，聚类结果依赖表征质量；
+- 应放在表征学习、对比学习内容之后。
+
+## 其他值得知道的
+
+- **[Affinity Propagation（AP）](/tutorials/affinity-propagation)**：在样本间传递「吸引 / 归属」消息，自动选出代表点（exemplar），不需要 K；内存 $O(n^2)$<Cite n={3} />。
+- **[BIRCH](/tutorials/birch)**：CF 树一遍扫描，适合内存受限的大数据；对球形簇更友好<Cite n={4} />。
+- **SOM（自组织映射）**：用低维网格保持拓扑关系，今天更多用于可视化。
+- **子空间聚类 / 双聚类**：CLIQUE、STING 等处理高维稀疏数据；biclustering 同时聚行和列，常用于基因表达矩阵。
+- **MiniBatch K-means**：严格说是 K-means 的加速版，但在大数据场景里经常是最先该试的基线。
+
+## 怎么选：场景 → 算法
+
+| 场景 | 首选 | 备选 |
+|---|---|---|
+| 任意形状 + 噪声 | HDBSCAN | DBSCAN、OPTICS |
+| 球形簇、样本很大 | MiniBatch K-means | BIRCH |
+| 需要概率 / 软分配 | GMM | Fuzzy C-means、Bayesian GMM |
+| 需要层次结构 | 层次聚类 | HDBSCAN 的 condensed tree |
+| 非凸、图结构明显 | 谱聚类 | 深度聚类 |
+| 不想预设 K | HDBSCAN | Mean Shift、DPC、AP |
+| 抗异常值 | K-medoids | DBSCAN / HDBSCAN |
+| 天然图数据 | Louvain / Leiden | 谱聚类、标签传播 |
+| 高维图像 / 文本 | 深度聚类 | 先 PCA / UMAP 再传统聚类 |
+
+也可以直接点下面的场景选择器，看每个场景的首选和备选：
+
+<ClusterPicker />
+
+## 怎么评估
+
+- **内部指标**：轮廓系数、Calinski-Harabasz、Davies-Bouldin。它们偏好紧凑、凸形的簇，对噪声和密度聚类不一定友好。
+- **密度聚类专用**：DBCV 同时考虑簇内密度和簇间低密度分隔。
+- **外部指标**：有真实标签时用 ARI / NMI。
+- **稳定性**：换随机种子、重采样、换参数，看结果是否稳定；聚类结果对预处理和距离度量非常敏感。
+
+最重要的一条：**不同 harness、不同预处理、不同距离度量下的分数不能直接横向排名**。比较算法时，至少保证输入特征、标准化方式、距离度量和评估口径一致，并报告噪声比例。
+
+## 学习路径
+
+站内精读按「从中心到密度，再到层次、图与深度」组织：
+
+1. [K-means 聚类](/tutorials/kmeans-clustering) —— 划分式的起点，理解「中心 + 硬分配」；
+2. [GMM 与 EM 算法](/tutorials/gmm-em) —— 软分配、椭圆簇与似然；
+3. [DBSCAN 密度聚类](/tutorials/dbscan-clustering) —— 密度连通、噪声与任意形状；
+4. [HDBSCAN](/tutorials/hdbscan) —— 密度层次与稳定性；
+5. [层次聚类](/tutorials/hierarchical-clustering) —— dendrogram、linkage 与切树；
+6. [谱聚类](/tutorials/spectral-clustering) —— 图拉普拉斯与非凸簇；
+7. [Mean Shift](/tutorials/mean-shift) —— 核密度、带宽与密度峰；
+8. [密度峰值聚类](/tutorials/dpc-clustering) —— ρ–δ 决策图与中心选择；
+9. [K-medoids / PAM](/tutorials/k-medoids) —— 用真实样本点当中心，抗异常值；
+10. [Fuzzy C-means](/tutorials/fuzzy-c-means) —— 隶属度与模糊划分；
+11. [Affinity Propagation](/tutorials/affinity-propagation) —— 消息传递与 exemplar；
+12. [BIRCH](/tutorials/birch) —— CF 树与大数据一遍扫描；
+13. [PCA 降维](/tutorials/pca-dimensionality-reduction) —— 高维数据先降维，再聚类。
+
+## 小结
+
+- 聚类没有万能算法；先定义「簇」，再选方法。
+- 六个家族：划分、密度、层次、图 / 谱、概率模型、深度聚类。
+- 先试简单基线（K-means / HDBSCAN），再根据形状、噪声、规模和是否需要概率逐步升级。
+- 评估时保证口径一致，不要跨预处理、跨距离度量直接排名。
+
+> 💡 想从某一类深入？直接回到上面的站内精读；如果只是想要一个能跑起来的基线，先从 [K-means](/tutorials/kmeans-clustering) 或 [HDBSCAN](/tutorials/hdbscan) 开始。
+
+## 参考资料
+
+<References>
+1. Xu, R., Wunsch, D. (2005). *Survey of Clustering Algorithms*. IEEE Transactions on Neural Networks, 16(3), 645–678. [doi:10.1109/TNN.2005.845141](https://doi.org/10.1109/TNN.2005.845141) —— 聚类算法的分类框架、代表方法与比较维度。
+2. Jain, A. K. (2010). *Data Clustering: 50 Years Beyond K-Means*. Pattern Recognition Letters, 31(8), 651–666. [doi:10.1016/j.patrec.2009.12.011](https://doi.org/10.1016/j.patrec.2009.12.011) —— 聚类方法的历史脉络、选型与评估视角。
+3. Frey, B. J., Dueck, D. (2007). *Clustering by Passing Messages Between Data Points*. Science, 315(5814), 972–976. [doi:10.1126/science.1136800](https://doi.org/10.1126/science.1136800) —— Affinity Propagation 的原始论文。
+4. Zhang, T., Ramakrishnan, R., Livny, M. (1996). *BIRCH: An Efficient Data Clustering Method for Very Large Databases*. SIGMOD 1996, 103–114. [doi:10.1145/233269.233324](https://doi.org/10.1145/233269.233324) —— BIRCH 与 CF 树的原始论文。
+5. Blondel, V. D., Guillaume, J.-L., Lambiotte, R., Lefebvre, E. (2008). *Fast Unfolding of Communities in Large Networks*. Journal of Statistical Mechanics: Theory and Experiment, P10008. [doi:10.1088/1742-5468/2008/10/P10008](https://doi.org/10.1088/1742-5468/2008/10/P10008) —— Louvain 社区发现算法。
+6. Xie, J., Girshick, R., Farhadi, A. (2016). *Unsupervised Deep Embedding for Clustering Analysis*. ICML 2016, PMLR 48, 478–487. [论文页](https://proceedings.mlr.press/v48/xieb16.html) —— DEC 的原始论文，自编码器表征 + KL 自训练。
+7. Campello, R. J. G. B., Moulavi, D., Zimek, A., Sander, J. (2015). *Hierarchical Density Estimates for Data Clustering, Visualization, and Outlier Detection*. ACM Transactions on Knowledge Discovery from Data, 10(1), Article 5. [doi:10.1145/2733381](https://doi.org/10.1145/2733381) —— HDBSCAN 的期刊扩展版，condensed tree 与稳定性。
+</References>

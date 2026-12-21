@@ -1,0 +1,248 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="680" viewBox="0 0 1100 680" role="img" aria-labelledby="title desc">
+  <title id="title">扩散模型的前向加噪与反向去噪</title>
+  <desc id="desc">上排展示从干净样本 x0 经过马尔可夫链逐步加噪到近似标准正态的 xT；下排展示学习到的去噪网络从 xT 逐步还原到 x0。闭式采样公式说明任意时间步的带噪样本可由 x0 与一个高斯噪声直接构造。</desc>
+  <defs>
+    <marker id="arrowBlue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0072B2" />
+    </marker>
+    <marker id="arrowGreen" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#009E73" />
+    </marker>
+    <marker id="arrowGray" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b" />
+    </marker>
+    <marker id="arrowPurple" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7c3aed" />
+    </marker>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#dbeafe" />
+      <stop offset="1" stop-color="#f0f9ff" />
+    </linearGradient>
+    <pattern id="noiseDark" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="4" r="1.7" fill="#3f3f46" />
+      <circle cx="9" cy="9" r="1.3" fill="#71717a" />
+      <circle cx="12" cy="2" r="1.1" fill="#a1a1aa" />
+    </pattern>
+    <pattern id="noiseLight" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="4" r="1.7" fill="#fafafa" />
+      <circle cx="9" cy="9" r="1.3" fill="#d4d4d8" />
+      <circle cx="12" cy="2" r="1.1" fill="#a1a1aa" />
+      <circle cx="6" cy="12" r="1" fill="#56B4E9" />
+      <circle cx="11" cy="5" r="1.2" fill="#E69F00" />
+    </pattern>
+    <clipPath id="clip0"><rect x="-42" y="-42" width="84" height="84" rx="12" /></clipPath>
+    <clipPath id="clip1"><rect x="-42" y="-42" width="84" height="84" rx="12" /></clipPath>
+    <clipPath id="clip2"><rect x="-42" y="-42" width="84" height="84" rx="12" /></clipPath>
+    <clipPath id="clip3"><rect x="-42" y="-42" width="84" height="84" rx="12" /></clipPath>
+    <clipPath id="clip4"><rect x="-42" y="-42" width="84" height="84" rx="12" /></clipPath>
+    <clipPath id="clip5"><rect x="-42" y="-42" width="84" height="84" rx="12" /></clipPath>
+    <style>
+      .bg { fill: #fcfcfb; }
+      .title { font: 700 26px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .subtitle { font: 14px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .section { font: 700 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; }
+      .state { font: 700 15px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #18181b; }
+      .small { font: 12px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #52525b; }
+      .tiny { font: 11px -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif; fill: #71717a; }
+      .fwd { fill: none; stroke: #0072B2; stroke-width: 2; marker-end: url(#arrowBlue); }
+      .rev { fill: none; stroke: #009E73; stroke-width: 2; marker-end: url(#arrowGreen); }
+      .uturn { fill: none; stroke: #52525b; stroke-width: 2; marker-end: url(#arrowGray); }
+      .dash { fill: none; stroke: #7c3aed; stroke-width: 1.6; stroke-dasharray: 6 5; marker-end: url(#arrowPurple); }
+      .tileBorder { fill: none; stroke: #d4d4d8; stroke-width: 1.5; }
+      .net { fill: #eff6ff; stroke: #0072B2; stroke-width: 2; }
+      .formulaBox { fill: #faf5ff; stroke: #7c3aed; stroke-width: 1.5; }
+      .eq { font: 15px 'Cambria Math', 'Times New Roman', serif; fill: #18181b; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1100" height="680" />
+  <text class="title" x="40" y="42">扩散模型：前向加噪与反向去噪</text>
+  <text class="subtitle" x="40" y="70">前向过程固定，把数据逐步破坏成噪声；反向过程学习条件去噪，从噪声一步步生成样本</text>
+  <text class="subtitle" x="40" y="92">上下两排共享同一组状态，箭头方向相反：上排 t 增大，下排 t 减小</text>
+
+  <text class="section" x="40" y="128" fill="#0072B2">前向加噪  q(x<tspan baseline-shift="sub" font-size="11">t</tspan> | x<tspan baseline-shift="sub" font-size="11">t−1</tspan>) = N(√(1−β<tspan baseline-shift="sub" font-size="11">t</tspan>) x<tspan baseline-shift="sub" font-size="11">t−1</tspan>, β<tspan baseline-shift="sub" font-size="11">t</tspan> I)</text>
+  <text class="section" x="40" y="340" fill="#009E73">反向去噪  pθ(x<tspan baseline-shift="sub" font-size="11">t−1</tspan> | x<tspan baseline-shift="sub" font-size="11">t</tspan>) ≈ N(μθ(x<tspan baseline-shift="sub" font-size="11">t</tspan>, t), Σθ(x<tspan baseline-shift="sub" font-size="11">t</tspan>, t))</text>
+
+  <g transform="translate(100,190)">
+    <g clip-path="url(#clip0)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="100" y="254" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">0</tspan></text>
+  <text class="tiny" x="100" y="272" text-anchor="middle">干净数据</text>
+
+  <g transform="translate(280,190)">
+    <g clip-path="url(#clip1)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.16" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="280" y="254" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">1</tspan></text>
+  <text class="tiny" x="280" y="272" text-anchor="middle">少量噪声</text>
+
+  <g transform="translate(460,190)">
+    <g clip-path="url(#clip2)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" opacity="0.65" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" opacity="0.65" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" opacity="0.6" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.46" />
+      <rect x="-42" y="-42" width="84" height="84" fill="#71717a" opacity="0.08" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="460" y="254" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">t</tspan></text>
+  <text class="tiny" x="460" y="272" text-anchor="middle">中间时间步</text>
+
+  <g transform="translate(640,190)">
+    <g clip-path="url(#clip3)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" opacity="0.4" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" opacity="0.4" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" opacity="0.35" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.68" />
+      <rect x="-42" y="-42" width="84" height="84" fill="#71717a" opacity="0.18" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="640" y="254" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">t+1</tspan></text>
+  <text class="tiny" x="640" y="272" text-anchor="middle">信号变弱</text>
+
+  <g transform="translate(820,190)">
+    <g clip-path="url(#clip4)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" opacity="0.18" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" opacity="0.18" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.88" />
+      <rect x="-42" y="-42" width="84" height="84" fill="#71717a" opacity="0.35" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="820" y="254" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">T−1</tspan></text>
+  <text class="tiny" x="820" y="272" text-anchor="middle">几乎纯噪声</text>
+
+  <g transform="translate(1000,190)">
+    <g clip-path="url(#clip5)">
+      <rect x="-42" y="-42" width="84" height="84" fill="#52525b" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseLight)" opacity="1" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="1000" y="254" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">T</tspan></text>
+  <text class="tiny" x="1000" y="272" text-anchor="middle">近似 N(0, I)</text>
+
+  <path class="fwd" d="M 146 190 L 234 190" />
+  <text class="tiny" x="190" y="176" text-anchor="middle" fill="#0072B2">q</text>
+  <path class="fwd" d="M 326 190 L 414 190" />
+  <text class="tiny" x="370" y="176" text-anchor="middle" fill="#0072B2">q</text>
+  <path class="fwd" d="M 506 190 L 594 190" />
+  <text class="tiny" x="550" y="176" text-anchor="middle" fill="#0072B2">q</text>
+  <path class="fwd" d="M 686 190 L 774 190" />
+  <text class="tiny" x="730" y="176" text-anchor="middle" fill="#0072B2">q</text>
+  <path class="fwd" d="M 866 190 L 954 190" />
+  <text class="tiny" x="910" y="176" text-anchor="middle" fill="#0072B2">q</text>
+
+  <g transform="translate(100,410)">
+    <g clip-path="url(#clip0)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="100" y="474" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">0</tspan></text>
+  <text class="tiny" x="100" y="492" text-anchor="middle">生成结果</text>
+
+  <g transform="translate(280,410)">
+    <g clip-path="url(#clip1)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.16" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="280" y="474" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">1</tspan></text>
+
+  <g transform="translate(460,410)">
+    <g clip-path="url(#clip2)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" opacity="0.65" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" opacity="0.65" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" opacity="0.6" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.46" />
+      <rect x="-42" y="-42" width="84" height="84" fill="#71717a" opacity="0.08" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="460" y="474" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">t</tspan></text>
+
+  <g transform="translate(640,410)">
+    <g clip-path="url(#clip3)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" opacity="0.4" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" opacity="0.4" />
+      <path d="M -34 24 Q -10 8 12 24 T 46 26" fill="none" stroke="#047857" stroke-width="2.2" opacity="0.35" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.68" />
+      <rect x="-42" y="-42" width="84" height="84" fill="#71717a" opacity="0.18" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="640" y="474" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">t+1</tspan></text>
+
+  <g transform="translate(820,410)">
+    <g clip-path="url(#clip4)">
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#sky)" />
+      <circle cx="20" cy="-17" r="10" fill="#E69F00" opacity="0.18" />
+      <ellipse cx="0" cy="34" rx="58" ry="28" fill="#009E73" opacity="0.18" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseDark)" opacity="0.88" />
+      <rect x="-42" y="-42" width="84" height="84" fill="#71717a" opacity="0.35" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="820" y="474" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">T−1</tspan></text>
+
+  <g transform="translate(1000,410)">
+    <g clip-path="url(#clip5)">
+      <rect x="-42" y="-42" width="84" height="84" fill="#52525b" />
+      <rect x="-42" y="-42" width="84" height="84" fill="url(#noiseLight)" opacity="1" />
+    </g>
+    <rect class="tileBorder" x="-42" y="-42" width="84" height="84" rx="12" />
+  </g>
+  <text class="state" x="1000" y="474" text-anchor="middle">x<tspan baseline-shift="sub" font-size="11">T</tspan></text>
+  <text class="tiny" x="1000" y="492" text-anchor="middle">采样起点</text>
+
+  <path class="rev" d="M 234 410 L 146 410" />
+  <text class="tiny" x="190" y="396" text-anchor="middle" fill="#009E73">pθ</text>
+  <path class="rev" d="M 414 410 L 326 410" />
+  <text class="tiny" x="370" y="396" text-anchor="middle" fill="#009E73">pθ</text>
+  <path class="rev" d="M 594 410 L 506 410" />
+  <text class="tiny" x="550" y="396" text-anchor="middle" fill="#009E73">pθ</text>
+  <path class="rev" d="M 774 410 L 686 410" />
+  <text class="tiny" x="730" y="396" text-anchor="middle" fill="#009E73">pθ</text>
+  <path class="rev" d="M 954 410 L 866 410" />
+  <text class="tiny" x="910" y="396" text-anchor="middle" fill="#009E73">pθ</text>
+
+  <path class="uturn" d="M 1044 190 L 1064 190 L 1064 410 L 1048 410" />
+  <text class="tiny" x="1050" y="302" text-anchor="end" fill="#52525b">x<tspan baseline-shift="sub" font-size="10">T</tspan> ≈ N(0, I)</text>
+
+  <rect class="net" x="300" y="520" width="320" height="58" rx="12" />
+  <text class="section" x="460" y="544" text-anchor="middle" fill="#0072B2">去噪网络 εθ(x<tspan baseline-shift="sub" font-size="11">t</tspan>, t)</text>
+  <text class="small" x="460" y="564" text-anchor="middle">输入带噪样本与时间步，输出噪声估计</text>
+  <path class="dash" d="M 460 520 L 460 460" />
+  <text class="tiny" x="472" y="496" fill="#7c3aed">每个反向步调用一次</text>
+
+  <rect class="formulaBox" x="40" y="602" width="1020" height="56" rx="10" />
+  <text class="eq" x="60" y="626">闭式采样：x<tspan baseline-shift="sub" font-size="11">t</tspan> = √ᾱ<tspan baseline-shift="sub" font-size="11">t</tspan> · x<tspan baseline-shift="sub" font-size="11">0</tspan> + √(1 − ᾱ<tspan baseline-shift="sub" font-size="11">t</tspan>) · ε，ε ~ N(0, I)</text>
+  <text class="small" x="60" y="646">训练时随机抽一个 t，用一次网络前向回归 ε；采样时从 x<tspan baseline-shift="sub" font-size="10">T</tspan> 出发，按 t = T, …, 1 逐步去噪</text>
+</svg>
