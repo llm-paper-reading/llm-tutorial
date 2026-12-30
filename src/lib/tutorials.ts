@@ -8,7 +8,6 @@ import crossEntropyKl from "@/app/tutorials/cross-entropy-kl/meta";
 import ceKlNllEquivalence from "@/app/tutorials/ce-kl-nll-equivalence/meta";
 import forwardReverseKl from "@/app/tutorials/forward-reverse-kl/meta";
 import mlLosses from "@/app/tutorials/ml-losses/meta";
-import supervisedLearningOverview from "@/app/tutorials/supervised-learning-overview/meta";
 import linearRegression from "@/app/tutorials/linear-regression/meta";
 import gradientDescent from "@/app/tutorials/gradient-descent/meta";
 import logisticRegression from "@/app/tutorials/logistic-regression/meta";
@@ -16,6 +15,8 @@ import knnClassification from "@/app/tutorials/knn-classification/meta";
 import svm from "@/app/tutorials/svm/meta";
 import naiveBayes from "@/app/tutorials/naive-bayes/meta";
 import decisionTree from "@/app/tutorials/decision-tree/meta";
+import decisionTreeRegression from "@/app/tutorials/decision-tree-regression/meta";
+import decisionTreePruning from "@/app/tutorials/decision-tree-pruning/meta";
 import ensembleLearning from "@/app/tutorials/ensemble-learning/meta";
 import modelEvaluation from "@/app/tutorials/model-evaluation/meta";
 import overfittingRegularization from "@/app/tutorials/overfitting-regularization/meta";
@@ -44,7 +45,6 @@ import vae from "@/app/tutorials/vae/meta";
 import gan from "@/app/tutorials/gan/meta";
 import diffusionModels from "@/app/tutorials/diffusion-models/meta";
 import neuralNetwork from "@/app/tutorials/neural-network/meta";
-import reinforcementLearningOverview from "@/app/tutorials/reinforcement-learning-overview/meta";
 import multiArmedBandit from "@/app/tutorials/multi-armed-bandit/meta";
 import reinforcementLearning from "@/app/tutorials/reinforcement-learning/meta";
 import dynamicProgramming from "@/app/tutorials/dynamic-programming/meta";
@@ -76,6 +76,11 @@ import onPolicyDistillation from "@/app/tutorials/on-policy-distillation/meta";
 import mixedDistillation from "@/app/tutorials/mixed-distillation/meta";
 import studentBeatsTeacher from "@/app/tutorials/student-beats-teacher/meta";
 import llmDecoding from "@/app/tutorials/llm-decoding/meta";
+import gpuBasics from "@/app/tutorials/gpu-basics/meta";
+import gemmTiling from "@/app/tutorials/gemm-tiling/meta";
+import llmInferenceOptimization from "@/app/tutorials/llm-inference-optimization/meta";
+import llmBatching from "@/app/tutorials/llm-batching/meta";
+import { getCategorySection, getTopicSection, getTutorialSectionHref } from "@/lib/tutorial-sections";
 
 // 教程注册表 —— 单一数据源。
 // 导航栏、侧边栏、首页、上一篇/下一篇都从这里读取,避免多处维护不一致。
@@ -123,7 +128,6 @@ export const tutorials: Tutorial[] = [
   ceKlNllEquivalence,
   forwardReverseKl,
   mlLosses,
-  supervisedLearningOverview,
   linearRegression,
   gradientDescent,
   logisticRegression,
@@ -131,6 +135,8 @@ export const tutorials: Tutorial[] = [
   svm,
   naiveBayes,
   decisionTree,
+  decisionTreeRegression,
+  decisionTreePruning,
   ensembleLearning,
   modelEvaluation,
   overfittingRegularization,
@@ -159,7 +165,6 @@ export const tutorials: Tutorial[] = [
   gan,
   diffusionModels,
   neuralNetwork,
-  reinforcementLearningOverview,
   multiArmedBandit,
   reinforcementLearning,
   dynamicProgramming,
@@ -191,6 +196,10 @@ export const tutorials: Tutorial[] = [
   mixedDistillation,
   studentBeatsTeacher,
   llmDecoding,
+  gpuBasics,
+  gemmTiling,
+  llmInferenceOptimization,
+  llmBatching,
 ];
 
 /** 领域 → 图标。新增领域记得在这里加一条。 */
@@ -203,6 +212,7 @@ const CATEGORY_ICONS: Record<string, string> = {
   强化学习: "🕹️",
   大模型后训练: "🧰",
   前沿与对齐: "🚀",
+  推理与系统: "⚙️",
 };
 
 
@@ -237,13 +247,25 @@ export function getCategoriesNested(): NestedCategory[] {
   }));
 }
 
-/** 把 NestedCategory(叶子字段名 tutorials)适配为 Sidebar 通用 NavTree 形状(leaves)。 */
+/** 把 NestedCategory(叶子字段名 tutorials)适配为 Sidebar 通用 NavTree 形状(leaves)。
+ *  领域/板块在 tutorial-sections 注册了主页时，附带 href，供侧边栏把标题渲染成链接。 */
 export function getTutorialsNav() {
-  return getCategoriesNested().map((cat) => ({
-    name: cat.name,
-    icon: cat.icon,
-    topics: cat.topics.map((topic) => ({ name: topic.name, leaves: topic.tutorials })),
-  }));
+  return getCategoriesNested().map((cat) => {
+    const categorySection = getCategorySection(cat.name);
+    return {
+      name: cat.name,
+      icon: cat.icon,
+      href: categorySection ? getTutorialSectionHref(categorySection) : undefined,
+      topics: cat.topics.map((topic) => {
+        const section = topic.name ? getTopicSection(topic.name) : undefined;
+        return {
+          name: topic.name,
+          leaves: topic.tutorials,
+          href: section ? getTutorialSectionHref(section) : undefined,
+        };
+      }),
+    };
+  });
 }
 
 export function getTutorial(slug: string): Tutorial | undefined {

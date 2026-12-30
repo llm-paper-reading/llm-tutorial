@@ -1,0 +1,149 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# DeepGEMM：DeepSeek 的统一 Tensor Core Kernel 库
+
+DeepGEMM 不是学术论文，而是 DeepSeek 在 2025 年 2 月开源周发布的 **CUDA tensor core kernel 库**<Cite n={[1,3]} />，服务于 DeepSeek-V3/R1 的训练与推理系统<Cite n={6} />。它最初以「干净的 FP8 GEMM 实现」出现：同时支持 dense 与 MoE grouped GEMM，完全 JIT 编译，官方当时报告 Hopper 上 **1350+ FP8 TFLOPS**<Cite n={3} />；2025 年 4 月进一步更新到 H800 上最高 **1550 TFLOPS**<Cite n={1} />。到 2026 年，它已经扩展为覆盖 **FP8 / FP4 / BF16 GEMM、MoE grouped / masked GEMM、Mega MoE、lightning indexer 的 MQA logits、HyperConnection** 等算子的统一 kernel 库<Cite n={1} />。
+
+> 📌 前置：GPU 存储层级、tile 与 Roofline 见 [GPU 基础](/tutorials/gpu-basics/)；CUTLASS / CuTe 的 GEMM 抽象见 [FlashAttention-3](/papers/flash-attention-3) 中的 Hopper 原语说明；DeepSeek 整体推理系统见 [DeepSeek-V3](/papers/deepseek-v3)；attention kernel 的精读见 [FlashMLA](/papers/flashmla)。
+
+## 一、为什么需要 DeepGEMM
+
+LLM 训练和推理里的 GEMM 并不是一个单一形状：
+
+- **dense GEMM**：FP8、FP4、BF16 等不同精度；不同转置/布局；
+- **MoE grouped GEMM**：每个 expert 收到的 token 数不同，需要把不同 M 的子矩阵拼在一起；
+- **CUDA Graph 下的 decode**：CPU 事先不知道每个 expert 收到多少 token，需要 masked grouped GEMM；
+- **稀疏注意力 indexer**：需要 MQA logits / scoring kernel；
+- **Mega MoE**：MoE 计算与通信需要融合、重叠。
+
+传统模板库往往为每种形状维护大量特化；DeepGEMM 的目标是**用少量核心 kernel + 运行时 JIT + 统一布局约定**，覆盖这些场景，同时保持源码简洁、可学习<Cite n={1} />。官方 README 强调它借用 CUTLASS / CuTe 的一些概念，但避免重度依赖它们的模板体系，方便作为学习 NVIDIA GPU kernel 优化的材料<Cite n={1} />。
+
+## 二、整体结构：DeepJIT + 少量核心 Kernel
+
+DeepGEMM 的当前模块可以概括为下图：
+
+<figure className="my-6">
+  <img src="./fig-1-modules.svg" alt="DeepGEMM 模块地图：DeepJIT 负责运行时编译与缓存；核心 kernel 包括 Dense FP8/FP4/BF16 GEMM、MoE grouped/masked GEMM、Mega MoE 与 MQA logits；右侧是 SM90/SM100 的 scaling factor 布局约束" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：DeepGEMM 的模块地图：DeepJIT 运行时编译、四类核心 kernel 与 scaling factor 布局约束。</span>
+    <span className="figure-caption-source">图源：根据 DeepSeek-AI DeepGEMM 官方 README 与 docs（2025–2026）绘制，为便于理解做了简化。</span>
+  </figcaption>
+</figure>
+
+### 2.1 DeepJIT：运行时编译
+
+DeepGEMM 的所有 kernel 都在运行时通过 **DeepJIT** 编译，安装时不需要 CUDA 编译<Cite n={1} />。这样做的好处是：
+
+- 源码只保留少量核心 kernel 函数，按输入形状、精度、架构、layout 等参数即时生成合适版本；
+- JIT 缓存可以复用已编译 kernel；环境变量可以控制缓存目录、编译选项、PTX/SASS dump 和寄存器 spill 检查<Cite n={1} />；
+- 降低安装复杂度，也便于在不同 SM 架构上做特定优化。
+
+代价是首次编译有延迟，需要管理 JIT 缓存和 CPU 开销；这也是 README 中专门提供 `DeepJIT` 调试/缓存变量的原因<Cite n={1} />。
+
+### 2.2 Dense GEMM：FP8 / FP4 / BF16
+
+DeepGEMM 的接口约定是 `D = C + A @ B`，默认输入布局为 **NT**（A 非转置、B 转置）<Cite n={1} />：
+
+- **SM90**：只支持 NT 布局；
+- **SM100**：支持 NT / TN / NN / TT 全部布局；
+- 支持 bias、FP8 stochastic rounding、输出量化等 epilogue 功能，具体组合有约束<Cite n={1} />。
+
+它还提供 `fp8_gemm_{nt,nn,tn,tt}` 等不同布局的入口，以及 dense BF16 / FP8 / FP4 GEMM<Cite n={1} />。
+
+## 三、Scaling Factor：最容易被忽略的硬约束
+
+低精度 GEMM 的性能不仅取决于 MMA，还取决于 **scaling factor 的布局**。DeepGEMM 在 `docs/scaling-factor-format.md` 中详细规定了 SF 张量的形状、dtype、stride 和转换流程<Cite n={2} />。
+
+### 3.1 量化粒度与格式
+
+对一个 GEMM，SF 的 recipe 可以写成 `(gran_m, gran_n, gran_k)`：一个 SF 覆盖 A 的 `gran_m × gran_k` 块或 B 的 `gran_n × gran_k` 块<Cite n={2} />。支持的 `gran_k`：
+
+- **SM100**：32 或 128；
+- **SM90**：只支持 128<Cite n={2} />。
+
+每个 `float32` SF 值必须是 **2 的精确幂**（mantissa 与 sign 为 0）；如果由 cast kernel 生成 SF，需要 `round_sf=True`<Cite n={2} />。
+
+### 3.2 SM90 vs SM100
+
+- **SM90**：SF 以 FP32 存储，需要转换为 MN-major、TMA-aligned 的布局<Cite n={2} />；
+- **SM100**：SF 需打包成 **UE8M0** 格式，每个 `int32` 打包 4 个 UE8M0 指数，并且是 **MN-major**、TMA 16-byte 对齐<Cite n={2} />。
+
+DeepGEMM 提供两条路径<Cite n={2} />：
+
+1. **Untransformed（float32）**：每次 GEMM 调用时由 DeepGEMM 额外启动一个 transform kernel，适合原型和正确性测试；
+2. **Pre-transformed（int32 packed UE8M0）**：权重预先转换并缓存，激活由 cast kernel 直接产出，生产环境使用，GEMM 调用时只做布局校验。
+
+这意味着：**低精度 GEMM 不是简单把矩阵乘换成 FP8，还要把 scale 的布局、对齐、打包和转换 kernel 都纳入设计**<Cite n={[1,2]} />。
+
+## 四、MoE、稀疏 Attention 与 Mega MoE
+
+### 4.1 MoE Grouped GEMM
+
+DeepGEMM 的 grouped GEMM 与传统 CUTLASS 的做法不同：**只沿 M 轴分组，N 和 K 必须固定**<Cite n={1} />。这正好适配 MoE 中不同 expert 共享相同权重形状、但收到不同 token 数的场景：
+
+- **contiguous layout**：把各 expert 的 token 拼接成一个大张量，每段按 GEMM M block 对齐；用于训练前向 / 推理 prefill<Cite n={1} />；
+- **K-grouped**：用于 MoE 权重反向传播，M 和 N 固定<Cite n={1} />；
+- **masked grouped GEMM**：用于 CUDA Graph 下的 decode——CPU 不知道每个 expert 收到多少 token，通过 mask 只计算有效部分；输入可以来自 DeepEP 的低延迟 kernel<Cite n={1} />。
+
+### 4.2 Lightning Indexer 的 MQA Logits
+
+DeepSeek-V3.2 引入稀疏注意力（DSA），其 lightning indexer 需要计算 weighted ReLU MQA logits<Cite n={[1,4]} />。DeepGEMM 提供两类 kernel：
+
+- **non-paged**：用于 prefill；
+- **paged**：用于 decode<Cite n={1} />。
+
+对每个 query token $i$，它遍历有效 KV 区间 $j \in [start_i, end_i)$，计算<Cite n={1} />：
+
+$$
+\text{out}_{ij} = \sum_h \mathrm{ReLU}\!\left(q_i \cdot kv_j\right) \cdot w_{i,h}
+$$
+
+输出压缩为 `[seq_len, max_seqlen_k]`，行内从列 0 开始存放有效 span<Cite n={1} />。
+
+### 4.3 Mega MoE
+
+当前 DeepGEMM 还提供 **Mega MoE** 推理路径：把 MoE 计算与通信重叠融合，支持 FP8 输入、FP8/FP4 权重，输出 BF16；接口通过对称 buffer、`get_symm_buffer_for_mega_moe_inference` 和 `transform_weights_for_mega_moe_inference` 管理<Cite n={1} />。这代表了 kernel 库从「单算子」向「MoE 整体执行路径」延伸的趋势<Cite n={1} />。
+
+## 五、性能与定位
+
+官方报告的性能数据包括<Cite n={[1,3]} />：
+
+- 2025 年 2 月开源周：Hopper 上 **1350+ FP8 TFLOPS**；
+- 2025 年 4 月：H800 上最高 **1550 TFLOPS**；
+- 官方称其性能在多种矩阵形状上匹配或超过专家调优库<Cite n={1} />。
+
+读这些数字时要注意：
+
+- 硬件是 **H800 / Hopper** 或 **SM100**，不同 GPU 的峰值和降频差异很大；
+- 测的是 GEMM / MoE 等 kernel 级性能，不是端到端模型吞吐；
+- 当前 DeepGEMM 主要面向 **NVIDIA SM90 / SM100**，Ascend 平台使用独立的 DeepGEMM-Ascend 仓库<Cite n={1} />；
+- 输入转置、FP8 cast 等操作需要用户提前处理或融合到上游 kernel，库本身聚焦 GEMM kernel<Cite n={1} />。
+
+## 六、与 CUTLASS / 其他 kernel 库的关系
+
+DeepGEMM 不是 CUTLASS 的替代品，而是针对 DeepSeek 模型形态（FP8/FP4、MoE grouped、indexer、Mega MoE）做的一套**紧凑实现**<Cite n={1} />：
+
+- CUTLASS / CuTe 提供通用 GEMM、TMA、WGMMA 等原语和抽象，覆盖的硬件和布局组合更广<Cite n={5} />；
+- DeepGEMM 借用其中一些概念，但避免重度模板依赖，源码更小、更容易作为学习材料；同时通过 DeepJIT 在运行时选择 kernel 配置<Cite n={1} />。
+
+## 小结
+
+- DeepGEMM 是 DeepSeek 的开源 tensor core kernel 库，不是论文；它从 FP8 dense / MoE GEMM 起步，扩展到 FP4/BF16、masked grouped GEMM、MQA indexer、Mega MoE 与 DeepJIT<Cite n={1} />。
+- 它的技术难点不只在于 MMA：**scaling factor 的布局与打包、SM90/SM100 的差异、MoE grouped/masked 形状、CUDA Graph 兼容**都直接影响能否高效运行<Cite n={[1,2]} />。
+- 对想学习 CUDA kernel 优化的人，DeepGEMM 是一份很好的工程样本：少量核心 kernel + 运行时 JIT + 明确的数据布局契约。
+
+## 参考资料
+
+<References>
+1. DeepSeek-AI. *DeepGEMM: Clean and Efficient BLAS Kernel Library on GPU*（README，2025–2026 更新）. [github.com/deepseek-ai/DeepGEMM](https://github.com/deepseek-ai/DeepGEMM). —— 官方仓库：DeepJIT、dense / grouped / masked GEMM、MQA logits、Mega MoE、性能数据与接口说明。
+2. DeepSeek-AI. *DeepGEMM Scaling Factor Format*. [docs/scaling-factor-format.md](https://github.com/deepseek-ai/DeepGEMM/blob/main/docs/scaling-factor-format.md). —— SF 的 recipe、UE8M0 打包、MN-major / TMA 对齐、transform 与预转换路径。
+3. DeepSeek-AI (2025). *DeepSeek Open Infra Index: 2025 Open Source Week*. [GitHub](https://github.com/deepseek-ai/open-infra-index). —— DeepSeek 开源周 Day 3 的 DeepGEMM 发布信息与 1350+ FP8 TFLOPS 初始数据。
+4. DeepSeek-AI (2025). *DeepSeek-V3.2-Exp*. [GitHub](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp). —— DeepSeek-V3.2 稀疏注意力（DSA）与 lightning indexer 背景。
+5. NVIDIA. *CUTLASS Documentation*. [docs.nvidia.com/cutlass](https://docs.nvidia.com/cutlass/). —— DeepGEMM 借鉴的 CUTLASS / CuTe 概念与 Hopper/Blackwell GEMM 原语。
+6. DeepSeek-AI. *DeepSeek-V3/R1 Inference System Overview*. [GitHub](https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md). —— DeepGEMM 所服务的 DeepSeek-V3/R1 推理系统整体背景。
+</References>

@@ -11,11 +11,11 @@ export const metadata = tutorialMetadata("safe-rl");
 
 > 📌 前置：策略梯度见 [策略梯度](/tutorials/policy-gradient)；TRPO 见 [TRPO](/tutorials/trpo)；PPO 见 [PPO](/tutorials/ppo)。
 
-## 问题：奖励之外的代价约束
+## 一、问题：奖励之外的代价约束
 
 前面所有方法——REINFORCE、Actor-Critic、TRPO、PPO——都假设「**奖励越大越好**」，智能体可以不择手段地最大化回报。但真实世界很少这样：自动驾驶要快但**不能撞人**（安全约束）、机器人要完成任务但**不能用力过猛扭坏关节**（物理约束）、推荐系统要点击率但**不能推送违规内容**（合规约束）、电网调度要省钱但**不能过载**（运行约束）。这些场景里，有一类「**代价（cost）**」必须压在某个上限之下，奖励再高也不能突破。**安全强化学习（safe RL）** 研究的就是：**在满足代价约束的前提下最大化回报**。
 
-### CMDP：把约束写进问题定义
+### 1.1 CMDP：把约束写进问题定义
 
 标准 MDP 只有奖励 $r$。**约束马尔可夫决策过程（Constrained MDP,CMDP）**<Cite n={2} /> 在此基础上加一组辅助代价函数 $C_i:S\times A\times S\to\mathbb R$ 与对应上限 $d_i$<Cite n={2} />。策略的**代价回报**定义为：
 
@@ -37,7 +37,7 @@ $$
 
 **与标准 MDP 唯一的本质差别**就是策略空间从「全部」收到「代价不超限的子集」。朴素做法是把代价折进奖励（$r'=r-\sum\lambda_i C_i$，即奖励塑质），但 $\lambda_i$ 要手调、且塑质后最优策略未必满足原约束（potential-based 塑质保证最优策略不变但**不保证约束满足**）。安全 RL 需要专门算法**显式处理约束**。
 
-### 三种解法：CPO 信赖域 / PPO-Lagrangian 对偶 / 奖励塑质
+### 1.2 三种解法：CPO 信赖域 / PPO-Lagrangian 对偶 / 奖励塑质
 
 主流安全 RL 有三种把约束融进优化的思路，区别在「约束怎么生效」：
 
@@ -56,7 +56,7 @@ $$
 
 代价约束用一阶上界近似（代价替代 $\bar C_i(\pi)=J_{C_i}(\pi_k)+\frac{1}{1-\gamma}E[A^{\pi_k}_{C_i}]$），Proposition 2 给出每步约束违反界 $J_{C_i}(\pi_{k+1})\le d_i+\frac{\sqrt{2\delta}\,\gamma\,\epsilon^{\pi_{k+1}}_{C_i}}{(1-\gamma)^2}$——**每次迭代近约束满足**，这是 CPO 相比拉格朗日法的核心优势（后者可能大幅违反再慢慢拉回）<Cite n={1} />。
 
-### CPO 的实用求解：线性-二次凸规划
+### 1.3 CPO 的实用求解：线性-二次凸规划
 
 高维参数下上面那个问题用线性化目标/代价 + 二次 KL 近似转成一个凸规划。记目标梯度 $g$、代价梯度 $b_i$、KL 的 Hessian（ Fisher 信息矩阵）$H$、当前代价余量 $c_i\doteq J_{C_i}(\pi_k)-d_i$（>0 表示已违反）：
 
@@ -150,7 +150,7 @@ print("CPO B (infeasible): abandon reward, pure cost reduction (feasibility reco
 
 跑一下看三种情形：**朴素自然梯度步**只追奖励不管代价，代价变化 $+1.10$（持续升，迟早越界）；**Case A（可行，$c\le0$）** CPO 沿约束边界走——奖励涨 $+0.59$ 但代价只涨 $+0.05$（恰好补到上限，不再超）；**Case B（不可行，$c>0$）** CPO 放弃奖励（奖励 $-0.71$）纯降代价（$-1.41$，把已违反的代价拉回可行域）。这就是 CPO 相比朴素 PPO 的本质：**在「奖励提升」与「代价守界」间显式权衡，违反时优先修复**。
 
-### PPO-Lagrangian：一阶对偶的工程友好版
+### 1.4 PPO-Lagrangian：一阶对偶的工程友好版
 
 CPO 的二阶凸规划（Fisher 矩阵 + 共轭梯度，继承自 TRPO）工程复杂。**PPO-Lagrangian** 把约束用拉格朗日对偶处理，直接套用 PPO 的一阶优化：把约束 $J_{C_i}(\pi)\le d_i$ 上升为乘子 $\lambda_i\ge0$，构造拉格朗日函数：
 
@@ -166,7 +166,7 @@ $$
 
 两者交替：固定 $\lambda$ 跑几步 PPO 更新策略，再用新策略的代价回报更新 $\lambda$。优点是一阶（复用 PPO 工程）、实现简单；缺点是 $\lambda$ 学习率 $\eta$ 敏感——太大振荡、太小收敛慢，且不像 CPO 有每步近约束满足的理论保证（可能大幅违反再慢慢拉回）。实践中 PPO-Lagrangian 因工程友好更常用，CPO 因理论保证用在安全关键场景。
 
-### Recovery RL：安全滤波的双策略分解
+### 1.5 Recovery RL：安全滤波的双策略分解
 
 CPO 和 PPO-Lagrangian 都是**单策略**框架——同一个 $\pi_\theta$ 既要追奖励又要守约束，约束只能通过修改目标（塑质）或更新规则（信赖域投影）间接介入。**Recovery RL**<Cite n={3} /> 换了个思路：**把任务和安全拆给两个策略**，任务策略 $\pi_{\text{task}}$ 完全无视约束只管奖励，一个**安全 critic** $\hat Q^{\pi}_{\text{risk}}(s,a)$ 估当前 $(s,a)$ 的未来违反概率，超阈值就把动作**覆盖**成恢复策略 $\pi_{\text{rec}}$ 输出的安全动作——这就是「安全滤波（safety filter）」<Cite n={3} />。
 
@@ -293,7 +293,7 @@ print(f"无滤波违反次数 {tc} (Recovery RL {total_c})")
 
 **与 CPO / PPO-Lagrangian 的对照**：三者把约束融进学习的位置不同——CPO 在**更新规则**层（每步信赖域内显式投影到可行集，改的是 $\theta$ 怎么走）；PPO-Lagrangian 在**目标函数**层（把约束上升为乘子 $\lambda$ 塑质奖励，改的是优化什么）；Recovery RL 在**执行层**（任务策略照常学、照常提动作，只在动作执行前用安全 critic 滤一道，改的是「做不做」）。前两者是「内化约束」（策略本身变安全），Recovery RL 是「外挂约束」（策略不变、外挂滤波器）——后者好处是**可叠加任意基座算法**（SAC、PPO、DQN 都能当 $\pi_{\text{task}}$），坏处是需要离线数据预学危险区、且二元违反指示 $C(s)$ 比 shaped cost 更难获得。
 
-### 与 TRPO/PPO 的关系
+### 1.6 与 TRPO/PPO 的关系
 
 CPO 是 TRPO 的约束版——两者都用 KL 信赖域 $\bar D_{KL}\le\delta$ + 二阶 Fisher 求解，CPO 多了代价约束与可行恢复投影。PPO-Lagrangian 是 PPO 的约束版——两者都是一阶多 epoch 小批量更新，PPO-Lagrangian 多了拉格朗日乘子 $\lambda$ 的对偶上升。所以学完 TRPO/PPO 再看安全 RL，只是给原更新规则「加一道代价约束的闸」——TRPO 的闸是「KL 别迈太大」，CPO/PPO-Lagrangian 在此之上再加「代价别超限」。安全 RL 的难点不在算法本身，而在**约束估计**（代价回报 $J_{C_i}$ 也是期望、需用 critic 估）与**约束违反的容忍度**（硬约束 vs 软约束、单次违反的代价）。
 
@@ -304,7 +304,7 @@ CPO 是 TRPO 的约束版——两者都用 KL 信赖域 $\bar D_{KL}\le\delta$ 
 - PPO-Lagrangian 把约束上升为乘子 $\lambda$，交替优化策略与对偶变量，工程简单但对 $\lambda$ 学习率敏感。
 - Recovery RL 把任务与安全拆成两个策略，用安全 critic 与恢复策略做动作滤波。
 
-## 延伸阅读
+## 二、延伸阅读
 
 - [TRPO](/tutorials/trpo)：CPO 的信赖域基础。
 - [PPO](/tutorials/ppo)：PPO-Lagrangian 的一阶优化基础。

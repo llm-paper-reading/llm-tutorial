@@ -13,6 +13,10 @@ import modelReasoningPlanning from "@/app/posts/model-reasoning-planning/meta";
 import agentCluster from "@/app/posts/agent-cluster/meta";
 import jepaDebate from "@/app/posts/jepa-debate/meta";
 import textVectorRepresentations from "@/app/posts/text-vector-representations/meta";
+import llmEnsemble from "@/app/posts/llm-ensemble/meta";
+import llmSpeedBenchmark from "@/app/posts/llm-speed-benchmark/meta";
+import speculativeDecodingSurvey from "@/app/posts/speculative-decoding-survey/meta";
+import aiCudaCompilerOptimization from "@/app/posts/ai-cuda-compiler-optimization/meta";
 
 export interface Report {
   slug: string;
@@ -24,6 +28,8 @@ export interface Report {
   desc: string;
   /** 关键词标签(多选),引用本文件 TAGS 的 name */
   tags: string[];
+  /** 额外搜索关键词(不展示,只进入 Pagefind 索引,用于缩写、别名等正文术语) */
+  searchKeywords?: string[];
   /** 图标(emoji),用于列表与侧边栏视觉区分 */
   icon: string;
   /** 发布年月(YYYY-MM),决定排序与导航 hint */
@@ -68,6 +74,10 @@ export const TAGS: { name: string; icon: string; hint?: string }[] = [
 ];
 
 export const reports: Report[] = [
+  aiCudaCompilerOptimization,
+  speculativeDecodingSurvey,
+  llmSpeedBenchmark,
+  llmEnsemble,
   textVectorRepresentations,
   jepaDebate,
   ecommerceOverview,

@@ -22,7 +22,7 @@ Dense 模型的全部参数参与每次计算——知识容量与推理成本�
 <figure className="my-6">
   <img src="./fig-1-moe-layer.png" alt="Mixtral 的混合专家层示意：每个输入向量由路由器分配到 8 个专家中的 2 个，层输出是两个被选专家输出的加权和；每个专家是标准 Transformer 前馈块" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Mixtral 的混合专家层示意：每个输入向量由路由器分配到 8 个专家中的 2 个，层输出是两个被选专家输出的加权和；每个专家是标准 Transformer 前馈块</span>
+    <span className="figure-caption-main">图 1：Mixtral 的混合专家层示意：每个输入向量由路由器分配到 8 个专家中的 2 个，层输出是两个被选专家输出的加权和；每个专家是标准 Transformer 前馈块</span>
     <span className="figure-caption-source">图源：Jiang et al., <em>Mixtral of Experts</em>（arXiv:2401.04088）Figure 1</span>
   </figcaption>
 </figure>
@@ -41,7 +41,7 @@ Dense 模型的全部参数参与每次计算——知识容量与推理成本�
 <figure className="my-6">
   <img src="./fig-2-quality-cost.png" alt="模型质量与推理成本对比：横轴为批量推理吞吐（token/秒），纵轴为综合质量评分；Mixtral 8×7B 在质量上超过 Llama 2 70B 与 GPT-3.5，同时在低批量下推理更快、高批量下吞吐更高，位于质量-成本 Pareto 前沿" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">模型质量与推理成本对比：横轴为批量推理吞吐（token/秒），纵轴为综合质量评分；Mixtral 8×7B 在质量上超过 Llama 2 70B 与 GPT-3.5，同时在低批量下推理更快、高批量下吞吐更高，位于质量-成本 Pareto 前沿</span>
+    <span className="figure-caption-main">图 2：模型质量与推理成本对比：横轴为批量推理吞吐（token/秒），纵轴为综合质量评分；Mixtral 8×7B 在质量上超过 Llama 2 70B 与 GPT-3.5，同时在低批量下推理更快、高批量下吞吐更高，位于质量-成本 Pareto 前沿</span>
     <span className="figure-caption-source">图源：Jiang et al., <em>Mixtral of Experts</em>（arXiv:2401.04088）Figure 2（质量-吞吐对比）</span>
   </figcaption>
 </figure>

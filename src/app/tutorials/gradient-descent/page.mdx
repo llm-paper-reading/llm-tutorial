@@ -9,7 +9,7 @@ export const metadata = tutorialMetadata("gradient-descent");
 
 上一篇里，我们靠**手动拖动**滑块去找最优的 $w, b$。但真实模型有成千上万个参数，不可能手调。**梯度下降**就是让模型「自己」找到谷底的算法。
 
-## 核心思想
+## 一、核心思想
 
 把损失函数想象成一座山谷，你站在山坡上，蒙着眼睛要走到最低点。策略很简单：
 
@@ -23,7 +23,7 @@ $$
 
 其中 $\eta$（eta）是**学习率**，决定每一步迈多大。
 
-## 动手观察
+## 二、动手观察
 
 下面是损失函数 $L(w) = (w-3)^2 + 1$，最优解在 $w=3$。点击「开始下降」，看红点如何一步步滚向谷底。**重点：调整学习率 $\eta$**：
 
@@ -38,12 +38,12 @@ $$
 <figure className="my-6">
   <img src="./sgd-fluctuation.png" alt="SGD 与全批量梯度下降的等高线示意：SGD（红色实线）带噪声地绕最优点波动，全批量 GD（白色实线）平滑直奔最优点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SGD 与全批量梯度下降的等高线示意：SGD（红色实线）带噪声地绕最优点波动，全批量 GD（白色实线）平滑直奔最优点</span>
+    <span className="figure-caption-main">图 1：SGD 与全批量梯度下降的等高线示意：SGD（红色实线）带噪声地绕最优点波动，全批量 GD（白色实线）平滑直奔最优点</span>
     <span className="figure-caption-source">图源：Ruder, <em>An Overview of Gradient Descent Optimization Algorithms</em>(arXiv:1609.04747)Figure 1（源自 Wikipedia）</span>
   </figcaption>
 </figure>
 
-## 用代码实现
+## 三、用代码实现
 
 梯度下降的核心其实只有几行。下面手写实现拟合 $y = wx$ 的过程，你可以改 `lr` 和 `epochs` 看效果：
 
@@ -69,7 +69,7 @@ for epoch in range(epochs):
 print(f"\\n最终学到 w = {w:.4f}(真实值为 2)")
 `} />
 
-## 三种「梯度下降」的区别
+## 四、三种「梯度下降」的区别
 
 每次更新用多少数据来算梯度，衍生出三个常见变体：
 
@@ -84,7 +84,7 @@ print(f"\\n最终学到 w = {w:.4f}(真实值为 2)")
 <figure className="my-6">
   <img src="./optimizer-contours.png" alt="六种优化器（SGD、Momentum、NAG、Adagrad、Adadelta、RMSprop）在损失等高线图上的下降轨迹对比" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">六种优化器（SGD、Momentum、NAG、Adagrad、Adadelta、RMSprop）在损失等高线图上的下降轨迹对比</span>
+    <span className="figure-caption-main">图 2：六种优化器（SGD、Momentum、NAG、Adagrad、Adadelta、RMSprop）在损失等高线图上的下降轨迹对比</span>
     <span className="figure-caption-source">图源：Ruder, <em>An Overview of Gradient Descent Optimization Algorithms</em>(arXiv:1609.04747)Figure 4a（源自 Alec Radford）</span>
   </figcaption>
 </figure>
@@ -108,7 +108,7 @@ for epoch in range(30):
 print(f"\\n最终 w = {w:.4f}")
 `} />
 
-## 画出损失下降曲线
+## 五、画出损失下降曲线
 
 光看数字不够直观。下面用 **matplotlib** 把每一轮的损失画成曲线 —— 你能亲眼看到它一路下滑、逐渐收敛。**图形会直接显示在下方**（改 `lr` 看曲线形状如何变化）:
 
@@ -142,7 +142,7 @@ plt.show()
 
 > 💡 这条平滑下降的曲线是判断训练是否健康的最重要工具：正常应单调下降并趋平；若**震荡或爆炸**，说明学习率太大。
 
-## 典型应用场景
+## 六、典型应用场景
 
 梯度下降是几乎所有现代机器学习模型的「训练引擎」：
 
@@ -151,7 +151,7 @@ plt.show()
 - **推荐系统**：矩阵分解里用梯度下降学习用户/物品向量
 - **大语言模型**：GPT、Claude 等的预训练本质就是超大规模的小批量梯度下降
 
-## 常见问题 FAQ
+## 七、常见问题 FAQ
 
 **Q：梯度下降会卡在局部最小值吗？**
 凸函数（如线性回归的 MSE）只有一个全局最小，不会卡。深度网络是非凸的，理论上会，但实践中高维空间里「鞍点」比真正的坏局部极小更常见，加动量、用 SGD 的噪声通常能逃出来。
@@ -165,14 +165,14 @@ plt.show()
 **Q：损失先降后升是怎么回事？**
 通常是学习率偏大，后期在最低点附近「冲过头」来回弹。可调小学习率或启用衰减。
 
-## 动手作业
+## 八、动手作业
 
 1. **复现发散**：把手写代码里的 `lr` 调到 `0.1` 以上，观察损失如何爆炸成 `nan`，记录刚好发散的临界学习率。
 2. **加偏置项**：把模型从 $y=wx$ 改成 $y=wx+b$，同时对 $w$ 和 $b$ 求梯度更新，拟合 `y = 2x + 1`。
 3. **实现动量**：在更新里引入速度项 `v = 0.9*v + grad; w -= lr*v`，对比收敛速度是否变快。
 4. **思考题**：为什么 SGD 的「噪声」有时反而是好事？它和模型泛化能力有什么关系？
 
-## 延伸阅读
+## 九、延伸阅读
 
 - **站内教程**：[线性回归](/tutorials/linear-regression)—— 梯度下降最经典的落点:从手调 $w, b$ 到自动求最优;[神经网络](/tutorials/neural-network)—— 反向传播把梯度下降推广到多层网络
 - **经典论文**：Kingma & Ba (2014). *Adam: A Method for Stochastic Optimization*. [arXiv:1412.6980](https://arxiv.org/abs/1412.6980) —— 深度学习最常用的优化器：自适应学习率 + 动量的工程化组合，读它就明白 `torch.optim.Adam` 每一步在做什么

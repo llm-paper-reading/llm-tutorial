@@ -10,7 +10,7 @@ K-means、GMM 和 DBSCAN 最后都给你一组**平铺的标签**：每个点属
 
 这棵树叫 **dendrogram（树状图）**。它保留了从「每个点自成一簇」到「所有点合成一簇」的完整过程，所以你能看到哪些簇先抱团、哪些簇到很晚才合并。对需要理解数据层次结构（生物分类、文档主题、客户分层）的场景，这比一个扁平标签有用得多。
 
-## 一棵树，而不是一个标签
+## 一、一棵树，而不是一个标签
 
 层次聚类有两个方向：
 
@@ -24,12 +24,12 @@ K-means、GMM 和 DBSCAN 最后都给你一组**平铺的标签**：每个点属
 <figure className="my-6">
   <img src="./dendrogram-cut.svg" alt="average linkage 的层次聚类树状图：左侧 dendrogram 展示样本逐步合并的过程，红色虚线在 h=1.50 处切开得到三个簇；右侧二维散点用蓝、橙、绿三种颜色标出这三个簇，并标出一个桥点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">average linkage 的 dendrogram（左）与在 h = 1.50 处切开的三个簇（右）：横轴是样本，纵轴是合并距离；切线与树的交点数量就是簇数</span>
+    <span className="figure-caption-main">图 1：average linkage 的 dendrogram（左）与在 h = 1.50 处切开的三个簇（右）：横轴是样本，纵轴是合并距离；切线与树的交点数量就是簇数</span>
     <span className="figure-caption-source">图源：本站根据 scikit-learn / scipy 的层次聚类结果绘制</span>
   </figcaption>
 </figure>
 
-## 合并谁？由 linkage 决定
+## 二、合并谁？由 linkage 决定
 
 算法本身只有一句话：**反复合并距离最近的两个簇**。真正决定结果的是「簇与簇之间的距离」怎么定义，这叫 **linkage（链接准则）**<Cite n={[1,3]} />。
 
@@ -53,7 +53,7 @@ $$
 
 > 💡 linkage 不是无关紧要的实现细节。同一组数据，single 可能切出两个弯月，Ward 却切出几个紧凑的团块——你选的不是算法，而是「什么叫相似」。
 
-## 切树：从树到簇
+## 三、切树：从树到簇
 
 树建好之后，在高度 $h$ 处画一条水平线，与树相交几次，就得到几个簇：
 
@@ -63,7 +63,7 @@ $$
 
 也可以反过来指定簇数 $K$：从上往下数，当剩下 $K$ 个分支时停下。两种切法在实现上等价，只是「按高度切」更强调层次结构，「按 K 切」更符合下游任务的需要。
 
-## 亲手切换 linkage 和切树高度
+## 四、亲手切换 linkage 和切树高度
 
 下面的演示有 18 个点：左下、上方、右下三组，外加三个连接左下和右下的「桥点」。切换 linkage、拖动切树高度，观察分组怎么变：
 
@@ -74,7 +74,7 @@ $$
 1. **single linkage 的链式效应**：三个桥点会把左下和右下两组一路「链」起来，切得稍高就并成一个簇；
 2. **Ward / complete 更保守**：它们要求两个簇整体上都靠近，桥点不足以把两组拉在一起。
 
-## 用 scikit-learn 与 scipy 实现
+## 五、用 scikit-learn 与 scipy 实现
 
 `AgglomerativeClustering` 适合直接拿到标签；如果要画 dendrogram 或做更细的树操作，用 `scipy.cluster.hierarchy` 更灵活<Cite n={[4,5]} />。
 
@@ -131,13 +131,13 @@ model = AgglomerativeClustering(
 )
 ```
 
-## 复杂度与规模
+## 六、复杂度与规模
 
 朴素实现每轮都要在簇之间找最近的一对，时间复杂度 $O(n^3)$，距离矩阵占 $O(n^2)$ 内存；用优先队列或 Lance–Williams 更新可以把时间降到 $O(n^2\log n)$ 甚至 $O(n^2)$<Cite n={3} />。
 
 但不管怎么优化，$O(n^2)$ 的内存和「必须两两比较」的本质决定了它不适合百万级样本。大规模数据通常先采样、先降维，或改用 BIRCH / HDBSCAN 这类更可扩展的方法。
 
-## 和 K-means / GMM / DBSCAN 对比
+## 七、和 K-means / GMM / DBSCAN 对比
 
 | | K-means | GMM | DBSCAN | 层次聚类 |
 |---|---|---|---|---|
@@ -150,7 +150,7 @@ model = AgglomerativeClustering(
 
 一句话选型：**要一棵可解释的树 → 层次聚类；只要扁平标签且数据大 → K-means / MiniBatch K-means；有噪声、形状怪 → DBSCAN / HDBSCAN。**
 
-## 常见问题 FAQ
+## 八、常见问题 FAQ
 
 **Q：linkage 怎么选？**
 没有万能答案。Ward 是欧氏距离下的稳妥默认，偏好紧凑、大小相近的簇；average 更通用；single 适合长条、环形结构，但要小心链式效应；complete 偏好紧簇、对离群点敏感<Cite n={[1,3]} />。
@@ -170,14 +170,14 @@ model = AgglomerativeClustering(
 **Q：Ward 为什么通常只配欧氏距离？**
 Ward 的合并代价基于簇内平方和与均值，隐含了欧氏几何；换成余弦、曼哈顿等距离时，这个代价不再有同样的方差解释。要用其他距离，优先考虑 average / complete / single。
 
-## 典型应用
+## 九、典型应用
 
 - **生物信息学**：基因表达谱的层次聚类，dendrogram 直接对应样本或基因的分组结构。
 - **文档与知识分类**：先算文档相似度，再用 average / complete linkage 建主题树。
 - **客户分层**：不仅想知道分几群，还想看「哪些群更接近、应该先合并」。
 - **系统发育树**：物种或序列之间的层次关系，本质上就是一棵 dendrogram。
 
-## 动手作业
+## 十、动手作业
 
 1. **切换 linkage**：用同一组数据分别跑 single、complete、average、Ward，画出四棵 dendrogram，观察桥点的影响。
 2. **按高度切**：用 `fcluster(Z, t=h, criterion="distance")` 在不同高度切树，记录簇数变化。
@@ -193,7 +193,7 @@ Ward 的合并代价基于簇内平方和与均值，隐含了欧氏几何；换
 
 > 💡 下一篇可以接着看 [BIRCH](/tutorials/birch)：层次聚类在完整距离矩阵上建树，BIRCH 则用 CF 树把大数据压成微簇摘要，走的是可扩展路线。
 
-## 延伸阅读
+## 十一、延伸阅读
 
 - **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[DBSCAN 密度聚类](/tutorials/dbscan-clustering)、[谱聚类](/tutorials/spectral-clustering)。
 - **经典论文**：Ward (1963) —— Ward 准则的原始出处；Johnson (1967) —— 层次聚类方案的经典综述。

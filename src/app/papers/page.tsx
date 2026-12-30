@@ -8,6 +8,7 @@ import {
   getFirstPaper,
   getPapersByDate,
   getPapersByTag,
+  formatPaperVenue,
   papers,
   type Paper,
 } from "@/lib/papers";
@@ -72,7 +73,7 @@ function PaperCard({ p }: { p: Paper }) {
       <TagChips p={p} />
       {(p.venue || p.year) && (
         <div className="mt-3 text-xs text-zinc-400 dark:text-zinc-500">
-          {[p.venue, p.year].filter(Boolean).join(" · ")}
+          {formatPaperVenue(p)}
         </div>
       )}
     </Link>
@@ -93,7 +94,7 @@ function PaperRow({ p }: { p: Paper }) {
             {p.title}
           </span>
           <span className="shrink-0 text-xs text-zinc-400 dark:text-zinc-500">
-            {[p.venue, p.year].filter(Boolean).join(" · ")}
+            {formatPaperVenue(p)}
           </span>
         </div>
         <p className="mt-0.5 truncate text-sm text-zinc-500 dark:text-zinc-400">

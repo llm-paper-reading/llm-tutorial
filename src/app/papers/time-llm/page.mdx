@@ -20,7 +20,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-paradigm.svg" alt="三种范式对比：任务专用学习为每个任务单独训练模型；模型微调在时序上继续训练预训练模型；模型重编程保持语言模型冻结，只学习输入重编程与轻量头，具备轻量、高效、上下文引导与跨模态能力" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">三种范式对比：任务专用学习、模型微调与模型重编程。Time-LLM 属于 (c)——语言模型与词嵌入全部冻结，只训练把时序映射进语言空间的轻量模块</span>
+    <span className="figure-caption-main">图 1：三种范式对比：任务专用学习、模型微调与模型重编程。Time-LLM 属于 (c)——语言模型与词嵌入全部冻结，只训练把时序映射进语言空间的轻量模块</span>
     <span className="figure-caption-source">图源：Jin et al., <em>Time-LLM: Time Series Forecasting by Reprogramming Large Language Models</em>（arXiv:2310.01728）Figure 1</span>
   </figcaption>
 </figure>
@@ -32,7 +32,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-2-framework.svg" alt="Time-LLM 框架：输入文本经 tokenization 与冻结的 token embedder 得到提示嵌入；时序经实例归一化、patching 与 patch embedder 后，通过多头交叉注意力用文本原型重编程；两路拼接后送入冻结的 LLM，输出 patch 表示再展平投影为预测值" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Time-LLM 框架：左侧是语言通路（输入文本经冻结嵌入器得到 Prompt 嵌入），右侧是时序通路（归一化、patching、文本原型重编程），两路拼接后进入冻结 LLM，最后由输出投影给出预测。雪花为冻结，火焰为训练</span>
+    <span className="figure-caption-main">图 2：Time-LLM 框架：左侧是语言通路（输入文本经冻结嵌入器得到 Prompt 嵌入），右侧是时序通路（归一化、patching、文本原型重编程），两路拼接后进入冻结 LLM，最后由输出投影给出预测。雪花为冻结，火焰为训练</span>
     <span className="figure-caption-source">图源：Jin et al., <em>Time-LLM</em>（arXiv:2310.01728）Figure 2</span>
   </figcaption>
 </figure>
@@ -58,7 +58,7 @@ $$
 <figure className="my-6">
   <img src="./fig-3-reprogram.svg" alt="Patch 重编程示意：左侧用文本原型把时序 patch 表示成原型组合；右侧对比 Patch-as-Prefix（LLM 直接生成 0.6 这类数字 token）与 Prompt-as-Prefix（LLM 只做表示转换，预测由一个投影层输出）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：文本原型通过交叉注意力把每个 patch 表示成原型的组合；右：Patch-as-Prefix 让 LLM 直接生成数字 token，Prompt-as-Prefix 只让 LLM 转换表示、由投影层输出预测</span>
+    <span className="figure-caption-main">图 3：左：文本原型通过交叉注意力把每个 patch 表示成原型的组合；右：Patch-as-Prefix 让 LLM 直接生成数字 token，Prompt-as-Prefix 只让 LLM 转换表示、由投影层输出预测</span>
     <span className="figure-caption-source">图源：Jin et al., <em>Time-LLM</em>（arXiv:2310.01728）Figure 3</span>
   </figcaption>
 </figure>

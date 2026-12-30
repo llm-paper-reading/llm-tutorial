@@ -4,7 +4,6 @@ import PrevNext from "@/components/PrevNext";
 import TableOfContents from "@/components/TableOfContents";
 import Comments from "@/components/Comments";
 import { articleProseClassName } from "@/components/articleProseClassName";
-import TutorialSectionNumbers from "@/components/TutorialSectionNumbers";
 import { getTutorialsNav } from "@/lib/tutorials";
 
 // 教程区三栏布局:
@@ -18,12 +17,17 @@ export default function TutorialLayout({ children }: { children: ReactNode }) {
     <div className="mx-auto flex w-full max-w-7xl gap-8 px-4 py-8">
       <aside className="hidden w-56 shrink-0 lg:block">
         <div className="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-2">
-          <Sidebar tree={tree} basePath="/tutorials" heading="全部教程" />
+          <Sidebar
+            tree={tree}
+            basePath="/tutorials"
+            heading="全部教程"
+            showLeafIcons={false}
+            showCategoryIcons={false}
+          />
         </div>
       </aside>
 
       <main className="min-w-0 flex-1">
-        <TutorialSectionNumbers />
         <article className={articleProseClassName}>{children}</article>
         <Comments />
         <PrevNext basePath="/tutorials" />

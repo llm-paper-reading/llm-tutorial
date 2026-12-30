@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("probability-basics");
 
 > 不确定 ≠ 无知。概率论让我们把「说不准」量化成可计算、可比较的数字。
 
-## 概率：量化「有多可能」
+## 一、概率：量化「有多可能」
 
 一个事件的概率是 0 到 1 之间的数：0 = 不可能，1 = 必然，0.5 = 五五开。所有互斥结果的概率加起来等于 1。
 
@@ -21,7 +21,7 @@ export const metadata = tutorialMetadata("probability-basics");
 
 > 💡 这解释了为什么「样本越多，统计越可靠」——也是机器学习需要大量数据的根本原因之一。
 
-## 条件概率与贝叶斯定理
+## 二、条件概率与贝叶斯定理
 
 **条件概率** $P(A\mid B)$ 表示「已知 B 发生，A 发生的概率」：
 
@@ -54,7 +54,7 @@ print("为什么这么低?因为健康人基数太大,假阳性的绝对数量�
 
 > 🔗 这个「用证据更新先验」的思想，正是**朴素贝叶斯分类器**的核心，也是垃圾邮件过滤的经典原理。
 
-## 随机变量：期望与方差
+## 三、随机变量：期望与方差
 
 **随机变量**把随机结果映射成数字（如骰子点数）。描述它最常用两个量：
 
@@ -83,7 +83,7 @@ print(f"\\n模拟 10000 次的平均: {rolls.mean():.3f}(接近 3.5)")
 print(f"模拟的方差: {rolls.var():.3f}(接近 2.92)")
 `} />
 
-## 常见概率分布
+## 四、常见概率分布
 
 机器学习里反复出现的几个分布：
 
@@ -99,7 +99,7 @@ print(f"模拟的方差: {rolls.var():.3f}(接近 2.92)")
 <figure className="my-6">
   <img src="./mean-of-uniforms-clt.png" alt="两个与三个均匀分布随机变量算术平均的概率密度曲线：N=2 是三角形折线，N=3 已是光滑钟形且更窄更高，展示中心极限定理的收敛过程" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">两个与三个均匀分布随机变量算术平均的概率密度曲线：N=2 是三角形折线，N=3 已是光滑钟形且更窄更高，展示中心极限定理的收敛过程</span>
+    <span className="figure-caption-main">图 1：两个与三个均匀分布随机变量算术平均的概率密度曲线：N=2 是三角形折线，N=3 已是光滑钟形且更窄更高，展示中心极限定理的收敛过程</span>
     <span className="figure-caption-source">图源：Berg, <em>Introduction to Markov Chain Monte Carlo Simulations and their Statistical Analysis</em>(arXiv:cond-mat/0410490)Figure 3（按原始 EPS 矢量数据重绘）</span>
   </figcaption>
 </figure>
@@ -124,7 +124,7 @@ plt.show()
 
 > 📝 图中标签用英文，因为浏览器里的 Pyodide 只自带英文字体（中文会显示成方框）。
 
-## 典型应用场景
+## 五、典型应用场景
 
 - **朴素贝叶斯**：用贝叶斯定理做文本/垃圾邮件分类
 - **逻辑回归 / Softmax**：输出的是类别概率
@@ -132,7 +132,7 @@ plt.show()
 - **不确定性量化**：贝叶斯神经网络、置信区间
 - **生成模型**：VAE、扩散模型显式建模数据的概率分布
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：频率派和贝叶斯派有什么区别？**
 频率派把概率看作「长期频率」（大数定律那套）；贝叶斯派把概率看作「信念程度」，可用贝叶斯定理随证据更新。机器学习两种视角都用。
@@ -149,7 +149,7 @@ plt.show()
 **Q：为什么正态分布在 ML 里到处都是？**
 中心极限定理：大量独立小因素叠加会趋于正态。所以测量噪声、误差、许多自然变量都近似正态，很多模型也默认这个假设。
 
-## 动手作业
+## 七、动手作业
 
 1. **验证大数定律**：用交互组件把 p 设成 0.3，分别翻 10 次、100 次、2000 次，记录频率与 0.3 的偏差如何随次数缩小。
 2. **贝叶斯更新**：把上面医疗例子的患病率从 1% 改成 10%，重新算阳性时的患病概率，观察基础比率的影响。
@@ -157,7 +157,7 @@ plt.show()
 4. **中心极限定理**：把画钟形曲线代码里每次求和的均匀数从 30 改成 2 和 100，观察分布形状如何变化。
 5. **思考题**：为什么机器学习模型的输出常常是「概率」而不是「确定的答案」？这对我们如何使用模型的预测有什么启示？
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内教程**：[信息论基础](/tutorials/information-theory)—— 熵就建立在概率分布之上,是不确定性的量化度量;[蒙特卡洛方法](/tutorials/monte-carlo)—— 用随机采样近似计算期望与概率,是本篇「模拟验证」思想的工程化
 - **经典论文**：Berg (2004). *Introduction to Markov Chain Monte Carlo Simulations and their Statistical Analysis*. [arXiv:cond-mat/0410490](https://arxiv.org/abs/cond-mat/0410490) —— 一篇面向物理/统计背景读者的 MCMC 入门讲义，本篇配图（均值随 N 收敛到高斯）出自此文

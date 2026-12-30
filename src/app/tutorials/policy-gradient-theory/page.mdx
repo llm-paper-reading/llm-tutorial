@@ -11,11 +11,11 @@ export const metadata = tutorialMetadata("policy-gradient-theory");
 
 > 📌 前置：策略梯度定理与 REINFORCE 见 [策略梯度](/tutorials/policy-gradient)；Actor-Critic 与 GAE 见 [Actor-Critic 与 GAE](/tutorials/actor-critic)；TRPO 见 [TRPO](/tutorials/trpo)。
 
-## 随机近似视角：能保证什么
+## 一、随机近似视角：能保证什么
 
 前面几篇——[REINFORCE](/tutorials/policy-gradient) → [Actor-Critic](/tutorials/actor-critic) → [TRPO](/tutorials/trpo) → [PPO](/tutorials/ppo)——都在解决同一类工程问题：**把 $\nabla_\theta J(\pi_\theta)$ 估得更准、把每步更新走得更稳**（降方差、加基线、加信赖域、加裁剪）。但有一个更根本的问题一直没正面回答：**这样反复更新，最终能收敛到最优策略吗？** 这一节把策略梯度法放进**随机近似理论**的框架里，看清它**能保证什么、保证不了什么**。结论先说在前：**REINFORCE 是期望梯度的无偏估计，在 Robbins-Monro 步长下几乎处处收敛到一个驻点——但 $J(\theta)$ 一般非凹，所以只能收敛到局部最优，且收敛到哪个局部最优取决于初值**。这正是后续 TRPO/PPO 乃至自然梯度都在试图「缓解」的天花板。
 
-### REINFORCE 是期望梯度的无偏估计
+### 1.1 REINFORCE 是期望梯度的无偏估计
 
 策略梯度定理（见前文）告诉我们真梯度是 $\nabla_\theta J(\theta)=\mathbb E_{\tau\sim\pi_\theta}\big[\sum_t\nabla_\theta\log\pi_\theta(a_t\mid s_t)\,R(\tau)\big]$。REINFORCE 直接用 Monte Carlo 样本估这个期望：$\hat g=\frac1N\sum_{i=1}^N\big(\sum_t\nabla_\theta\log\pi_\theta(a_t^{(i)}\mid s_t^{(i)})\big)R(\tau^{(i)})$。由**期望的线性性**与**对数导数技巧**（score function trick，即 $\nabla_\theta\log\pi_\theta=\nabla_\theta\pi_\theta/\pi_\theta$，故 $\pi_\theta\cdot\nabla_\theta\log\pi_\theta=\nabla_\theta\pi_\theta$），有
 
@@ -23,13 +23,13 @@ $$\mathbb E_{\tau\sim\pi_\theta}[\hat g]=\mathbb E_{\tau\sim\pi_\theta}\Big[\sum
 
 所以 $\hat g$ 是 $\nabla_\theta J(\theta)$ 的**无偏估计**——这是 REINFORCE 最重要的一条性质，由 Williams (1992)<Cite n={4} /> 在「REINFORCE」族算法里首次系统建立。无偏意味着：只要步长合适（见下），沿着 $\hat g$ 反复走**期望意义下**就是在沿着真梯度上升。**但无偏 ≠ 一定收敛到全局最优**——下面两小节是它的两个天花板<Cite n={4} />。
 
-### 天花板一：$J(\theta)$ 一般非凹，只能收敛到局部最优
+### 1.2 天花板一：$J(\theta)$ 一般非凹，只能收敛到局部最优
 
 无偏估计只保证「期望梯度方向是对的」，不保证「$J(\theta)$ 是个凸函数」。事实上策略梯度的目标 $J(\theta)=\mathbb E_{\tau\sim\pi_\theta}[R(\tau)]$ 对 $\theta$ 几乎总是**非凹**的：策略参数 $\theta$ 通过概率 $\pi_\theta$ 影响轨迹分布，这是一个高度非线性的映射，多个局部最优是常态而非例外（Sutton & Barto, 2018, Ch.13<Cite n={1} />）。
 
 非凹的直接后果：**随机梯度上升只能保证收敛到一个驻点（$\nabla_\theta J=0$ 的点），而这个驻点可能是局部最优、可能是鞍点，不一定是全局最优**。而且从不同初值出发，会收敛到不同的局部最优——这是策略梯度法（以及它后面的 TRPO/PPO）**无法从理论上消除**的局限。TRPO 的单调提升保证（见前文）只是说「每步不会让 $J$ 变差」，不是说「最终能到全局最优」；PPO 的裁剪同理，是**稳定性**的保证，不是**全局性**的保证。
 
-### 天花板二：Robbins-Monro 步长与几乎处处收敛
+### 1.3 天花板二：Robbins-Monro 步长与几乎处处收敛
 
 无偏估计 + 非凹目标，在什么条件下能收敛到（局部）驻点？这要用**随机近似**（stochastic approximation）的经典结论。Robbins & Monro （1951） 给出：若步长 $\alpha_t$ 满足
 
@@ -39,7 +39,7 @@ $$\sum_{t=1}^\infty \alpha_t=\infty,\qquad \sum_{t=1}^\infty \alpha_t^2<\infty,$
 
 实践里几乎没人真用 $c/t^{0.55}$——它衰减太慢、训练效率不可接受。大家用 Adam 这类**自适应步长**（CS285<Cite n={6} /> 的实证建议：策略梯度用比监督学习大得多的 batch、Adam 可「凑合用」、但调学习率极难）。代价是：**自适应步长不严格满足 Robbins-Monro 条件，理论收敛保证就不再成立**——这是「工程好用」与「理论可证」之间的取舍。TRPO 的共轭梯度 + 线搜索、PPO 的裁剪 + KL 早停，本质都是在用**结构性约束**部分补回这个丢失的稳定性保证，而不是重新拿到收敛性证明。
 
-### 自然梯度：换一种「距离」让收敛更稳
+### 1.4 自然梯度：换一种「距离」让收敛更稳
 
 Kakade (2001)<Cite n={5} /> 提出一个缓解非凹 + 高方差的思路：**不沿欧氏梯度走，沿「策略分布空间」的最陡上升方向走**。欧氏参数空间里，「$\theta$ 与 $\theta+d$ 接近」不等于「$\pi_\theta$ 与 $\pi_{\theta+d}$ 接近」——参数的小欧氏位移可能让策略分布剧变（尤其策略接近确定性时）。Kakade 用 **KL 散度**作为策略分布空间的度量，在该度量下的最陡上升方向称为**自然梯度**<Cite n={5} />：
 
@@ -55,7 +55,7 @@ $$
 d^*=\arg\max_d\;\nabla_\theta J(\theta)^\top d\quad\text{s.t.}\quad \tfrac12\,d^\top F(\theta)\,d\le\epsilon.
 $$
 
-拉格朗日法给 $\nabla J-\lambda Fd=0$，即 $d^*\propto F^{-1}\nabla J$——**自然梯度方向正是 KL 椭球约束下的最陡上升方向**。步长系数 $\sqrt{2\epsilon/(g^\top F^{-1}g)}$ 让约束取等（走到椭球边界），与 [TRPO 的解析解](/tutorials/trpo#二阶近似目标一阶约束二阶)同源。关键在于：约束用的是 $F$-加权距离而非欧氏距离，所以「最陡」是在**分布空间**意义下的最陡——梯度大但分布几乎不动的方向，$F$ 大、$F^{-1}$ 小，自然梯度会少走；梯度小但分布剧变的方向，$F$ 小、$F^{-1}$ 大，自然梯度会多走。欧氏梯度看不到这层分布几何，可能在一个「参数意义陡」但「分布意义平」的方向上浪费步长。
+拉格朗日法给 $\nabla J-\lambda Fd=0$，即 $d^*\propto F^{-1}\nabla J$——**自然梯度方向正是 KL 椭球约束下的最陡上升方向**。步长系数 $\sqrt{2\epsilon/(g^\top F^{-1}g)}$ 让约束取等（走到椭球边界），与 [TRPO 的解析解](/tutorials/trpo#15-二阶近似目标一阶约束二阶)同源。关键在于：约束用的是 $F$-加权距离而非欧氏距离，所以「最陡」是在**分布空间**意义下的最陡——梯度大但分布几乎不动的方向，$F$ 大、$F^{-1}$ 小，自然梯度会少走；梯度小但分布剧变的方向，$F$ 小、$F^{-1}$ 大，自然梯度会多走。欧氏梯度看不到这层分布几何，可能在一个「参数意义陡」但「分布意义平」的方向上浪费步长。
 
 **为何对参数化不敏感：协变变换。** 自然梯度最深的性质是**参数化无关**——同一策略换一种参数化（如把 $\sigma$ 换成 $\log\sigma$），自然梯度的物理方向不变，而欧氏梯度的方向会变。机制是 Fisher 与梯度在参数重参数化 $\theta=\phi(\theta')$（雅可比 $J=\partial\phi/\partial\theta'$）下**协变变换**：
 
@@ -182,7 +182,7 @@ print(f"     而非任意的参数化选择。欧氏梯度做不到这点, 因�
 
 跑完看三件事：① 段1 里高斯策略的 Fisher $F=1/\sigma^2$ 恰是方差倒数——策略越尖锐（sigma 小）Fisher 越大，印证「Fisher 是分布敏感度」；② 段2 里 KL 信赖域约束下的自然梯度步（$\sqrt{2\epsilon/F}$）比同等欧氏信赖域步（$\sqrt{2\epsilon}$）长——分布迟钝时 Fisher 小，自然梯度在 KL 约束内能走更远，欧氏度量低估了可走距离；③ 段3 是核心：同一策略换两种参数化（学 $\sigma$ vs 学 $\log\sigma$），欧氏梯度下降收敛到不同点，自然梯度下降收敛到同一点——**参数化不变性**是 natural gradient 区别于欧氏梯度的根本性质，也是 TRPO/PPO 用 KL 信赖域（而非欧氏步长）的理论根基<Cite n={5} />。
 
-### 动手看：无偏、高方差、与初值决定的局部最优
+### 1.5 动手看：无偏、高方差、与初值决定的局部最优
 
 下面这个 CodeRunner 用一个最小玩具把本节三件事一次看清：① REINFORCE 估计**无偏**（估计均值 ≈ 真梯度）；② 但**高方差**（单次估计与真梯度偏差大）；③ $J(\mu)$ 双峰非凹，REINFORCE 从不同初值出发**收敛到不同局部最优**。奖励 $r(a)=e^{-(a-2)^2}+0.6\,e^{-(a+3)^2}$ 在 $a=+2$ 处有全局峰、$a=-3$ 处有次峰；策略是 1-D 高斯 $a\sim\mathcal N(\mu,1.5^2)$，只学 $\mu$。
 
@@ -236,9 +236,9 @@ for mu0 in [-3.0, 0.0, 2.0]:
 print("-> mu0=-3 困在次峰 (局部最优); mu0=+2 到达全局峰; 初值决定终点")
 `} title="策略梯度收敛性:无偏、高方差、局部最优" />
 
-跑完会看到三件事：① 在 $\mu=0$ 处，2000 次 REINFORCE 估计的均值（约 0.096）贴近真梯度（约 0.096）——**无偏性**成立；② 但单次估计的标准差（约 0.024）与真梯度本身同量级——**高方差**，这正是 [策略梯度教程「高方差」一节](/tutorials/policy-gradient#高方差reinforce-的致命伤) 的根因；③ 从 $\mu_0=-3$ 出发收敛到 $\mu\approx-2.93$（次峰，局部最优，$J\approx0.26$），从 $\mu_0=+2$ 出发收敛到 $\mu\approx1.97$（全局峰，$J\approx0.43$）——**$J$ 非凹导致初值决定终点**。把 `steps` 调大、把 `n` 调大，这两点不会改变：无偏性是渐近的、非凹是结构性的，更多样本只降方差、不消除局部最优。
+跑完会看到三件事：① 在 $\mu=0$ 处，2000 次 REINFORCE 估计的均值（约 0.096）贴近真梯度（约 0.096）——**无偏性**成立；② 但单次估计的标准差（约 0.024）与真梯度本身同量级——**高方差**，这正是 [策略梯度教程「高方差」一节](/tutorials/policy-gradient#四高方差reinforce-的致命伤) 的根因；③ 从 $\mu_0=-3$ 出发收敛到 $\mu\approx-2.93$（次峰，局部最优，$J\approx0.26$），从 $\mu_0=+2$ 出发收敛到 $\mu\approx1.97$（全局峰，$J\approx0.43$）——**$J$ 非凹导致初值决定终点**。把 `steps` 调大、把 `n` 调大，这两点不会改变：无偏性是渐近的、非凹是结构性的，更多样本只降方差、不消除局部最优。
 
-### 四种方法的收敛保证层级
+### 1.6 四种方法的收敛保证层级
 
 | 方法 | 每步保证 | 收敛目标 | 关键机制 |
 |------|---------|---------|---------|
@@ -257,7 +257,7 @@ print("-> mu0=-3 困在次峰 (局部最优); mu0=+2 到达全局峰; 初值决�
 - Robbins-Monro 步长给出几乎处处收敛；Adam 等自适应步长工程好用，但不再满足严格条件。
 - 自然梯度、TRPO、PPO 都在让更新更稳，没有从理论上消除局部最优。
 
-## 延伸阅读
+## 二、延伸阅读
 
 - [策略梯度](/tutorials/policy-gradient)：定理与 REINFORCE。
 - [Actor-Critic 与 GAE](/tutorials/actor-critic)：降方差的实际手段。

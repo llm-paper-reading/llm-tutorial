@@ -1,0 +1,404 @@
+import { frontierMetadata } from "@/lib/posts";
+
+export const metadata = frontierMetadata("speculative-decoding-survey");
+
+<SearchMeta section="posts" slug="speculative-decoding-survey" />
+
+
+# 🎲 Speculative Decoding 综述：draft-then-verify 的领域版图
+
+**Speculative decoding（投机解码）也叫 draft-then-verify（草稿-验证），是解码层的推理加速协议：让便宜的 drafter 先提出多个候选 token，再由目标模型一次前向并行验证，接受最长的一致前缀，并在第一个被拒的位置重采样<Cite n={[1,2]} />。**
+
+Medusa、EAGLE-3、DFlash、DSpark 只是这个方向中的几项工作，远未覆盖全部路线。过去三年，这个领域已经从「训一个小模型来起草」扩展成至少八条 drafter 路线，并分化出验证结构、验证长度、SLO 调度、self-speculative 以及 MoE / VLM / 长上下文等外延问题<Cite n={[9,10]} />。本文按「草稿从哪来 → 怎么验 → 验多长 → 换到别的模型还成不成立 → 怎么公平地测」来梳理整个领域。
+
+## 一、定位与研究版图
+
+LLM 推理优化里，speculative decoding 与量化、KV cache 管理、连续批处理是几条正交路线：
+
+| 路线 | 主要解决 | 与 speculative decoding 的关系 |
+|---|---|---|
+| 量化（FP8 / INT4 / AWQ / GPTQ） | 权重与 KV 的带宽、显存 | 正交，可叠加；drafter 通常也量化 |
+| KV cache 管理（PagedAttention 等） | 显存碎片、并发 batch | 正交，决定能同时跑多少请求 |
+| 连续批处理 / chunked prefill | 调度与吞吐-延迟权衡 | 正交；高并发下会改变 speculative 的收益 |
+| **Speculative decoding** | 减少目标模型的**串行前向次数** | 本文主题；用 draft + verify 换并行度 |
+| MTP（multi-token prediction） | 训练时就预测多个 token | 是训练目标/模型自带 head；MTP 也可直接当 drafter<Cite n={[17,18]} /> |
+
+把范围拉开看，这个领域的研究问题可以分成五层：
+
+| 研究问题 | 子方向 | 代表工作 |
+|---|---|---|
+| **草稿从哪来** | 独立 draft LM、并行 draft head、特征级自回归、block diffusion、半自回归、self-speculative、检索式、原生 MTP | DistillSpec、Medusa、EAGLE-3、DFlash、DSpark、Draft & Verify、REST、DeepSeek-V3 MTP<Cite n={[3,6,7,8,12,14,18,21]} /> |
+| **一次怎么验** | 精确 rejection sampling、token tree、optimal transport、traversal verification、typical acceptance | Leviathan et al.、SpecInfer、SpecTr、Traversal Verification、Medusa<Cite n={[1,3,11,19,22]} /> |
+| **验证预算给谁** | 自适应候选长度 K、置信度调度、硬件感知树、SLO-aware 策略 | SpecDec++、EAGLE-2、Sequoia、AdaSpec、AdaSD、DSpark<Cite n={[5,8,23,24,25,26]} /> |
+| **换目标模型还成立吗** | MoE、VLM、长上下文 | Utility-Driven MoE、SpecVLM / MMSpec、LongSpec / RAPID / SpecStream<Cite n={[28,29,30,31,32,34]} /> |
+| **怎么公平比较** | 任务多样性、真实 serving、能耗核算 | SPEED-Bench、Only Accepted Tokens Count<Cite n={[20,33]} /> |
+
+所以这些工作都属于 **decoding 层的推理加速**，不是量化、不是 KV cache 管理，也不是新的模型架构。综述把它们放在「generation-refinement / draft-then-verify」框架下讨论<Cite n={[9,10]} />。
+
+## 二、基本流程与无损性的来源
+
+标准自回归每生成一个 token 都要跑一次目标模型，decode 阶段又通常受显存带宽限制：每一步都要把全部权重从 HBM 读一遍。投机解码把「多次串行读权重」换成「一次读权重、验证多个候选」<Cite n={[1,2]} />。
+
+一次迭代大致是：
+
+1. **Draft**：drafter 基于当前前缀提出 $k$ 个候选 token；
+2. **Verify**：目标模型对「前缀 + 这 $k$ 个 token」做一次前向，算出每个位置的目标分布；
+3. **Accept**：从前往后比较 draft 分布 $q$ 与目标分布 $p$，接受最长的一致前缀；
+4. **Resample**：在第一个被拒的位置，从修正后的分布采样一个 token；如果全部接受，再额外拿一个 bonus token<Cite n={[1,2]} />。
+
+精确 rejection sampling 的接受概率与残差分布是：
+
+$$
+a(x)=\min\left(1,\frac{p(x)}{q(x)}\right),\qquad
+p_{\text{res}}(x)\propto \max\left(0,p(x)-q(x)\right)
+$$
+
+这套规则保证最终输出分布与目标模型**完全一致**，所以叫 lossless acceleration<Cite n={[1,2]} />。Medusa 等实现为了更高接受率会使用 typical acceptance 等近似规则，这时可能不再是严格无损<Cite n={3} />。
+
+直觉上的加速比可以写成：
+
+$$
+\text{speedup} \approx \frac{\text{每轮接受的有效 token 数}}{\text{draft 成本}+\text{verify 成本}}
+$$
+
+它同时受三件事影响：
+
+- **接受率**：draft 与目标模型越对齐，接受越长；
+- **草稿成本**：drafter 越便宜，省下的目标前向越值钱；
+- **验证成本**：目标模型对 $k$ 个 token 的并行前向不是免费的，batch 越大越明显。
+
+这也是后面所有分支的出发点：有人优化分子（更好的 drafter），有人优化分母（更便宜的验证或更聪明的预算分配），也有人指出换到 MoE、长上下文后分母会突然变大<Cite n={[8,28,34]} />。
+
+## 三、Drafter 的八条路线
+
+| 路线 | 草稿怎么来 | 代表工作 | 优点 | 代价 |
+|---|---|---|---|---|
+| **独立小模型** | 另训一个小的 draft LM | Leviathan et al.、Chen et al.、DistillSpec、Online Speculative Decoding<Cite n={[1,2,12,13]} /> | 概念简单、可与任意目标模型组合 | 多一份模型与显存；draft 与 target 对齐难 |
+| **并行 draft head** | 在目标模型 hidden state 上接多个 head，一次前向预测多个位置 | Medusa、Hydra<Cite n={[3,16]} /> | 不需要独立 draft 模型；draft 成本低 | 各位置独立预测，长块后段接受率衰减 |
+| **特征级自回归 drafter** | 小 drafter 逐 token 自回归，输入是目标模型的中间特征 | EAGLE、EAGLE-2、EAGLE-3<Cite n={[4,5,6]} /> | 接受率高；EAGLE-3 可随数据 scaling | 草稿成本随块长线性增长 |
+| **block diffusion 并行 drafter** | 轻量扩散模型一次前向填满整块，条件于目标模型 KV/feature | DFlash<Cite n={7} /> | 并行、长块；首 token 质量高 | 块内依赖弱，后缀接受率会衰减 |
+| **半自回归 drafter** | 并行骨干 + 轻量顺序头，补回块内依赖 | DSpark<Cite n={8} /> | 兼顾并行与后缀质量；可做置信度调度 | 结构更复杂，需要训练与调度配套 |
+| **self-speculative** | 目标模型自己跳层或切出一部分当 drafter，再由完整模型验证 | Draft & Verify、DVI<Cite n={[21,27]} /> | 不加独立 drafter；Draft & Verify 无需额外训练与显存 | 跳层会掉接受率；在线更新会增加训练/服务耦合 |
+| **训练无关 / 检索式** | n-gram、检索、prompt lookup、并行猜测 | REST、Lookahead Decoding<Cite n={[14,15]} /> | 不改模型、不训练 | 接受率上限低，适合重复性强的文本 |
+| **原生 MTP** | 预训练时就训练多 token head | Meta MTP、DeepSeek-V3 MTP<Cite n={[17,18]} /> | 无额外 drafter；生产系统友好 | 需要模型侧支持；推理协议仍要验证 |
+
+一句话对照：
+
+- **Medusa**：并行 head 的起点；
+- **EAGLE-3**：自回归特征 drafter 的最强代表之一；
+- **DFlash**：把 block diffusion 带进 speculative drafting；
+- **DSpark**：把「并行骨干 + 局部自回归」和「验证调度」合在一起；
+- **Draft & Verify / DVI**：不加独立模型，用目标模型自身做 drafter<Cite n={[21,27]} />；
+- **REST / Lookahead**：完全不训练，靠检索或并行猜测<Cite n={[14,15]} />；
+- **原生 MTP**：把多 token 预测写进预训练目标<Cite n={[17,18]} />。
+
+需要区分两类常被混在一起说的「多头」：**Medusa 的并行 draft heads** 是后挂在目标模型上的 FFN head，一次前向各自预测固定偏移位置，彼此不作为输入；**DeepSeek-V3 的原生 MTP** 是在预训练中训练的 sequential MTP 模块（共享 embedding / output head，带 Transformer block），不是 Medusa 式外挂头<Cite n={[3,17,18]} />。
+
+## 四、代表工作详解
+
+### 4.1 Medusa：多 head 并行猜，tree attention 一起验
+
+Medusa 在目标模型之上加多个轻量 decoding head，每个 head 预测后面不同位置的 token；一次前向得到多个候选，再用 **tree-based attention** 把多条候选 continuation 组成树，目标模型一次验证<Cite n={3} />。站内精读见 [Medusa](/papers/medusa/)。
+
+它有两个训练档位：
+
+- **Medusa-1**：冻结 backbone，只训练 Medusa heads，报告 **>2.2×** 加速且不损生成质量；
+- **Medusa-2**：heads 与 backbone 一起微调，报告 **2.3–2.8×** 加速，但需要特殊训练配方保持原模型能力<Cite n={3} />。
+
+Medusa 还提出 self-distillation（没有训练数据时用目标模型自己生成数据）和 typical acceptance（在不严格无损的前提下提高接受率）<Cite n={3} />。它的主要问题是：多个 head 各自独立预测，块越长，后缀越难对齐；后续 Hydra 通过让 head 依赖前一个候选 token 来缓解这一点<Cite n={16} />。
+
+### 4.2 EAGLE / EAGLE-2 / EAGLE-3：特征级自回归 drafter
+
+**EAGLE** 的观察是：在特征（倒数第二层 hidden state）层做自回归，比在 token 层直接预测更容易；但特征本身有不确定性，需要把「提前一步的 token 序列」作为输入来消歧<Cite n={4} />。
+
+**EAGLE-2** 进一步发现：draft token 的接受率不仅取决于位置，还取决于上下文；于是用 draft 模型的置信度构造**动态 draft tree**，在不同上下文下展开不同的候选树，报告 **3.05–4.26×** 加速<Cite n={5} />。
+
+**EAGLE-3** 做了两个关键改动<Cite n={6} />：
+
+1. 放弃「预测特征」，改为**直接预测 token**，避免特征预测约束限制 scaling；
+2. 不再只依赖顶层特征，而是**融合目标模型的低层、中层、高层特征**；用 **training-time test** 在训练时顺序展开多步（Step 1/2/3），把 drafter 自己预测的带噪 token / 特征喂给下一步，模拟推理时的误差累积。
+
+报告结果：最高 **6.5×** 加速，相对 EAGLE-2 约 **1.4×**；在 SGLang 中 batch size=64 时吞吐提升 **1.38×**<Cite n={6} />。EAGLE-3 还展示了数据 scaling：相比 EAGLE 约 **8×** 训练数据后，加速比继续上升，这是旧的特征预测目标做不到的<Cite n={6} />。EAGLE-3 是当前自回归 drafter 线的重要基线，也是 DSpark 论文中的主要对照之一<Cite n={8} />。
+
+### 4.3 DFlash：block diffusion 一次填一整块
+
+DFlash 认为现有 speculative decoding 仍依赖**自回归 drafting**，草稿阶段本身还是串行的，限制了加速上限。它改用**轻量 block diffusion 模型**做并行 drafter：一次前向生成一整块 draft token，并把目标模型抽取的上下文特征（KV/feature injection）注入 draft 模型，提高草稿质量<Cite n={7} />。
+
+论文报告 DFlash 在不同模型与任务上实现 **>6× lossless 加速**，相对 EAGLE-3 最高 **2.5×** 加速<Cite n={7} />。它的优势是并行、长块和首 token 质量；代价是块内各位置相对独立，后面的位置容易出现 acceptance decay——这正是 DSpark 要解决的问题之一<Cite n={8} />。
+
+### 4.4 DSpark：并行骨干 + 顺序头 + 置信度调度
+
+DSpark 把问题拆成两个瓶颈<Cite n={8} />：
+
+1. **草稿质量**：并行 drafter 一次前向出整块，但各位置独立，后缀接受率快速衰减（suffix decay）；
+2. **验证预算**：不管置信度、固定验证长块，会在高并发下浪费宝贵的 batch capacity。
+
+它的解法是：
+
+- **半自回归 drafter**：并行骨干负责一次前向，后面接一个轻量顺序头（Markov / RNN）补回块内依赖；
+- **置信度头**：预测每个前缀的存活概率；
+- **硬件感知调度器**：在全局候选池里按请求、按负载分配验证长度。
+
+DSpark 论文报告：在 Qwen3-4B/8B/14B 上，macro-average accepted length 相对 EAGLE-3 提升 **30.9%/26.7%/30.0%**，相对 DFlash 提升 **16.3%/18.4%/18.3%**；上线 DeepSeek-V4 后，在同等吞吐下把每用户生成速度提高 **60%–85%**（V4-Flash）和 **57%–78%**（V4-Pro）<Cite n={8} />。这些是论文/生产系统报告值，具体取决于负载与配置。
+
+### 4.5 其他 drafter：蒸馏、在线适配与顺序依赖
+
+- **Hydra**：把 Medusa 的独立 draft head 换成「依赖前一个候选 token」的 Hydra heads，Hydra++ 相对 Medusa 最高 **1.31×**、相对自回归 **2.70×**<Cite n={16} />；
+- **DistillSpec**：用知识蒸馏让独立 draft 模型与目标模型更对齐，支持 on-policy 数据和按任务选择 divergence<Cite n={12} />；
+- **Online Speculative Decoding**：在服务过程中持续用目标模型反馈更新 drafter，缓解分布漂移<Cite n={13} />；
+- **REST / Lookahead**：不训练 draft 模型，分别用检索和并行猜测生成候选；REST 在 7B/13B 单 batch 下报告 **1.62–2.36×**，Lookahead 在 MT-bench 最高 **1.8×**、代码补全多卡 **4×**<Cite n={[14,15]} />；
+- **Draft & Verify**：不引入辅助模型，跳过目标模型的若干中间层来起草，再由完整模型验证；无需训练、无额外显存，LLaMA-2 上最高 **1.99×**，且输出保持无损<Cite n={21} />。
+
+独立 draft 路线的共同问题是「对齐」：draft 模型越小越便宜，但分布越偏离目标模型；DistillSpec 和 Online SD 分别从事前蒸馏和在线更新两侧解决这个问题<Cite n={[12,13]} />。
+
+## 五、验证：树、最优传输与验证顺序
+
+当候选从单链变成树、或者有多个 drafter 同时提议时，验证本身就成了研究问题：
+
+| 问题 | 常见做法 | 代表 |
+|---|---|---|
+| 单链怎么无损接受 | 精确 rejection sampling 与残差重采样 | Leviathan et al.、Chen et al.<Cite n={[1,2]} /> |
+| 多候选怎么一起验 | tree attention / token tree，把多条 continuation 组成树一次验证 | SpecInfer、Medusa、EAGLE-2<Cite n={[3,5,11]} /> |
+| 多 draft / 批次下的接受规则 | 把接受问题写成带 membership cost 的最优传输；报告 2.13× wall-clock、相对标准投机解码 1.37× | SpecTr<Cite n={22} /> |
+| 树的形状怎么定 | 动态 draft tree；或用动态规划找最优树并做硬件感知优化 | EAGLE-2、Sequoia<Cite n={[5,23]} /> |
+| 树验证顺序 | root-to-leaf vs leaf-to-root | Traversal Verification<Cite n={19} /> |
+| 严格无损还是提高接受率 | 精确 rejection sampling vs typical acceptance | Medusa 的 typical acceptance<Cite n={3} /> |
+
+几个值得单独看的点：
+
+- **SpecInfer** 最早把多个小模型的候选组织成 token tree，再用 tree-based parallel verification 一次验证，确立了「树验证」这条路线<Cite n={11} />。
+- **SpecTr** 用最优传输重新解释投机解码，把接受规则推广到更一般的成员成本，并给出多 draft / 批次设置下的接受机制<Cite n={22} />。
+- **Traversal Verification** 指出 root-to-leaf 验证在父节点被拒时会过早丢弃整棵子树；改成 leaf-to-root 可以保留更多可能有效的子序列<Cite n={19} />。
+- **典型接受**（typical acceptance）放宽了严格拒绝采样，提高接受率，但需要单独评估输出质量是否仍然达标<Cite n={3} />。这类用接受率 / 延迟换分布严格一致性的方案，也常被称为 **lossy speculative decoding**<Cite n={3} />。
+
+### 5.1 树验证的实现：祖先 mask、深度位置编码与 KV 压实
+
+树验证在 GPU 上不是“按树逐条跑”，而是把树节点拍平成一条长度为 $M$ 的一维序列，再用两个结构还原树关系<Cite n={[3,5]} />：
+
+- **祖先 mask（ancestor attention mask）**：构建 $M\times M$ 的布尔矩阵；节点 $i$ 只能看到自己和从根到 $i$ 的祖先节点，不能看兄弟分支或其他子树；
+- **深度位置编码（depth-based position ID）**：拍平后的数组下标不能直接当 RoPE position。若已确认前缀长度为 $L$，树中深度为 $d$ 的节点统一用 $L+d$ 作为 position id；同层兄弟共享位置编码<Cite n={[3,5]} />。
+
+验证完成后，拒绝采样或 typical acceptance 选出一条最长被接受路径；推理引擎只把这几个节点的 KV 压实（compact）到连续槽位，其余分支丢弃<Cite n={[3,5]} />。因此已确认前缀的 KV cache 可继续复用，候选树只需要临时 KV；树越大，临时 KV 与验证计算越高，这就是“候选不是越多越好”的底层原因。
+
+## 六、长度、树结构与 SLO 调度：不要把验证预算浪费在低概率块上
+
+固定验证 $k$ 个 token 是最简单的做法，但不是最优：不同上下文、不同请求、不同 batch 下，最优的 $k$ 不一样。围绕「验证预算怎么分」已经形成一条独立的研究线：
+
+| 方法 | 解决什么 | 机制 | 报告结果 |
+|---|---|---|---|
+| **SpecDec++** | 候选长度 K 靠启发式选择 | 把 K 的选择建模为马尔可夫决策过程，证明最优策略是阈值策略，并训练接受概率预测器 | **2.04–2.26×** 加速<Cite n={24} /> |
+| **EAGLE-2** | 固定 draft tree 不适配上下文 | 用 draft 置信度动态展开 draft tree | **3.05–4.26×**<Cite n={5} /> |
+| **Sequoia** | 大 speculation budget 下树不可扩展、对温度和硬件不鲁棒 | DP 求最优树结构；sampling without replacement 避免重复抽错；硬件感知 optimizer 最大化期望接受 token 数 / 实测耗时 | LLaMA-2-7B / A100 最高 **4.04×**；Llama3-70B offloading / L40 **9.5×**<Cite n={23} /> |
+| **AdaSpec** | 负载与环境波动下 speculative 策略失效、违反 SLO | 根据实时请求负载与系统配置动态调整 drafting / verification 策略 | 报告最高 **66%** 加速<Cite n={25} /> |
+| **AdaSD** | 现有方法要训练、调参或事先分析 | 无需超参：用 token 熵与 Jensen-Shannon 距离在线决定何时停止候选生成、是否接受 | 报告最高 **1.46×**<Cite n={26} /> |
+| **DSpark** | 高并发下统一验证长度浪费 batch capacity | 置信度头预测前缀存活概率，硬件感知调度器在全局候选池中分配验证长度 | accepted length 相对 EAGLE-3 +30.9%/26.7%/30.0%；V4 线上每用户 +60%–85%<Cite n={8} /> |
+
+一个反直觉的点是：**草稿不是越长越好**。更长的块会放大后缀拒绝，且高并发时目标模型的验证会挤占其他请求的 batch capacity。DSpark 把验证长度做成全局分配问题，正是在解决这个「验证浪费」<Cite n={8} />。同样，Sequoia 和 SpecDec++ 的工作说明，树形与长度不是训练完就固定的超参，而是推理时随上下文和硬件变化的决策变量<Cite n={[23,24]} />。
+
+### 6.1 从静态固定长度到动态草稿树
+
+早期投机解码、初代 Medusa / EAGLE-1 往往使用固定草稿长度或固定树模板：每一步的候选形状提前写死<Cite n={[3,4]} />。这有两个浪费：
+
+- **确定性高的上下文猜太浅**：例如代码里的固定 token 序列，本来可以一次接受很长，但固定长度到第 $k$ 个就停下；
+- **歧义高的上下文猜太深**：第 1 个位置就有多个合理分支，却沿着一个猜测硬往后展开，一旦第 1 个被拒，后面全部作废。
+
+EAGLE-2 用 draft 模型的置信度近似接受率，把草稿树改成动态两阶段<Cite n={5} />：
+
+1. **Expand**：每一层选累计路径概率最高的 top-$k$ 个节点继续展开，优先把有希望的分支往深处长；
+2. **Rerank**：展开后把所有候选节点按从根到该节点的路径概率重新排序，只保留 top-$M$（同概率优先浅层，保证树连通），再拍平成 1D 并构造树注意力 mask。
+
+效果是：简单上下文自然得到**又细又长的链**，一次前向推进多个 token；复杂上下文自然得到**又矮又宽的树**，把验证预算花在多押注顶层分支上<Cite n={5} />。代价是需要额外的概率排序与动态 mask 构造，但相比浪费验证名额，这部分开销通常值得。
+
+<figure className="my-6">
+  <img src="./dynamic-draft-tree.svg" alt="动态草稿树示意：左侧高置信度上下文中，树变成细长链，依次验证 for、i、in、range、len；右侧高歧义上下文中，树变成矮宽树，Root 下分出四个顶层候选，只保留两个高概率二层候选，低概率分支被 Rerank 剪掉" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：动态草稿树：同一个验证预算，简单上下文会形成细长链，复杂上下文会形成矮宽树；EAGLE-2 用 Expand 展开、Rerank 截断 top-M。</span>
+    <span className="figure-caption-source">图源：本站根据 Li et al., <em>EAGLE-2</em>（arXiv:2406.16858）动态草稿树思路绘制。</span>
+  </figcaption>
+</figure>
+
+当前动态树还往前走了一步：Sequoia 用 DP 在预算 $n$ 与深度 $d$ 下求最优树，并用实测硬件耗时选择 $n,d$；DSpark 则按请求、按负载在全局候选池里分配验证长度<Cite n={[8,23]} />。
+
+## 七、Self-speculative：不额外训练 drafter 的路线
+
+如果不想维护独立 draft 模型，也不想在 backbone 上挂一堆 head，还有一条「用目标模型自己起草」的路线：
+
+| 方法 | drafter 怎么来 | 是否需要训练 | 报告结果 |
+|---|---|---|---|
+| **Draft & Verify** | 跳过目标模型的若干中间层，用剩余层生成低质量但更快的草稿，再由完整模型验证 | 不需要额外训练；无额外显存 | LLaMA-2 及其变体上最高 **1.99×**，输出与完整模型一致<Cite n={21} /> |
+| **LayerSkip** | 训练时用 layer dropout + early exit loss 让早层成为可用的早退出口；推理时早退起草、用剩余层验证和纠正 | 需要专门训练，但不需要额外 draft model 或辅助层 | CNN/DM 摘要最高 **2.16×**、代码 **1.82×**、TOPv2 **2.0×**<Cite n={36} /> |
+| **DVI（Draft, Verify, and Improve）** | 把 LLM 切成 drafter 与 verifier；推理时把接受/拒绝信号转成监督信号，在线更新 drafter head | 架构上不引入独立模型，但需要在线学习；KL→RL 调度 | 报告最高 **2.16×**<Cite n={27} /> |
+
+Draft & Verify 的工程吸引力在于「plug-and-play」：不改模型权重、不加显存，只改推理时走哪些层<Cite n={21} />。代价是跳层降低草稿质量，接受率不如专门训练的 drafter。DVI 进一步把每次验证的接受/拒绝结果变成持续学习信号，试图在分布漂移下保持 drafter 的校准，但把「推理服务」和「在线训练」耦合在一起，系统复杂度更高<Cite n={27} />。
+
+## 八、领域外延：MoE、VLM 与长上下文
+
+### 8.1 MoE：不能把稠密模型的收益直接复制过去
+
+大多数 speculative decoding 的加速论证建立在稠密模型上：一次前向激活全部权重，多验证几个 token 不额外增加权重读取。MoE 打破了这个前提：
+
+- **Utility-Driven Speculative Decoding for Mixture-of-Experts** 指出，多个 draft token 合起来会激活更多专家，增加数据搬运，使验证时间变成原来的 **2–3×**；当 token 吞吐收益抵消不了这部分开销时，投机解码反而会**慢最多 1.5×**。即使有用，最优 K 也会随任务、模型、请求甚至迭代变化，因此需要按「utility」决定验多少<Cite n={34} />。
+- **The Limits of Speculation** 进一步指出，MoE 的验证成本因输入相关的专家加载而不稳定；它把 speculation budget 选择写成离线 Stochastic Shortest Path 问题，用反事实模拟构造 Oracle，分析 Qwen3-Coder 与 EAGLE-3 的组合，发现被拒候选在边际增量空间里形成严格的线性边界<Cite n={35} />。
+
+实践含义很直接：**在 MoE 上不能照搬 dense 的「固定 K + EAGLE/Medusa」配方**，要先测验证成本与专家加载，再决定是否投机、验多长<Cite n={[34,35]} />。
+
+### 8.2 VLM：视觉 token 改变了瓶颈
+
+视觉语言模型（VLM）的 prefill 被视觉 token 主导，token 数随图像分辨率与视频长度增长，KV cache 也更重。SpecVLM 因此指出，直接把文本 speculative decoding 移植到 VLM 会遇到独特的系统约束<Cite n={31} />：
+
+- **SpecVLM** 先建立 EAGLE-2 风格的 EagleVLM 基线，报告相对完整自回归推理 **1.5–2.3×** 端到端加速；再用弹性视觉压缩器在剪枝、池化、卷积与 resampler 之间按输入选择，并提出在线 logit 蒸馏，避免昂贵的离线蒸馏语料<Cite n={31} />。
+- **MMSpec** 是第一个面向 VLM 的 speculative decoding benchmark：600 个多模态样本、六类任务、十个代表性算法，在统一框架下评测。它发现：为纯文本 LLM 设计的方法在多模态场景会退化；batch 变大时视觉感知变得更重要；只看吞吐加速比不能可靠反映延迟表现<Cite n={32} />。
+
+### 8.3 长上下文：KV cache 与 drafter 的上下文失配
+
+长上下文里，投机解码的瓶颈从「目标模型前向次数」转向 KV cache 的显存与带宽：
+
+- **LongSpec** 指出短上下文训练的 drafter 直接用于长上下文有三个问题：draft 模型的 KV cache 显存过大、短上下文训练与长上下文推理不匹配、树注意力在长序列下效率低；它分别从 efficient drafting 与 verification 两侧改进，目标是保持无损<Cite n={28} />。
+- **RAPID** 把 RAG 引入 speculative decoding：让 drafter 只读检索到的短上下文，再为长上下文目标模型起草；这样同规模甚至更大的模型也能当 drafter。论文把它描述为同时加速并提升长上下文生成质量的路线<Cite n={29} />。
+- **SpecStream** 关注显存受限下的长序列与 batched inference：把 KV offload 到 CPU 会拖慢草稿与验证，于是利用 Target 与 Draft 不同的 KV 访问模式做 CPU/GPU 协同；Target 只 offload 已提交的 KV 历史，并用 multi-query streaming verification 让每个 KV chunk 一到就可服务本轮所有验证查询<Cite n={30} />。
+
+## 九、评测、能耗与生产系统
+
+### 9.1 Benchmark：SD 的性能是数据相关的
+
+与确定性的系统优化不同，speculative decoding 的加速比依赖输入文本和接受率。SPEED-Bench 因此强调任务的语义多样性、吞吐导向的评测 split，以及接近生产环境的实现，避免只用高层实现或单一数据集给出失真结论<Cite n={33} />。MMSpec 则补齐了 VLM 场景，覆盖 600 个样本、六类任务和十个算法<Cite n={32} />。
+
+读论文数字时，至少要对齐：
+
+- **任务分布**：chat、代码、数学、推理、重复性文本的接受率不同；
+- **batch / 并发**：小 batch memory-bound 时收益大，大 batch 转 compute-bound 后验证开销上升；
+- **实现层级**：是否用 CUDA graph、融合 kernel、tree attention、paged KV；
+- **baseline**：相对自回归、相对标准 speculative sampling、相对 EAGLE-3 的分母不同；
+- **指标**：tokens/s、accepted length、wall-clock speedup、TTFT/TPOT、goodput 不是一回事<Cite n={[6,8,33]} />。
+
+### 9.2 能耗：被拒的 token 也要付验证成本
+
+Only Accepted Tokens Count 提醒：投机解码的能耗收益取决于**被接受的 token 数**，而不是草稿数；每个 drafted token 都要被验证，拒绝的候选仍然消耗目标模型的计算与显存带宽。论文在延迟目标下核算能耗，并指出 CUDA graph 等实现会带来测量偏差<Cite n={20} />。因此只报 tokens/s 或加速比是不够的，尤其当目标是用更少 GPU 或更低每 token 成本时，需要同时报告能耗与延迟约束<Cite n={20} />。
+
+### 9.3 生产系统里的落点
+
+- **原生 MTP**：DeepSeek-V3 在预训练中加入 MTP 模块，模型自带多 token 预测能力，推理时可直接作为 drafter<Cite n={18} />；Meta 的多 token 预测工作则从训练目标侧论证了多 token 监督的收益<Cite n={17} />。
+- **置信度调度**：DSpark 把半自回归 drafter 与硬件感知调度器一起上线 DeepSeek-V4，报告同吞吐下每用户生成速度提升 60%–85%（V4-Flash）与 57%–78%（V4-Pro）<Cite n={8} />。
+- **系统集成**：EAGLE、Medusa、Hydra 等 drafter 需要与 serving engine 的连续批处理、KV 管理、CUDA graph 配合；speculative decoding 不是独立于 serving 的插件，而是会改变 batch 形状和调度决策的解码层<Cite n={[3,5,6,8,23]} />。
+
+## 十、相关论文地图
+
+| 年份 | 论文 | 路线 | 一句话 |
+|---|---|---|---|
+| 2023 | Leviathan et al., *Fast Inference from Transformers via Speculative Decoding* | 独立 draft model | 提出 speculative decoding 与 rejection sampling<Cite n={1} /> |
+| 2023 | Chen et al., *Accelerating Large Language Model Decoding with Speculative Sampling* | 独立 draft model | 独立提出 speculative sampling<Cite n={2} /> |
+| 2023 | Miao et al., *SpecInfer* | tree verification | 多小模型候选组织成 token tree，并行验证<Cite n={11} /> |
+| 2023 | Sun et al., *SpecTr* | optimal transport | 用最优传输统一接受规则，2.13× wall-clock<Cite n={22} /> |
+| 2023 | Gu et al., *DistillSpec* | 独立 draft model | 用知识蒸馏对齐 drafter 与 target<Cite n={12} /> |
+| 2023 | Liu et al., *Online Speculative Decoding* | 独立 draft model | 在线更新 drafter，适配分布漂移<Cite n={13} /> |
+| 2023 | He et al., *REST* | 检索式 | 用检索生成 draft，不训练 drafter<Cite n={14} /> |
+| 2023 | Zhang et al., *Draft & Verify* | self-speculative | 跳层起草、完整模型验证，无需额外训练；最高 1.99×<Cite n={21} /> |
+| 2024 | Cai et al., *Medusa* | 并行 draft head | 多 head + tree attention；Medusa-1 >2.2×，Medusa-2 2.3–2.8×<Cite n={3} /> |
+| 2024 | Li et al., *EAGLE* | 特征级自回归 | 在特征层做自回归 draft<Cite n={4} /> |
+| 2024 | Li et al., *EAGLE-2* | 特征级自回归 + 动态树 | 置信度驱动的动态 draft tree<Cite n={5} /> |
+| 2024 | Ankner et al., *Hydra* | 顺序依赖 draft head | 让 Medusa head 依赖前一个候选 token<Cite n={16} /> |
+| 2024 | Chen et al., *Sequoia* | 树结构与硬件感知 | DP 求最优树 + 硬件感知 optimizer；LLaMA-2-7B/A100 最高 4.04×<Cite n={23} /> |
+| 2024 | Fu et al., *Lookahead Decoding* | 训练无关 | 并行猜测 + 验证，不需要 draft model<Cite n={15} /> |
+| 2024 | Gloeckle et al., *Better & Faster LLMs via Multi-token Prediction* | 原生 MTP | 训练时预测多个未来 token<Cite n={17} /> |
+| 2024 | DeepSeek-AI, *DeepSeek-V3* | 原生 MTP | V3 的 MTP 模块与生产推理<Cite n={18} /> |
+| 2024 | Huang et al., *SpecDec++* | 自适应 K | 把 K 选择写成 MDP 的阈值策略；2.04–2.26×<Cite n={24} /> |
+| 2025 | Li et al., *EAGLE-3* | 特征/ token 自回归 | 直接 token 预测 + 多层特征 + training-time test；最高 6.5×<Cite n={6} /> |
+| 2025 | Weng et al., *Traversal Verification* | 树验证 | leaf-to-root 验证，保留更多有效子序列<Cite n={19} /> |
+| 2025 | Huang et al., *AdaSpec* | SLO-aware 调度 | 按负载与系统配置动态调整策略；最高 66% 加速<Cite n={25} /> |
+| 2025 | Lu et al., *AdaSD* | 自适应接受 | 用 token 熵与 JS 距离在线决定长度与接受；最高 1.46×<Cite n={26} /> |
+| 2025 | Bhansali & Heck, *DVI* | self-speculative + 在线学习 | 接受/拒绝信号更新 drafter head；最高 2.16×<Cite n={27} /> |
+| 2025 | Yang et al., *LongSpec* | 长上下文 | 长上下文无损 drafting 与 verification<Cite n={28} /> |
+| 2025 | Chen et al., *RAPID* | 长上下文 + RAG | 检索短上下文的 drafter 为长上下文目标起草<Cite n={29} /> |
+| 2025 | Huang et al., *SpecVLM* | VLM | EAGLE-2 风格基线 1.5–2.3× + 弹性视觉压缩<Cite n={31} /> |
+| 2025 | Saxena et al., *Utility-Driven Speculative Decoding for MoE* | MoE | 验证成本 2–3×，可能慢 1.5×；按 utility 分配 K<Cite n={34} /> |
+| 2026 | Chen et al., *DFlash* | block diffusion | 一次前向填整块，>6× lossless<Cite n={7} /> |
+| 2026 | Cheng et al., *DSpark* | 半自回归 + 调度 | 并行骨干 + 顺序头 + 置信度调度<Cite n={8} /> |
+| 2026 | Li et al., *SpecStream* | 长上下文系统 | CPU/GPU 协同 KV offload 与 streaming verification<Cite n={30} /> |
+| 2026 | Shen et al., *MMSpec* | VLM benchmark | 首个 VLM speculative decoding benchmark，600 样本 / 六任务<Cite n={32} /> |
+| 2026 | Abramovich et al., *SPEED-Bench* | benchmark | 多样化任务与吞吐导向评测<Cite n={33} /> |
+| 2026 | Amankulov & Mamatin, *The Limits of Speculation* | MoE 理论/诊断 | 把 MoE speculation budget 写成 SSP，分析验证成本边界<Cite n={35} /> |
+| 2026 | Ma et al., *Only Accepted Tokens Count* | 能量评估 | 在延迟目标下核算 speculative decoding 的能耗<Cite n={20} /> |
+
+综述可看：
+
+- *A Comprehensive Survey of Speculative Decoding*（2024）—— 形式化定义、drafter 选择与 verification 策略<Cite n={9} />；
+- *Speculative Decoding and Beyond: An In-Depth Survey of Techniques*（2025）—— 把 generation-refinement 框架扩展到文本、图像、语音<Cite n={10} />。
+
+## 十一、工程怎么选
+
+1. **模型自带 MTP**：优先用原生 MTP（如 DeepSeek-V3/V4 的 MTP head），它和模型一起训练、生产集成度高<Cite n={[8,18]} />。
+2. **没有原生 MTP、追求通用加速**：优先 EAGLE-3 这类自回归特征 drafter；接受率高，但要注意 draft 成本随块长增长<Cite n={6} />。
+3. **想要简单、不引入独立 draft 模型**：看 Medusa / Hydra；Medusa 部署简单，Hydra 通过顺序依赖提高接受率<Cite n={[3,16]} />。
+4. **长块并行、GPU 并行度优先**：看 DFlash；但要做 suffix decay 与块长消融<Cite n={7} />。
+5. **高并发、需要按负载动态验证**：看 DSpark、AdaSpec、AdaSD、Sequoia 的调度/树优化思路；核心不是「固定验证多长」，而是「这批请求里谁值得验证多长」<Cite n={[8,23,25,26]} />。
+6. **不想训练、也不想多占显存**：看 Draft & Verify 这类 self-speculative；代价是接受率受跳层质量限制<Cite n={21} />。
+7. **不能训练 / 数据敏感**：REST、Lookahead 这类训练无关方案；代价是接受率上限较低<Cite n={[14,15]} />。
+8. **MoE**：不要直接套 dense 的固定 K；先测验证成本与专家加载，必要时用 utility-driven 的动态 K<Cite n={[34,35]} />。
+9. **VLM**：参考 SpecVLM 的系统设计，并用 MMSpec 这类多模态评测验证是否真的降延迟<Cite n={[31,32]} />。
+10. **长上下文**：优先看 LongSpec、RAPID、SpecStream 对 KV、上下文失配与 CPU/GPU 搬运的处理<Cite n={[28,29,30]} />。
+11. **必须严格无损**：用精确 rejection sampling；typical acceptance 等近似策略需要单独评估质量<Cite n={[1,3]} />。
+
+无论选哪种，上线前至少测：
+
+- accepted length / acceptance rate 分布，不只看均值；
+- 端到端 wall-clock speedup（不是 tokens/forward）；
+- 不同 batch size 与并发下的吞吐-延迟曲线和 SLO goodput；
+- 输出质量（lossless 验证或任务评测）；
+- drafter / KV 的额外显存与能耗 / 每 token 成本<Cite n={20} />。
+
+## 小结
+
+- Speculative decoding 属于 LLM 推理加速的 **decoding 层**，核心是 draft-then-verify；Medusa、EAGLE-3、DFlash、DSpark 只是其中几项工作，远未覆盖完整版图。
+- 领域版图可以按五个问题拆：草稿从哪来、一次怎么验、验证预算给谁、换目标模型还成不成立、怎么公平评测。
+- 加速来自「一次目标前向验证多个 token」，上限由 **接受率 × 块长 ÷ 草稿与验证成本** 决定；高并发、MoE、长上下文都会改变分母。
+- 除独立 draft、并行 head、特征自回归、block diffusion、半自回归与原生 MTP 外，还有 self-speculative、检索/训练无关、最优传输验证、traversal verification 等路线。
+- 读加速比必须看 batch、模型与任务、draft 长度、lossless/lossy、baseline、实现层级与能耗；不同论文的「6×」不是同一个分母。
+
+## 延伸阅读
+
+- **站内精读**：[DSpark](/papers/dspark) —— 半自回归草稿与置信度调度的完整拆解
+- **站内教程**：[大模型解码](/tutorials/llm-decoding) —— 采样、KV cache 与投机解码基础
+- **站内精读**：[vLLM](/papers/vllm) —— PagedAttention 与连续批处理
+- **站内博客**：[LLM 推理速度 benchmark](/posts/llm-speed-benchmark) —— 吞吐、延迟与优化策略总览
+- **站内精读**：[GPTQ + 投机解码](/papers/gptq-speculative) —— 量化与 speculative decoding 的结合
+
+## 参考资料
+
+<References>
+1. Leviathan, Y., Kalman, M., Matias, Y. (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023. arXiv:2211.17192. [arxiv.org/abs/2211.17192](https://arxiv.org/abs/2211.17192). —— 投机解码的奠基工作：draft、并行验证与 rejection sampling 的无损性。
+2. Chen, C., Borgeaud, S., Irving, G., Lespiau, J.-B., Sifre, L., Jumper, J. (2023). *Accelerating Large Language Model Decoding with Speculative Sampling*. arXiv:2302.01318. [arxiv.org/abs/2302.01318](https://arxiv.org/abs/2302.01318). —— 独立提出的 speculative sampling。
+3. Cai, T., Li, Y., Geng, Z., Peng, H., Lee, J. D., Chen, D., Dao, T. (2024). *Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*. ICML 2024. arXiv:2401.10774. [arxiv.org/abs/2401.10774](https://arxiv.org/abs/2401.10774). —— 多 draft head、tree attention、Medusa-1/2 与 typical acceptance。
+4. Li, Y., Wei, F., Zhang, C., Zhang, H. (2024). *EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty*. ICML 2024. arXiv:2401.15077. [arxiv.org/abs/2401.15077](https://arxiv.org/abs/2401.15077). —— 特征级自回归 drafter。
+5. Li, Y., Wei, F., Zhang, C., Zhang, H. (2024). *EAGLE-2: Faster Inference of Language Models with Dynamic Draft Trees*. EMNLP 2024. arXiv:2406.16858. [arxiv.org/abs/2406.16858](https://arxiv.org/abs/2406.16858). —— 上下文感知的动态 draft tree，3.05–4.26×。
+6. Li, Y., Wei, F., Zhang, C., Zhang, H. (2025). *EAGLE-3: Scaling up Inference Acceleration of Large Language Models via Training-Time Test*. NeurIPS 2025. arXiv:2503.01840. [arxiv.org/abs/2503.01840](https://arxiv.org/abs/2503.01840). —— 直接 token 预测、多层特征融合、training-time test，最高 6.5×。
+7. Chen, J., Liang, Y., Liu, Z. (2026). *DFlash: Block Diffusion for Flash Speculative Decoding*. arXiv:2602.06036. [arxiv.org/abs/2602.06036](https://arxiv.org/abs/2602.06036). —— block diffusion 并行 drafter、目标特征 KV injection，>6× lossless。
+8. Cheng, X., Yu, X., Shao, C., et al. (2026). *DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation*. arXiv:2607.05147. [arxiv.org/abs/2607.05147](https://arxiv.org/abs/2607.05147). —— 半自回归 drafter、置信度头与硬件感知验证调度。
+9. Xia, H., et al. (2024). *A Comprehensive Survey of Speculative Decoding*. arXiv:2401.07851. [arxiv.org/abs/2401.07851](https://arxiv.org/abs/2401.07851). —— drafter 选择、verification 策略与领先方法的系统综述。
+10. Hu, Y., et al. (2025). *Speculative Decoding and Beyond: An In-Depth Survey of Techniques*. arXiv:2502.19732. [arxiv.org/abs/2502.19732](https://arxiv.org/abs/2502.19732). —— 把 generation-refinement 框架扩展到文本、图像、语音。
+11. Miao, X., Oliaro, G., Zhang, Z., et al. (2023). *SpecInfer: Accelerating Generative Large Language Model Serving with Tree-based Speculative Inference and Verification*. arXiv:2305.09781. [arxiv.org/abs/2305.09781](https://arxiv.org/abs/2305.09781). —— token tree 与并行 tree verification。
+12. Gu, Y., et al. (2024). *DistillSpec: Improving Speculative Decoding via Knowledge Distillation*. arXiv:2310.08461. [arxiv.org/abs/2310.08461](https://arxiv.org/abs/2310.08461). —— 用 on-policy 蒸馏和任务相关 divergence 对齐 drafter。
+13. Liu, X., et al. (2024). *Online Speculative Decoding*. arXiv:2310.07177. [arxiv.org/abs/2310.07177](https://arxiv.org/abs/2310.07177). —— 在线更新 drafter 适配分布漂移。
+14. He, Z., Zhong, Z., Cai, T., et al. (2023). *REST: Retrieval-Based Speculative Decoding*. arXiv:2311.08252. [arxiv.org/abs/2311.08252](https://arxiv.org/abs/2311.08252). —— 检索式 draft，不训练 drafter；1.62–2.36×。
+15. Fu, Y., Bailis, P., Stoica, I., Zhang, H. (2024). *Break the Sequential Dependency of LLM Inference Using Lookahead Decoding*. arXiv:2402.02057. [arxiv.org/abs/2402.02057](https://arxiv.org/abs/2402.02057). —— 训练无关的并行猜测与验证。
+16. Ankner, Z., et al. (2024). *Hydra: Sequentially-Dependent Draft Heads for Medusa Decoding*. arXiv:2402.05109. [arxiv.org/abs/2402.05109](https://arxiv.org/abs/2402.05109). —— 让 Medusa draft head 依赖前一个候选 token；Hydra++ 相对 Medusa 1.31×。
+17. Gloeckle, F., et al. (2024). *Better & Faster Large Language Models via Multi-token Prediction*. arXiv:2404.19737. [arxiv.org/abs/2404.19737](https://arxiv.org/abs/2404.19737). —— 多 token 预测训练目标。
+18. DeepSeek-AI (2024). *DeepSeek-V3 Technical Report*. arXiv:2412.19437. [arxiv.org/abs/2412.19437](https://arxiv.org/abs/2412.19437). —— DeepSeek-V3 的 MTP 模块与生产推理。
+19. Weng, Y., Hu, Q., Chen, X., Liu, L., Mei, D., Qiu, H., et al. (2025). *Traversal Verification for Speculative Tree Decoding*. arXiv:2505.12398. [arxiv.org/abs/2505.12398](https://arxiv.org/abs/2505.12398). —— leaf-to-root 树验证，保留可能有效的子序列。
+20. Ma, B., Afzal, A., Eitzinger, J., Koestler, H., Wellein, G. (2026). *Only Accepted Tokens Count: An Energy Accounting of Speculative Decoding Under Latency Targets*. arXiv:2610.40287. [arxiv.org/abs/2610.40287](https://arxiv.org/abs/2610.40287). —— 在延迟目标下核算 speculative decoding 的能耗与 CUDA graph 偏差。
+21. Zhang, J., Wang, J., Li, H., Shou, L. (2024). *Draft & Verify: Lossless Large Language Model Acceleration via Self-Speculative Decoding*. arXiv:2309.08168. [arxiv.org/abs/2309.08168](https://arxiv.org/abs/2309.08168). —— 跳层起草、完整模型验证，无需额外训练与显存；最高 1.99×。
+22. Sun, Z., Suresh, A. T., Ro, J. H., Beirami, A., et al. (2023). *SpecTr: Fast Speculative Decoding via Optimal Transport*. arXiv:2310.15141. [arxiv.org/abs/2310.15141](https://arxiv.org/abs/2310.15141). —— 用最优传输理解并推广接受规则；2.13× wall-clock，相对标准 SD 1.37×。
+23. Chen, Z., May, A., Svirschevski, R., Huang, Y., et al. (2024). *Sequoia: Scalable, Robust, and Hardware-aware Speculative Decoding*. arXiv:2402.12374. [arxiv.org/abs/2402.12374](https://arxiv.org/abs/2402.12374). —— DP 最优树结构、鲁棒采样验证与硬件感知 tree optimizer；最高 4.04×。
+24. Huang, K., Guo, X., Wang, M. (2024). *SpecDec++: Boosting Speculative Decoding via Adaptive Candidate Lengths*. arXiv:2405.19715. [arxiv.org/abs/2405.19715](https://arxiv.org/abs/2405.19715). —— 把候选长度 K 选择写成 MDP，最优策略为阈值策略；2.04–2.26×。
+25. Huang, K., Wu, H., Shi, Z., Zou, H., et al. (2025). *AdaSpec: Adaptive Speculative Decoding for Fast, SLO-Aware Large Language Model Serving*. arXiv:2503.05096. [arxiv.org/abs/2503.05096](https://arxiv.org/abs/2503.05096). —— 按实时负载与系统配置动态调整 speculative 策略；最高 66% 加速。
+26. Lu, K.-W., Hong, D.-Y., Liu, P., Wu, J.-J. (2025). *AdaSD: Adaptive Speculative Decoding for Efficient Language Model Inference*. arXiv:2512.11280. [arxiv.org/abs/2512.11280](https://arxiv.org/abs/2512.11280). —— 超参无关，用 token 熵与 JS 距离在线决定生成长度与接受；最高 1.46×。
+27. Bhansali, S., Heck, L. (2025). *Draft, Verify, and Improve: Toward Training-Aware Speculative Decoding*. arXiv:2510.05421. [arxiv.org/abs/2510.05421](https://arxiv.org/abs/2510.05421). —— 把接受/拒绝信号转成在线监督更新 drafter head；最高 2.16×。
+28. Yang, P., Du, C., Zhang, F., Wang, H., et al. (2025). *LongSpec: Long-Context Lossless Speculative Decoding with Efficient Drafting and Verification*. arXiv:2502.17421. [arxiv.org/abs/2502.17421](https://arxiv.org/abs/2502.17421). —— 长上下文无损 drafting 与 verification，针对 KV 显存、分布失配与树注意力效率。
+29. Chen, G., Feng, Q., Ni, J., Li, X., et al. (2025). *RAPID: Long-Context Inference with Retrieval-Augmented Speculative Decoding*. arXiv:2502.20330. [arxiv.org/abs/2502.20330](https://arxiv.org/abs/2502.20330). —— 让读取检索短上下文的 drafter 为长上下文目标起草。
+30. Li, F., Liu, S., Nie, S., Wang, J., et al. (2026). *Resource-Efficient Speculative Decoding for Long-Context LLM Serving*. arXiv:2609.33184. [arxiv.org/abs/2609.33184](https://arxiv.org/abs/2609.33184). —— SpecStream：Target/Draft 不同 KV 访问模式下 CPU/GPU 协同与 streaming verification。
+31. Huang, H., Yang, F., Liu, Z., Yin, X., et al. (2025). *SpecVLM: Fast Speculative Decoding in Vision-Language Models*. arXiv:2509.11815. [arxiv.org/abs/2509.11815](https://arxiv.org/abs/2509.11815). —— VLM speculative decoding 系统；EagleVLM 基线 1.5–2.3×，弹性视觉压缩与在线 logit 蒸馏。
+32. Shen, H., Wang, X., Zhang, P., Hsieh, Y., et al. (2026). *MMSpec: Benchmarking Speculative Decoding for Vision-Language Models*. arXiv:2603.14989. [arxiv.org/abs/2603.14989](https://arxiv.org/abs/2603.14989). —— 首个 VLM SD benchmark：600 样本、六类任务、十个算法。
+33. Abramovich, T., Ashkenazi, M., Putterman, I., Chislett, B., et al. (2026). *SPEED-Bench: A Unified and Diverse Benchmark for Speculative Decoding*. arXiv:2604.09557. [arxiv.org/abs/2604.09557](https://arxiv.org/abs/2604.09557). —— 语义多样化 split、吞吐导向评测与接近生产实现的 SD benchmark。
+34. Saxena, A., Tsai, P.-A., Taneja, H., Jaleel, A., et al. (2025). *Utility-Driven Speculative Decoding for Mixture-of-Experts*. arXiv:2506.20675. [arxiv.org/abs/2506.20675](https://arxiv.org/abs/2506.20675). —— MoE 中投机解码会使验证时间增加 2–3×、可能慢 1.5×；需要 utility-driven K 选择。
+35. Amankulov, A., Mamatin, D. (2026). *The Limits of Speculation: Bounding Speculative Decoding in Mixture-of-Experts*. arXiv:2609.22156. [arxiv.org/abs/2609.22156](https://arxiv.org/abs/2609.22156). —— 把 MoE speculation budget 写成 SSP，用反事实 Oracle 分析验证成本与边际边界。
+36. Elhoushi, M., Shrivastava, A., Liskovich, D., et al. (2024). *LayerSkip: Enabling Early Exit Inference and Self-Speculative Decoding*. arXiv:2404.16710. [arxiv.org/abs/2404.16710](https://arxiv.org/abs/2404.16710). —— layer dropout + early exit loss；推理时早退起草、剩余层验证；摘要 2.16×、代码 1.82×、TOPv2 2.0×。
+</References>

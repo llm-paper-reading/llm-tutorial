@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -18,11 +18,15 @@ export interface NavLeaf {
 export interface NavTopic<L extends NavLeaf> {
   name: string | null;
   leaves: L[];
+  /** 板块主页；存在时标题渲染为链接，折叠按钮独立在右侧 */
+  href?: string;
 }
 
 export interface NavTree<L extends NavLeaf> {
   name: string;
   icon: string;
+  /** 领域主页；存在时领域标题渲染为链接，折叠按钮独立在右侧 */
+  href?: string;
   topics: NavTopic<L>[];
 }
 
@@ -38,6 +42,8 @@ export interface SidebarProps<L extends NavLeaf> {
   altTree2?: NavTree<L>[];
   altLabel2?: string;
   showLeafIcons?: boolean;
+  /** 是否显示领域标题前的图标(教程导航关掉) */
+  showCategoryIcons?: boolean;
 }
 
 /** 树切换按钮组(列表 ↔ 关键词 ↔ 时间)。胶囊分段控件:选中项白底浮起,带图标。 */
@@ -146,10 +152,16 @@ function LeafLink<L extends NavLeaf>({
   );
 }
 
-/** 可折叠的主题(Topic)。当前叶子所在主题始终展开(即使软导航切换),其余可自由折叠。 */
+/**
+ * 可折叠的主题(Topic)。
+ * 标题与折叠按钮分离：有 href 时标题是链接（去板块主页），右侧 chevron 才是折叠按钮；
+ * 没有 href 时标题只是标签，折叠同样只由右侧按钮触发。
+ * 当前叶子所在主题、或当前就在板块主页时默认展开，允许手动折叠（临时覆盖）。
+ */
 function TopicGroup<L extends NavLeaf>({
   name,
   leaves,
+  href,
   pathname,
   activeHere,
   basePath,
@@ -157,49 +169,130 @@ function TopicGroup<L extends NavLeaf>({
 }: {
   name: string;
   leaves: L[];
+  href?: string;
   pathname: string;
   activeHere: boolean;
   basePath: string;
   showLeafIcons: boolean;
 }) {
-  // 当前叶子所在主题默认展开;但允许用户手动折叠(临时覆盖默认)。
-  // 软导航换页或切换组织方式时重置覆盖,回到「活跃主题默认展开」。
   const [override, setOverride] = useState<boolean | null>(null);
+  const panelId = useId();
+  const sectionActive = !!href && pathname === normalizePath(href);
+  const active = activeHere || sectionActive;
+
   useEffect(() => {
     setOverride(null);
-  }, [pathname, activeHere]);
-  const open = override ?? activeHere;
+  }, [pathname, active]);
+
+  const open = override ?? active;
+
+  // 没有章节主页时（论文/博客的标签分组）保留原行为：整行标题可点击折叠。
+  if (!href) {
+    return (
+      <div>
+        <button
+          onClick={() => setOverride(!open)}
+          aria-expanded={open}
+          className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition ${
+            active
+              ? "text-emerald-700 dark:text-emerald-400"
+              : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+          }`}
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+          >
+            <polyline points="9 6 15 12 9 18" />
+          </svg>
+          <span className="flex-1 text-left">{name}</span>
+          <span className="font-normal text-zinc-400 dark:text-zinc-600">
+            {leaves.length}
+          </span>
+        </button>
+        {open && (
+          <ul className="mt-0.5 space-y-0.5 border-l border-zinc-200 pl-2 dark:border-zinc-800">
+            {leaves.map((leaf) => (
+              <li key={`${name}::${leaf.slug}`}>
+                <LeafLink
+                  leaf={leaf}
+                  active={pathname === normalizePath(`${basePath}/${leaf.slug}`)}
+                  basePath={basePath}
+                  showIcon={showLeafIcons}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
+  const baseTitle =
+    "flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition";
+  const color = active
+    ? "text-emerald-700 dark:text-emerald-400"
+    : "text-zinc-500 dark:text-zinc-400";
+  const titleInner = (
+    <>
+      <span className="truncate">{name}</span>
+      <span className="font-normal text-zinc-400 dark:text-zinc-600">
+        {leaves.length}
+      </span>
+    </>
+  );
+
   return (
     <div>
-      <button
-        onClick={() => setOverride(!open)}
-        aria-expanded={open}
-        className={`flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition ${
-          activeHere
-            ? "text-emerald-700 dark:text-emerald-400"
-            : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-        }`}
-      >
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
+      <div className="flex items-center gap-0.5">
+        {href ? (
+          <Link
+            href={href}
+            aria-current={sectionActive ? "page" : undefined}
+            className={`${baseTitle} ${color} hover:bg-zinc-100 dark:hover:bg-zinc-800/60 ${
+              active ? "" : "hover:text-zinc-800 dark:hover:text-zinc-200"
+            }`}
+          >
+            {titleInner}
+          </Link>
+        ) : (
+          <span className={`${baseTitle} ${color}`}>{titleInner}</span>
+        )}
+        <button
+          type="button"
+          onClick={() => setOverride(!open)}
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={`${open ? "收起" : "展开"} ${name}`}
+          className="shrink-0 rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
         >
-          <polyline points="9 6 15 12 9 18" />
-        </svg>
-        <span className="flex-1 text-left">{name}</span>
-        <span className="font-normal text-zinc-400 dark:text-zinc-600">
-          {leaves.length}
-        </span>
-      </button>
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`transition-transform ${open ? "rotate-90" : ""}`}
+          >
+            <polyline points="9 6 15 12 9 18" />
+          </svg>
+        </button>
+      </div>
       {open && (
-        <ul className="mt-0.5 space-y-0.5 border-l border-zinc-200 pl-2 dark:border-zinc-800">
+        <ul
+          id={panelId}
+          className="mt-0.5 space-y-0.5 border-l border-zinc-200 pl-3 dark:border-zinc-800"
+        >
           {leaves.map((leaf) => (
             <li key={`${name}::${leaf.slug}`}>
               <LeafLink
@@ -216,6 +309,129 @@ function TopicGroup<L extends NavLeaf>({
   );
 }
 
+/**
+ * 可折叠的领域(category)。
+ * 标题链接去领域主页，右侧 chevron 是独立折叠按钮；内容里是板块（TopicGroup）
+ * 与无板块教程（平铺列表）。默认展开，手动折叠后换页会恢复。
+ */
+function CategoryGroup<L extends NavLeaf>({
+  name,
+  icon,
+  href,
+  topics,
+  pathname,
+  basePath,
+  showLeafIcons,
+  showIcon,
+}: {
+  name: string;
+  icon: string;
+  href?: string;
+  topics: NavTopic<L>[];
+  pathname: string;
+  basePath: string;
+  showLeafIcons: boolean;
+  showIcon: boolean;
+}) {
+  const [override, setOverride] = useState<boolean | null>(null);
+  const panelId = useId();
+  const sectionActive = !!href && pathname === normalizePath(href);
+  const topicActive = (topic: NavTopic<L>) =>
+    topic.leaves.some(
+      (leaf) => pathname === normalizePath(`${basePath}/${leaf.slug}`),
+    ) || (!!topic.href && pathname === normalizePath(topic.href));
+  const childActive = topics.some(topicActive);
+  const active = sectionActive || childActive;
+
+  useEffect(() => {
+    setOverride(null);
+  }, [pathname]);
+
+  const open = override ?? true;
+
+  return (
+    <div>
+      <div className="flex items-center gap-0.5">
+        {href ? (
+          <Link
+            href={href}
+            aria-current={sectionActive ? "page" : undefined}
+            className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-[15px] font-semibold transition hover:bg-zinc-100 dark:hover:bg-zinc-800/60 ${
+              active
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-zinc-900 dark:text-zinc-100"
+            }`}
+          >
+            {showIcon && <span>{icon}</span>}
+            <span className="truncate">{name}</span>
+          </Link>
+        ) : (
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
+            {showIcon && <span>{icon}</span>}
+            <span className="truncate">{name}</span>
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => setOverride(!open)}
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={`${open ? "收起" : "展开"} ${name}`}
+          className="shrink-0 rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`transition-transform ${open ? "rotate-90" : ""}`}
+          >
+            <polyline points="9 6 15 12 9 18" />
+          </svg>
+        </button>
+      </div>
+      {open && (
+        <div id={panelId} className="mt-1 space-y-1.5 pl-2">
+          {topics.map((topic) => {
+            if (topic.name === null) {
+              return (
+                <ul key="__flat__" className="space-y-0.5">
+                  {topic.leaves.map((leaf) => (
+                    <li key={`${name}::${leaf.slug}`}>
+                      <LeafLink
+                        leaf={leaf}
+                        active={pathname === normalizePath(`${basePath}/${leaf.slug}`)}
+                        basePath={basePath}
+                        showIcon={showLeafIcons}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              );
+            }
+            return (
+              <TopicGroup<L>
+                key={topic.name}
+                name={topic.name}
+                leaves={topic.leaves}
+                href={topic.href}
+                pathname={pathname}
+                activeHere={topicActive(topic)}
+                basePath={basePath}
+                showLeafIcons={showLeafIcons}
+              />
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Sidebar<L extends NavLeaf>({
   tree,
   basePath,
@@ -226,10 +442,12 @@ export default function Sidebar<L extends NavLeaf>({
   altTree2,
   altLabel2,
   showLeafIcons = true,
+  showCategoryIcons = true,
 }: SidebarProps<L>) {
   const pathname = normalizePath(usePathname());
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [which, setWhich] = useState<string>("main");
+  const navRef = useRef<HTMLElement>(null);
 
   const trees = new Map<string, NavTree<L>[]>([["main", tree]]);
   if (altTree) trees.set("alt", altTree);
@@ -270,8 +488,53 @@ export default function Sidebar<L extends NavLeaf>({
     }
   }, [activeTag, altTree, basePath]);
 
+  // 页面加载或切换后，将侧边栏自身的滚动位置移到当前条目，
+  // 避免当前条目位于长列表底部时被藏在可视区域之外。
+  useEffect(() => {
+    const scrollToActive = () => {
+      const activeEl = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!activeEl) return;
+
+      let container = activeEl.parentElement;
+      while (container && container !== document.body) {
+        const style = window.getComputedStyle(container);
+        if (
+          /(auto|scroll)/.test(style.overflowY) &&
+          container.scrollHeight > container.clientHeight
+        ) {
+          break;
+        }
+        container = container.parentElement;
+      }
+      if (!container || container === document.body) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const activeRect = activeEl.getBoundingClientRect();
+      const padding = 24;
+      const fullyVisible =
+        activeRect.top >= containerRect.top + padding &&
+        activeRect.bottom <= containerRect.bottom - padding;
+      if (fullyVisible) return;
+
+      const target =
+        container.scrollTop +
+        activeRect.top -
+        containerRect.top -
+        container.clientHeight / 2 +
+        activeRect.height / 2;
+      container.scrollTo({
+        top: Math.max(0, target),
+        behavior: "auto",
+      });
+    };
+
+    scrollToActive();
+    const timer = window.setTimeout(scrollToActive, 60);
+    return () => window.clearTimeout(timer);
+  }, [pathname, which, active]);
+
   return (
-    <nav className="text-sm">
+    <nav ref={navRef} className="text-sm">
       <div className="mb-4 px-2 text-xs font-semibold text-zinc-400">
         {heading}
       </div>
@@ -279,55 +542,70 @@ export default function Sidebar<L extends NavLeaf>({
         <TreeSwitch value={which} onChange={setWhich} labels={switchLabels} />
       )}
       <div className="space-y-6">
-        {active.map((dir) => (
-          <div key={dir.name}>
-            <div className="mb-2 flex items-center gap-1.5 px-2 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
-              <span>{dir.icon}</span>
-              <span>{dir.name}</span>
-            </div>
-            <div className="space-y-1.5">
-              {dir.topics.map((topic) => {
-                // 论文是多关键词的:当前叶子可能出现在多个分组里,
-                // 只自动展开最靠前的一个,其余保持收起(可手动展开)。
-                const firstActiveTopicIdx = dir.topics.findIndex((t) =>
-                  t.leaves.some(
-                    (leaf) => pathname === normalizePath(`${basePath}/${leaf.slug}`),
-                  ),
-                );
-                const activeHere = activeTag && which === "alt"
-                  ? topic.name === activeTag
-                  : dir.topics.indexOf(topic) === firstActiveTopicIdx;
-                if (topic.name === null) {
-                  return (
-                    <ul key="__flat__" className="space-y-0.5">
-                      {topic.leaves.map((leaf) => (
-                        <li key={`${dir.name}::${leaf.slug}`}>
-                          <LeafLink
-                            leaf={leaf}
-                            active={pathname === normalizePath(`${basePath}/${leaf.slug}`)}
-                            basePath={basePath}
-                            showIcon={showLeafIcons}
-                          />
-                        </li>
-                      ))}
-                    </ul>
+        {active.map((dir) =>
+          dir.href ? (
+            <CategoryGroup<L>
+              key={dir.name}
+              name={dir.name}
+              icon={dir.icon}
+              href={dir.href}
+              topics={dir.topics}
+              pathname={pathname}
+              basePath={basePath}
+              showLeafIcons={showLeafIcons}
+              showIcon={showCategoryIcons}
+            />
+          ) : (
+            <div key={dir.name}>
+              <div className="mb-2 flex items-center gap-1.5 px-2 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
+                {showCategoryIcons && <span>{dir.icon}</span>}
+                <span>{dir.name}</span>
+              </div>
+              <div className="space-y-1.5">
+                {dir.topics.map((topic) => {
+                  // 论文是多关键词的:当前叶子可能出现在多个分组里,
+                  // 只自动展开最靠前的一个,其余保持收起(可手动展开)。
+                  const firstActiveTopicIdx = dir.topics.findIndex((t) =>
+                    t.leaves.some(
+                      (leaf) => pathname === normalizePath(`${basePath}/${leaf.slug}`),
+                    ),
                   );
-                }
-                return (
-                  <TopicGroup<L>
-                    key={topic.name}
-                    name={topic.name}
-                    leaves={topic.leaves}
-                    pathname={pathname}
-                    activeHere={activeHere}
-                    basePath={basePath}
-                    showLeafIcons={showLeafIcons}
-                  />
-                );
-              })}
+                  const activeHere = activeTag && which === "alt"
+                    ? topic.name === activeTag
+                    : dir.topics.indexOf(topic) === firstActiveTopicIdx;
+                  if (topic.name === null) {
+                    return (
+                      <ul key="__flat__" className="space-y-0.5">
+                        {topic.leaves.map((leaf) => (
+                          <li key={`${dir.name}::${leaf.slug}`}>
+                            <LeafLink
+                              leaf={leaf}
+                              active={pathname === normalizePath(`${basePath}/${leaf.slug}`)}
+                              basePath={basePath}
+                              showIcon={showLeafIcons}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  }
+                  return (
+                    <TopicGroup<L>
+                      key={topic.name}
+                      name={topic.name}
+                      leaves={topic.leaves}
+                      href={topic.href}
+                      pathname={pathname}
+                      activeHere={activeHere}
+                      basePath={basePath}
+                      showLeafIcons={showLeafIcons}
+                    />
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
+          ),
+        )}
       </div>
     </nav>
   );

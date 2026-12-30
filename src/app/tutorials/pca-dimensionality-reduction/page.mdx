@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("pca-dimensionality-reduction");
 
 > 想象把一团斜着分布的点「拍扁」到一条线上 —— 选对了方向，虽然降成一维，却几乎保留了全部「散布」信息。
 
-## 核心思想：沿方差最大的方向投影
+## 一、核心思想：沿方差最大的方向投影
 
 PCA 的关键洞察：**信息 ≈ 方差（数据的散布程度）**。一个方向上的数据越分散，它承载的信息越多。PCA 要找的就是**让投影后方差最大**的方向 —— 这个方向叫**第一主成分（PC1）**；与它正交、方差次大的是 PC2，以此类推。
 
@@ -22,12 +22,12 @@ Shlens 的经典教程 *A Tutorial on Principal Component Analysis* 里有一张
 <figure className="my-6">
   <img src="./pca-toy-example.png" alt="四个小图对比同一团二维散点在不同方向上的投影：沿数据拉伸方向（主成分方向）投影时投影点铺得最开、保留方差最大，沿垂直方向投影时点挤成一团、信息几乎全丢" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">四个小图对比同一团二维散点在不同方向上的投影：沿数据拉伸方向（主成分方向）投影时投影点铺得最开、保留方差最大，沿垂直方向投影时点挤成一团、信息几乎全丢</span>
+    <span className="figure-caption-main">图 1：四个小图对比同一团二维散点在不同方向上的投影：沿数据拉伸方向（主成分方向）投影时投影点铺得最开、保留方差最大，沿垂直方向投影时点挤成一团、信息几乎全丢</span>
     <span className="figure-caption-source">图源：Jonathon Shlens, <em>A Tutorial on Principal Component Analysis</em>(arXiv:1404.1100)Figure 1</span>
   </figcaption>
 </figure>
 
-## 动手旋转投影方向
+## 二、动手旋转投影方向
 
 下面是一团沿对角线相关分布的二维数据（蓝点）。**拖动滑块旋转红色投影轴**，红点是数据投影到该轴上的位置，右侧实时显示**投影保留的方差占比**。试着找到让占比**最大**的角度 —— 那就是 PC1:
 
@@ -59,12 +59,12 @@ Shlens 的教程里也画出了 SVD 的几何图景：任何数据矩阵都可�
 <figure className="my-6">
   <img src="./pca-svd.png" alt="奇异值分解的几何示意图：一个数据矩阵的作用被分解为先旋转、再沿正交轴各自拉伸、再旋转三步，中间拉伸步骤的轴向就是主成分方向，拉伸比例即奇异值" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">奇异值分解的几何示意图：一个数据矩阵的作用被分解为先旋转、再沿正交轴各自拉伸、再旋转三步，中间拉伸步骤的轴向就是主成分方向，拉伸比例即奇异值</span>
+    <span className="figure-caption-main">图 2：奇异值分解的几何示意图：一个数据矩阵的作用被分解为先旋转、再沿正交轴各自拉伸、再旋转三步，中间拉伸步骤的轴向就是主成分方向，拉伸比例即奇异值</span>
     <span className="figure-caption-source">图源：Jonathon Shlens, <em>A Tutorial on Principal Component Analysis</em>(arXiv:1404.1100)Figure 4</span>
   </figcaption>
 </figure>
 
-## 用 scikit-learn 实现
+## 三、用 scikit-learn 实现
 
 真实代码里，PCA 几行就能完成，并能告诉你每个主成分**解释了多少方差**：
 
@@ -89,7 +89,7 @@ keep1 = pca.explained_variance_ratio_[0]
 print(f"\\n只保留 PC1 → 维度减半,仍保留 {keep1:.1%} 的信息")
 `} />
 
-## 经典案例：用 PCA 可视化高维数据
+## 四、经典案例：用 PCA 可视化高维数据
 
 PCA 最实用的场景之一：把几十维数据压到 2 维，**画出来用眼睛看**。下面把经典的鸢尾花数据集（4 维）降到 2 维：
 
@@ -118,7 +118,7 @@ for c in range(3):
 
 > 💡 仅用 2 个主成分就保留了鸢尾花约 **98%** 的方差 —— 4 维几乎无损地压成了 2 维，正好能画在平面上。
 
-## 典型应用场景
+## 五、典型应用场景
 
 - **数据可视化**：把高维数据降到 2D/3D 画散点图,肉眼观察分组与离群点
 - **加速 / 去噪**：训练前先降维,减少特征数、去掉噪声方向,模型更快更稳
@@ -126,7 +126,7 @@ for c in range(3):
 - **去除多重共线性**：主成分两两正交,天然消除特征间的高度相关
 - **基因/金融数据**：成千上万维特征,先 PCA 抓住主要变化方向
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：PCA 之前一定要标准化吗？**
 通常要。PCA 看方差，若某特征量纲特别大（如「收入」vs「年龄」），会主导主成分。一般先用 `StandardScaler` 标准化，让各特征同等参与。
@@ -143,7 +143,7 @@ for c in range(3):
 **Q：PCA 只能处理线性结构吗？**
 是的，它找的是线性方向。数据呈非线性流形（如卷曲的瑞士卷）时，PCA 效果有限，可改用 **t-SNE**、**UMAP** 或 **核 PCA**。
 
-## 动手作业
+## 七、动手作业
 
 1. **手动找 PC1**：在上面交互组件里旋转红线，记录让保留方差最大的角度，再对比 `sklearn` 解出的 `pca.components_[0]` 方向是否一致。
 2. **碎石图**：对鸢尾花数据取 `n_components=4`，画出 `explained_variance_ratio_` 的柱状图，观察方差如何集中在前几个主成分。
@@ -153,7 +153,7 @@ for c in range(3):
 
 > 💡 下一篇可以接着看 [Kernel PCA](/tutorials/kernel-pca)：如果线性方向不够，核技巧能把 PCA 推进到非线性特征空间。
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering) —— 无监督两大基石的另一半：PCA 找「主要方向」、K-means 找「自然分组」，高维数据常先降维再聚类
 - **站内教程**：[神经网络](/tutorials/neural-network) —— 降维思想在深度学习里的化身：自编码器的瓶颈层就是「可学习的非线性 PCA」

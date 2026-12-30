@@ -378,6 +378,7 @@
 <path clip-rule="nonzero" d="M 49 15.050781 L 90 15.050781 L 90 22 L 49 22 Z M 49 15.050781 "/>
 </clipPath>
 </defs>
+<rect x="0" y="0" width="248.46803" height="95.08923" fill="#ffffff"/>
 <g clip-path="url(#clip-0)">
 <path fill="none" stroke-width="0.398" stroke-linecap="butt" stroke-linejoin="miter" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M -0.00110425 0.0014976 L 226.215256 0.0014976 " transform="matrix(0.690348, 0, 0, -0.690348, -154.50705, 42.868221)"/>
 </g>

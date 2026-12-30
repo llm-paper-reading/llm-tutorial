@@ -13,7 +13,7 @@ export const metadata = paperMetadata(paper);
 
 > 📌 这是一篇应用研究，不是新的 LLM 架构。它值得读的地方在于：**同一个模型，换一种问法，合成数据的分布和排序都会明显变好。**
 
-## 〇、背景：什么是 Likert 量表
+## 一、背景：什么是 Likert 量表
 
 **Likert 量表**（李克特量表）是一种常用的态度测量工具，由美国心理学家 Rensis Likert 在 1932 年提出<Cite n={7} />。它让受访者对一条陈述表示同意或不同意的程度，通常用 5 点或 7 点量表。购买意愿研究里最常见的 5 点版本是：
 
@@ -33,7 +33,7 @@ export const metadata = paperMetadata(paper);
 
 这篇论文里的“购买意愿”就是一个 5 点 Likert item。人类受访者直接选 1–5；SSR 方法则让 LLM 先写自由文本，再把它映射成 1–5 上的概率分布。论文用 KS 相似度而不是普通欧氏距离来比较分布，正是为了尊重 Likert 量表的有序性<Cite n={1} />。
 
-## 一、动机：消费者调研贵、有偏，LLM 直接打分又不真实
+## 二、动机：消费者调研贵、有偏，LLM 直接打分又不真实
 
 传统消费者调研每年花费数十亿美元，但人类面板本身有几种系统性作答偏差，测量到的需求带有噪声<Cite n={[1,8]} />：
 
@@ -47,7 +47,7 @@ export const metadata = paperMetadata(paper);
 
 作者认为，文本才是 LLM 更自然的输出模态。与其强迫它输出一个整数，不如让它先描述态度，再把描述映射回量表。这个思路借用了 NLP 里的语义相似度分类和 survey methodology 里的 anchoring vignettes<Cite n={[1,5,6]} />。
 
-## 二、方法：三种 elicitation，SSR 是关键
+## 三、方法：三种 elicitation，SSR 是关键
 
 论文比较了三种让 LLM 回答购买意愿的方式（Figure 1A）<Cite n={1} />：
 
@@ -60,12 +60,12 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig1-methods.svg" alt="三种 elicitation 方式：DLR 直接让 LLM 输出 1–5；FLR 先写自由文本再由 LLM 专家打分；SSR 把自由文本编码成向量，与五条 Likert 锚点语句算余弦相似度，得到响应分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">三种 elicitation：DLR 直接打星、FLR 让 LLM 专家把文本翻成分数、SSR 用嵌入相似度把文本映射成五点上分布</span>
+    <span className="figure-caption-main">图 1：三种 elicitation：DLR 直接打星、FLR 让 LLM 专家把文本翻成分数、SSR 用嵌入相似度把文本映射成五点上分布</span>
     <span className="figure-caption-source">图源：Maier et al., <em>LLMs Reproduce Human Purchase Intent via Semantic Similarity Elicitation of Likert Ratings</em>, Figure 1（arXiv:2510.08338）</span>
   </figcaption>
 </figure>
 
-### 2.1 SSR 的具体步骤
+### 3.1 SSR 的具体步骤
 
 1. 用系统 prompt 让 LLM 扮演具有特定人口统计属性的消费者，展示产品概念图，问“你有多可能购买这个产品”<Cite n={1} />；
 2. 让模型用一两句话自由描述购买意愿，而不是输出数字；
@@ -76,7 +76,7 @@ export const metadata = paperMetadata(paper);
 
 直觉是：自由文本保留了“有点兴趣，但如果太贵就不买”这类细微态度；嵌入相似度把这段态度投影到量表上，得到一个分布而不是一个硬标签<Cite n={1} />。
 
-### 2.2 两个成功指标
+### 3.2 两个成功指标
 
 **分布相似度（KS similarity）。** 对每个调查，计算合成分布与真实分布的 Kolmogorov–Smirnov 距离，取 `1 - KS distance`，再对 57 个调查取平均。它保留量表的序数信息，不会因为把 3 和 4 搞反就完全失真<Cite n={1} />。
 
@@ -88,7 +88,7 @@ $$
 
 所以 $\rho=90\%$ 不是“预测准确率 90%”，而是“达到了人类重复测量相关上限的 90%”。这个口径比裸相关更公平，也更接近 survey 研究里的 reliability 概念<Cite n={1} />。
 
-## 三、实验设置：57 个真实产品调研
+## 四、实验设置：57 个真实产品调研
 
 数据来自一家领先个人护理公司的数字消费者调研平台<Cite n={1} />：
 
@@ -106,9 +106,9 @@ $$
 
 每个受访者还有一组人口统计属性，合成消费者就是让 LLM impersonate 一个具有相同属性的人。论文还比较了只用文本描述、不用图片的刺激，结果通常略差<Cite n={1} />。
 
-## 四、结果：SSR 同时修好分布和排序
+## 五、结果：SSR 同时修好分布和排序
 
-### 4.1 三种方法对比
+### 5.1 三种方法对比
 
 以 GPT-4o、$T=0.5$、图片刺激为例<Cite n={1} />：
 
@@ -123,7 +123,7 @@ Gemini-2.0-flash 上趋势一致：DLR 的 $\rho\approx80\%$、KS≈0.39；FLR �
 <figure className="my-6">
   <img src="./fig2-results.svg" alt="GPT-4o 下三种 elicitation 的对比：A.i–A.iii 为真实与合成的平均购买意愿散点，DLR 相关 81.7%、FLR 84.7%、SSR 90.2%；B.i–B.viii 为八个调查的真实与合成响应分布，SSR 最接近灰色真实分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GPT-4o 下的三种方法：上排是真实 vs 合成的平均购买意愿，SSR 的相关最高；下排是八个调查的响应分布，DLR 集中在 3，SSR 更接近真实分布</span>
+    <span className="figure-caption-main">图 2：GPT-4o 下的三种方法：上排是真实 vs 合成的平均购买意愿，SSR 的相关最高；下排是八个调查的响应分布，DLR 集中在 3，SSR 更接近真实分布</span>
     <span className="figure-caption-source">图源：Maier et al., <em>LLMs Reproduce Human Purchase Intent via Semantic Similarity Elicitation of Likert Ratings</em>, Figure 2（arXiv:2510.08338）</span>
   </figcaption>
 </figure>
@@ -131,21 +131,21 @@ Gemini-2.0-flash 上趋势一致：DLR 的 $\rho\approx80\%$、KS≈0.39；FLR �
 <figure className="my-6">
   <img src="./fig3-ks.svg" alt="三种方法的 KS 相似度分布：DLR 集中在 0.26 附近，FLR 约 0.72，SSR 约 0.88，越靠右表示合成分布越接近真实分布" className="mx-auto h-auto w-full max-w-md rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">KS 相似度分布：DLR 的分布与真实数据严重错位（均值 0.26），FLR 明显改善（0.72），SSR 最接近真实（0.88）</span>
+    <span className="figure-caption-main">图 3：KS 相似度分布：DLR 的分布与真实数据严重错位（均值 0.26），FLR 明显改善（0.72），SSR 最接近真实（0.88）</span>
     <span className="figure-caption-source">图源：Maier et al., <em>LLMs Reproduce Human Purchase Intent via Semantic Similarity Elicitation of Likert Ratings</em>, Figure 3（arXiv:2510.08338）</span>
   </figcaption>
 </figure>
 
 为什么 DLR 会失败？论文观察到模型几乎从不给 1 或 5，而是大量给 3，形成“安全的中间值”；偶尔出现 2 或 4，才让相关性能到 80% 左右<Cite n={1} />。FLR 通过自由文本缓解了这一点，但让 LLM 专家再打一次分，仍然会损失一部分分布信息；SSR 直接用嵌入空间保留文本的细微差异，所以分布最接近<Cite n={1} />。
 
-### 4.2 人口统计与产品属性
+### 5.2 人口统计与产品属性
 
 论文按年龄、收入、概念类别、概念来源、价格段分层，比较真实与合成的平均购买意愿（Figure 4）<Cite n={1} />：
 
 <figure className="my-6">
   <img src="./fig4-demographics.svg" alt="按年龄、收入水平、概念类别、概念来源、价格段分层的平均购买意愿：真实、GPT-4o、Gem-2f 三条线在年龄凹形、收入 1–4 偏低、Cat IV 最高、Source B 偏低、Tier 3/4 偏高上趋势一致" className="mx-auto h-auto w-full max-w-md rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">五类分层的平均购买意愿：年龄呈中间高两端低的凹形；收入 1–4 有预算压力时更低；Cat IV 最高、Cat I 最低；Source B 被压低；Tier 3/4 高于 Tier 1</span>
+    <span className="figure-caption-main">图 4：五类分层的平均购买意愿：年龄呈中间高两端低的凹形；收入 1–4 有预算压力时更低；Cat IV 最高、Cat I 最低；Source B 被压低；Tier 3/4 高于 Tier 1</span>
     <span className="figure-caption-source">图源：Maier et al., <em>LLMs Reproduce Human Purchase Intent via Semantic Similarity Elicitation of Likert Ratings</em>, Figure 4（arXiv:2510.08338）</span>
   </figcaption>
 </figure>
@@ -159,23 +159,23 @@ Gemini-2.0-flash 上趋势一致：DLR 的 $\rho\approx80\%$、KS≈0.39；FLR �
 - **价格段**：Tier 3/4 更正面，Tier 1 最低。
 - **性别与地区**：复现较差，但这两个特征本身对真实购买意愿的影响也不大。
 
-### 4.3 人设到底在起什么作用？
+### 5.3 人设到底在起什么作用？
 
 一个反直觉的发现：如果把系统 prompt 里的人口统计信息全部去掉，合成分布反而更接近真实数据（KS≈0.91，均值 4.0±0.1），但 correlation attainment 只有约 50%；而带人设的 Gem-2f SSR 可达约 92%<Cite n={1} />。
 
 这说明人设不是为了“让分布更像”，而是为了让模型区分不同产品：没有具体人设时，模型会整体偏正面，给所有产品都打高分，失去了排序信号；有了人设，模型才会根据产品属性调整购买意愿。**分布相似和排序能力是两个不同的目标，SSR + 人设是在两者之间取平衡。**<Cite n={1} />
 
-### 4.4 泛化与基线
+### 5.4 泛化与基线
 
 - **换一个问题**：把 “购买意愿” 换成 “这个概念与你有多相关”，Gem-2f 的 SSR 仍达到 $\rho\approx82\%$、KS≈0.81（FLR 的 $\rho$ 更高但 KS 更低，约 0.62），说明方法不限于购买意愿<Cite n={1} />。
 - **和监督模型比**：用一半调查训练 LightGBM、预测另一半，correlation attainment 只有约 65%、KS≈0.80；同一比较中 SSR 约 88%、KS≈0.88。零样本的语义映射反而强于用调查数据训练的模型<Cite n={1} />。
 - **文本 vs 图片刺激**：只用文字描述、不给概念图，性能通常略降，但趋势不变<Cite n={1} />。
 
-### 4.5 定性反馈
+### 5.5 定性反馈
 
 SSR 的副产品是自由文本。论文比较了人类和 LLM 的开放式回答，发现合成回答“信息更丰富”：会主动强调产品的正面特征，也会明确指出不喜欢的设计或顾虑<Cite n={1} />。同时，合成消费者似乎比真人更少受 positivity bias 影响，购买意愿的分布更宽，这对早期概念筛选可能更有区分度<Cite n={1} />。
 
-## 五、局限与工程启示
+## 六、局限与工程启示
 
 **局限：**
 

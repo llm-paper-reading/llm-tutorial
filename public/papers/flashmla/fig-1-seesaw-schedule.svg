@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 560" role="img" aria-labelledby="title desc">
+  <title id="title">FlashMLA seesaw schedule</title>
+  <desc id="desc">两个 warpgroup 分工：WG0 持有 O_L，WG1 持有 O_R；通过交错执行 p0、p1、softmax、缩放与半块 V 的矩阵乘，让 CUDA Core 与 Tensor Core 重叠。示意图根据 DeepSeek FlashMLA 官方 deep-dive 绘制。</desc>
+  <rect width="1180" height="560" fill="#ffffff"/>
+  <text x="30" y="42" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#111827">FlashMLA seesaw schedule (simplified)</text>
+  <text x="30" y="67" font-family="Inter, Arial, sans-serif" font-size="13" fill="#6b7280">Two warpgroups split the output matrix; CUDA Core softmax and Tensor Core GEMMs are interleaved.</text>
+
+  <!-- Lane labels -->
+  <rect x="30" y="92" width="1120" height="170" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <rect x="30" y="290" width="1120" height="170" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <rect x="48" y="112" width="170" height="54" rx="10" fill="#dbeafe" stroke="#93c5fd"/>
+  <text x="133" y="136" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#1e3a8a">Warpgroup 0</text>
+  <text x="133" y="155" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#1e40af">owns O_L</text>
+  <rect x="48" y="310" width="170" height="54" rx="10" fill="#dcfce7" stroke="#86efac"/>
+  <text x="133" y="334" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#166534">Warpgroup 1</text>
+  <text x="133" y="353" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#166534">owns O_R</text>
+
+  <!-- WG0 blocks -->
+  <rect x="240" y="112" width="150" height="54" rx="10" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="315" y="134" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#7f1d1d">Tensor Core</text>
+  <text x="315" y="153" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7f1d1d">p0 = q · K0ᵀ</text>
+
+  <rect x="410" y="112" width="160" height="54" rx="10" fill="#ede9fe" stroke="#c4b5fd"/>
+  <text x="490" y="134" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#4c1d95">CUDA Core</text>
+  <text x="490" y="153" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#4c1d95">softmax(p0), scale s0</text>
+
+  <rect x="590" y="112" width="180" height="54" rx="10" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="680" y="134" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#7f1d1d">Tensor Core</text>
+  <text x="680" y="153" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7f1d1d">O_L += p0 · V0L</text>
+
+  <rect x="790" y="112" width="150" height="54" rx="10" fill="#ede9fe" stroke="#c4b5fd"/>
+  <text x="865" y="134" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#4c1d95">CUDA Core</text>
+  <text x="865" y="153" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#4c1d95">p0 ← p0 · s1</text>
+
+  <rect x="960" y="112" width="150" height="54" rx="10" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="1035" y="134" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#7f1d1d">Tensor Core</text>
+  <text x="1035" y="153" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7f1d1d">O_L += p1 · V1L</text>
+
+  <!-- WG1 blocks -->
+  <rect x="240" y="310" width="150" height="54" rx="10" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="315" y="332" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#7f1d1d">Tensor Core</text>
+  <text x="315" y="351" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7f1d1d">p1 = q · K1ᵀ</text>
+
+  <rect x="410" y="310" width="160" height="54" rx="10" fill="#ede9fe" stroke="#c4b5fd"/>
+  <text x="490" y="332" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#4c1d95">CUDA Core</text>
+  <text x="490" y="351" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#4c1d95">softmax(p1), scale s1</text>
+
+  <rect x="590" y="310" width="180" height="54" rx="10" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="680" y="332" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#7f1d1d">Tensor Core</text>
+  <text x="680" y="351" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7f1d1d">O_R += p1 · V1R</text>
+
+  <rect x="790" y="310" width="150" height="54" rx="10" fill="#fee2e2" stroke="#fca5a5"/>
+  <text x="865" y="332" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#7f1d1d">Tensor Core</text>
+  <text x="865" y="351" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7f1d1d">O_R += p0 · V0R</text>
+
+  <rect x="960" y="310" width="150" height="54" rx="10" fill="#e0e7ff" stroke="#a5b4fc"/>
+  <text x="1035" y="332" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#312e81">TMA / next tile</text>
+  <text x="1035" y="351" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#312e81">prefetch K/V</text>
+
+  <!-- arrows WG0 -->
+  <g stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M390 139 H404"/>
+    <path d="M570 139 H584"/>
+    <path d="M770 139 H784"/>
+    <path d="M940 139 H954"/>
+  </g>
+  <!-- arrows WG1 -->
+  <g stroke="#64748b" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M390 337 H404"/>
+    <path d="M570 337 H584"/>
+    <path d="M770 337 H784"/>
+    <path d="M940 337 H954"/>
+  </g>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <text x="30" y="500" font-family="Inter, Arial, sans-serif" font-size="12" fill="#4b5563">Key idea: each 64×512 output tile needs 32,768 registers, so only one output matrix fits per SM.</text>
+  <text x="30" y="520" font-family="Inter, Arial, sans-serif" font-size="12" fill="#4b5563">Splitting O into O_L / O_R across two warpgroups gives a ping-pong-like overlap without duplicating the full output matrix.</text>
+  <text x="30" y="544" font-family="Inter, Arial, sans-serif" font-size="11" fill="#9ca3af">Source: DeepSeek-AI, FlashMLA deep-dive (2025-04-22); this schematic is a simplified redraw for explanation.</text>
+</svg>

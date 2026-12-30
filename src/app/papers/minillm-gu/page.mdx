@@ -54,7 +54,7 @@ MiniLLM 的流程则更像：
 <figure className="my-6">
   <img src="./fig-reverse-kl-opd.svg" alt="MiniLLM 的反向 KL 在线蒸馏流程：学生先按当前策略生成自己的回答轨迹，老师在相同前缀上计算 token logprob，训练信号只作用在学生真实会生成的 token 上" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">MiniLLM 的反向 KL 在线蒸馏流程：学生先按当前策略生成自己的回答轨迹，老师在相同前缀上计算 token logprob，训练信号只作用在学生真实会生成的 token 上</span>
+    <span className="figure-caption-main">图 1：MiniLLM 的反向 KL 在线蒸馏流程：学生先按当前策略生成自己的回答轨迹，老师在相同前缀上计算 token logprob，训练信号只作用在学生真实会生成的 token 上</span>
     <span className="figure-caption-source">图源：根据 Gu et al., <em>MiniLLM: On-Policy Distillation of Large Language Models</em>（arXiv:2306.08543）方法机制重绘</span>
   </figcaption>
 </figure>

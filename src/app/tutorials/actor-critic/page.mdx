@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("actor-critic");
 
 > 📌 前置：策略梯度定理与 REINFORCE 见 [策略梯度](/tutorials/policy-gradient)；PPO 如何在 critic 之上用裁剪稳定更新见 [PPO](/tutorials/ppo)。
 
-## Actor-Critic：让价值网络当基线
+## 一、Actor-Critic：让价值网络当基线
 
 最好的基线是什么？**状态价值 $V(s)$**——「这个状态平均能拿多少」。用它当基线，权重就变成了**优势函数**：
 
@@ -32,7 +32,7 @@ $$
 - **Actor（演员）**：策略 $\pi_\theta$,负责选动作;
 - **Critic（评论家）**：价值网络 $V_\psi$,负责点评「这步比预期好还是差」.
 
-### Critic 怎么训练：回归到回报
+### 1.1 Critic 怎么训练：回归到回报
 
 Critic 的目标很简单——**让 $V_\psi(s)$ 拟合「从 $s$ 出发的期望回报」**。给定一批采样到的回报 $\hat R_t$（reward-to-go,$\hat R_t=\sum_{t'\ge t}\gamma^{t'-t}r_{t'}$），用均方误差做回归<Cite n={2} />:
 
@@ -89,7 +89,7 @@ print("策略 argmax:", softmax(theta).argmax(1).tolist(),
 
 跑一下，你会看到 $V_\psi$ 收敛到 `true_V` 附近，策略把每个状态的动作概率压向 `true_Q` 更大的那个动作——**一个网络学策略、一个网络学价值，用「回报减价值」当优势**，$\hat R_t$ 用蒙特卡洛 return 时这就是 A2C 的标准形态（Spinning Up<Cite n={2} />）；若把 Critic 的 target 换成 $r+\gamma V(s')$、优势换成 TD（0） 的 $\delta_t$，就得到上节骨架里的在线 TD（0） 版本。
 
-### 优势怎么估：TD(0) / n-step / 蒙特卡洛的三段谱系
+### 1.2 优势怎么估：TD(0) / n-step / 蒙特卡洛的三段谱系
 
 上面骨架里用的是**一步 TD（0） 优势** $\delta_t=r_t+\gamma V(s_{t+1})-V(s_t)$。它只是优势估计的**一个极端**。把「往后看几步真实奖励、再用 $V$ 收尾」一般化，得到 **n-step 优势**：
 
@@ -114,7 +114,7 @@ $$
 
 > 💡 这张图揭示了一个反直觉的事实：**「最优 $n$」并不存在**——偏差要 $n$ 大、方差要 $n$ 小，两者不可兼得。**GAE（广义优势估计）**<Cite n={1} /> 的解法是不在离散 $n$ 上选边站，而是用一个 $\lambda\in[0,1]$ 把所有 $n$-step 优势做**几何加权平均**，在「单步 TD」与「蒙特卡洛」之间连续插值。下一小节展开它的定义、等价形式与为何成了现代 actor-critic 的事实标准。
 
-### GAE：在偏差与方差之间连续插值
+### 1.3 GAE：在偏差与方差之间连续插值
 
 **广义优势估计（Generalized Advantage Estimation,GAE,Schulman et al., 2016<Cite n={1} />）** 的出发点是上一节的那个困境：小 $n$ 偏差大、大 $n$ 方差大，离散地选一个 $n$ 必然顾此失彼。GAE 的洞察是——**与其选一个 $n$，不如把所有 $n$-step 优势加权平均**，且权重随 $n$ 几何衰减，让短视野权重更大、长视野权重更小，用一个旋钮 $\lambda$ 连续控制衰减快慢<Cite n={1} />。
 
@@ -164,12 +164,12 @@ GAE 原论文用学习曲线直接展示了 $\lambda$ 的作用——cart-pole �
   <img src="./gae-cartpole.svg" alt="GAE 论文 Figure 2 左图：cart-pole 任务学习曲线，固定 γ=0.99 改变 λ，λ=0.92 收敛最快，λ=0 和 λ=1 都更慢，展示偏差-方差权衡的最优中间点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <img src="./gae-cartpole-grid.png" alt="GAE 论文 Figure 2 右图：γ 与 λ 组合的网格扫描学习曲线，多个 γ 下都是中间 λ 收敛最快，验证偏差-方差权衡的普遍性" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="sm:col-span-2 mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GAE 论文 Figure 2 右图：γ 与 λ 组合的网格扫描学习曲线，多个 γ 下都是中间 λ 收敛最快，验证偏差-方差权衡的普遍性</span>
+    <span className="figure-caption-main">图 1：GAE 论文 Figure 2 右图：γ 与 λ 组合的网格扫描学习曲线，多个 γ 下都是中间 λ 收敛最快，验证偏差-方差权衡的普遍性</span>
     <span className="figure-caption-source">图源：Schulman et al., <em>High-Dimensional Continuous Control Using Generalized Advantage Estimation</em>(arXiv:1506.02438)Figure 2（左、右）</span>
   </figcaption>
 </figure>
 
-### GAE 的形式化偏差界：Critic 误差如何传导给优势
+### 1.4 GAE 的形式化偏差界：Critic 误差如何传导给优势
 
 上面讲了 $\lambda$ 调偏差-方差的**直觉**，但「偏差」到底从哪来、能有多大？GAE 原论文<Cite n={1} /> 给了一个干净的形式化界。设 Critic $V_\phi$ 对真值 $v_\pi$ 的近似误差有上界 $\epsilon=\max_s|V_\phi(s)-v_\pi(s)|$，则用 $V_\phi$ 算的 GAE 优势 $\hat A^{GAE}_t$ 偏离「用真值算的 GAE 优势」$\hat A^{GAE,\pi}_t$ 不超过：
 
@@ -242,9 +242,9 @@ print(f"  -> 这就是为何 PPO 默认 lam=0.95: 界可控 (~34*eps), 靠 Criti
 
 **段 1** 证实非常数误差下实际偏差 $\le$ 界 $2\epsilon/(1-\gamma\lambda)$（所有 λ 「紧否=是」），$\lambda\uparrow$ 界 $\uparrow$（0.6→6.0）——Critic 误差被累加更多次。**段 2** 证实常数偏移下偏差远小于界（λ=0.99 时 0.08 vs 界 5.5）：$\delta$ 里 $\gamma b-b=(\gamma-1)\epsilon$ 大部分抵消，只有非常数误差才逼紧界——这正是「减均值、归一化优势」对 GAE 安全的数学根据。**段 3** 给实践量级：$\gamma=0.99,\lambda=0.95$（PPO 默认）下界 $\approx 34\epsilon$，若 Critic 学到 $\epsilon=0.01$ 则偏差界仅 0.34——可控。这就是为何 PPO 敢用 $\lambda=0.95$：**Critic 学准**（$\epsilon$ 小）+ **裁剪扛方差**，两端合力让 GAE 既准又稳。
 
-> 💡 **与 TD（λ） 收敛的关系**：[时序差分篇](/tutorials/temporal-difference#tdλ-预测的收敛性λ-改变什么不改变什么)证明了 TD（λ） 在 on-policy + Robbins-Monro 下收敛到 $v_\pi$（$\lambda$ 不改终点）。GAE 是「优势版 TD(λ)」，但它的收敛性更微妙：Actor 的策略梯度在有偏优势 $\hat A^{GAE}$ 下**不**保证收敛到真策略梯度，而是收敛到「用 $V_\phi$ 估的优势」对应的梯度——**偏差完全由 $\epsilon$ 决定**。所以 GAE 的理论保证不是「收敛到真梯度」，而是「偏差有界 $\le 2\epsilon/(1-\gamma\lambda)$」——只要 Critic 够准，偏差就可控。这与 TD（λ） 的「收敛到真值」形成对照：预测问题里 $V_\phi$ 是被估量本身（自洽），控制问题里 $V_\phi$ 是辅助估计器（它的误差传给策略梯度）。
+> 💡 **与 TD（λ） 收敛的关系**：[时序差分篇](/tutorials/temporal-difference#六tdλ-预测的收敛性λ-改变什么不改变什么)证明了 TD（λ） 在 on-policy + Robbins-Monro 下收敛到 $v_\pi$（$\lambda$ 不改终点）。GAE 是「优势版 TD(λ)」，但它的收敛性更微妙：Actor 的策略梯度在有偏优势 $\hat A^{GAE}$ 下**不**保证收敛到真策略梯度，而是收敛到「用 $V_\phi$ 估的优势」对应的梯度——**偏差完全由 $\epsilon$ 决定**。所以 GAE 的理论保证不是「收敛到真梯度」，而是「偏差有界 $\le 2\epsilon/(1-\gamma\lambda)$」——只要 Critic 够准，偏差就可控。这与 TD（λ） 的「收敛到真值」形成对照：预测问题里 $V_\phi$ 是被估量本身（自洽），控制问题里 $V_\phi$ 是辅助估计器（它的误差传给策略梯度）。
 
-### A2C 与 A3C：同步批量 vs 异步多线程
+### 1.5 A2C 与 A3C：同步批量 vs 异步多线程
 
 Actor-Critic 的「批量更新」有两个主流工程实现，差别只在**怎么采集数据**<Cite n={[3,5]} />：
 
@@ -382,11 +382,11 @@ A3C 的核心创新是「**多个异步 worker 写同一份共享参数**」—�
 | REINFORCE + 基线 | $G_t - b$ | 中 | 否（b 常取均值） |
 | Actor-Critic(TD(0)) | 一步优势 $\delta_t$ | 低 | 是（$V_\psi$） |
 | Actor-Critic(GAE) | $\sum(\gamma\lambda)^l\delta_{t+l}$ | 可调 | 是（$V_\psi$） |
-## IMPALA 与 V-trace：大规模分布式的偏策略修正
+## 二、IMPALA 与 V-trace：大规模分布式的偏策略修正
 
 A2C 的同步批量有个天花板：**coordinator 要等所有 actor 跑完 rollout 才能更新**。actor 越多、环境越慢，「等最慢的 worker」的浪费越严重；而且所有 actor 必须在「同一份 $\theta$」上采集，意味着 actor 数量受 learner 单次更新能消化的 batch 大小限制——你想扩到几百个 actor 跨机器并行采集，A2C 的同步屏障就成了瓶颈。IMPALA（Importance-Weighted Actor-Learner Architectures,Espeholt et al. 2018<Cite n={6} />）就是为打破这个瓶颈设计的，它也是 DeepMind 那一批大规模分布式 RL 框架（后续的 Seed RL、Agent57 都沿用此架构）的工程奠基<Cite n={6} />。
 
-### actor-learner 解耦：采集与学习彻底分离
+### 2.1 actor-learner 解耦：采集与学习彻底分离
 
 IMPALA 的核心架构改动是把 A3C 的「线程既是 actor 又是 learner」拆成两个角色<Cite n={6} />:
 
@@ -397,7 +397,7 @@ IMPALA 的核心架构改动是把 A3C 的「线程既是 actor 又是 learner�
 
 这正好和 A3C 形成对照。A3C 也是多 worker，但每个线程**自己 rollout 自己更新同一份共享 $\theta$**（Hogwild！ 式无锁写回），staleness 来自「我读 $\theta$ 时别人在写」的读写竞争。IMPALA 把「采集」和「学习」彻底解耦：actor 不碰 $\theta$，staleness 来自「actor 用的 $\theta$ 版本落后于 learner」——而且这个落后是**结构性的、可量化的**（actor 的 $\theta$ 比 learner 落后 $V$ 个版本），不再像 A3C 那样是无锁竞争带来的随机读写错位。既然 staleness 不可避免，IMPALA 的思路就是**接受 staleness，但用一个正确的 off-policy 修正来抵消它**——这就是 V-trace。
 
-### V-trace 目标：截断式 n-step 偏策略价值估计
+### 2.2 V-trace 目标：截断式 n-step 偏策略价值估计
 
 V-trace 要解决的问题是：给定一条由 $\mu$（旧策略）采的轨迹，如何构造一个 $V_\theta(s_t)$ 的学习目标，使得它既能在 off-policy 下用、又不至于方差爆炸。朴素办法是 n-step 重要性采样——每步乘以 IS 比 $\rho_t=\pi(a_t\mid s_t)/\mu(a_t\mid s_t)$，但 $\rho_t$ 可能很大（分母 $\mu(a_t)$ 小时），n 步乘积随 $n$ 指数爆炸或塌零，方差失控。V-trace 的关键创新是**两个独立的截断系数**<Cite n={6} />:
 
@@ -417,7 +417,7 @@ $$
 - **$c_j$（在累积 trace 系数 $\prod c_j$ 上）**：控制**历史 TD 误差向当前状态回传的衰减率**.$\prod_{j=t}^{i-1} c_j$ 是一个沿时间的 trace 系数,截断到 $\bar c$ 使其单调不增——这就是 n-step return 的「折扣」部分,但用截断 IS 比替代了纯 $\gamma$.
 - **两者分离的妙处**：$\rho_i$ 决定**当前步的 TD 误差贡献多大**,$c_j$ 决定**过去的 TD 误差回传多远**.把它们截断到不同水平（$\bar\rho \geq \bar c$）就能独立调节「不动点」和「收敛速度」两个性质.
 
-### $\bar\rho$ 决定不动点，$\bar c$ 决定收敛速度
+### 2.3 $\bar\rho$ 决定不动点，$\bar c$ 决定收敛速度
 
 V-trace 最深刻的性质是这两个截断系数扮演**完全不同的角色**<Cite n={[5,6]} />:
 
@@ -429,7 +429,7 @@ V-trace 最深刻的性质是这两个截断系数扮演**完全不同的角色*
 
 IMPALA 在 Atari 上的实验默认 **$\bar c = 1.0,\ \bar\rho = 1.0$**，并搜过 $\bar\rho\in\{1, 10, 100\}$，发现 $\bar\rho=1$ 最稳<Cite n={6} />——也就是说，实践上倾向于「轻度偏策略修正」：把 IS 比夹在 1 以内，既容忍 actor-learner 的版本 staleness，又不让 off-policy 偏差把训练带偏<Cite n={6} />。
 
-### on-policy 无害退化：V-trace 的优雅
+### 2.4 on-policy 无害退化：V-trace 的优雅
 
 V-trace 最讨人喜欢的一点是它**在 on-policy 情形下自动退化为标准 n-step Bellman target**<Cite n={5} />。当 $\pi=\mu$（actor 没落后、与 learner 同一份 $\theta$），所有 IS 比都是 1，截断后 $\rho_i = c_j = 1$（假设 $\bar c \geq 1$），V-trace 目标变成：
 
@@ -504,7 +504,7 @@ print(f"   V-trace 的优雅:on-policy 无害退化,off-policy 自动加 IS 修�
 
 > 💡 **V-trace 与 PPO 裁剪的关系**：两者都在控制 importance sampling 比的爆炸，但位置不同。PPO 在**策略梯度**里裁剪 $r_t(\theta)=\min(\text{ratio}, 1+\epsilon)$，目的是限制「单步策略更新幅度」防策略崩；V-trace 在**价值估计**里截断 $\rho_i, c_j$，目的是在分布式 off-policy 采集下给 $V$ 一个低方差目标。一个管 actor 的更新步长，一个管 critic 的学习目标，经常在同一系统里配合使用（IMPALA 自己的 actor 也用 PPO-style 裁剪）。
 
-### IMPALA vs A3C vs A2C：三种分布式架构的取舍
+### 2.5 IMPALA vs A3C vs A2C：三种分布式架构的取舍
 
 | 维度 | **A3C**（异步 Hogwild） | **A2C**（同步批量） | **IMPALA**（actor-learner 解耦） |
 |---|---|---|---|
@@ -523,7 +523,7 @@ print(f"   V-trace 的优雅:on-policy 无害退化,off-policy 自动加 IS 修�
 - GAE 用一个 $\lambda$ 在所有 n-step 优势之间连续插值，$\lambda	o0$ 偏差大方差小、$\lambda	o1$ 无偏但方差大。
 - A2C 是同步批量版 actor-critic，也是 PPO 的采集层；A3C 用异步 worker 去相关；IMPALA 用 V-trace 容忍 actor-learner 的 staleness。
 
-## 延伸阅读
+## 三、延伸阅读
 
 - [策略梯度](/tutorials/policy-gradient)：定理、REINFORCE 与高方差。
 - [TRPO](/tutorials/trpo)：在 GAE 优势之上加 KL 信赖域。

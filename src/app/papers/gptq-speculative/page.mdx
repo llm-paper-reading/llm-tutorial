@@ -17,7 +17,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-gptq-perplexity.svg" alt="GPTQ 在 OPT 与 BLOOM 模型族上的困惑度对比：左图 OPT 4-bit，右图 BLOOM 3-bit；随模型增大，GPTQ 的 WikiText2 困惑度贴近 FP16 基线，而 RTN 在 3-bit 下急剧恶化，部分点超出坐标范围" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GPTQ 在 OPT 与 BLOOM 模型族上的困惑度对比：左图 OPT 4-bit，右图 BLOOM 3-bit；随模型增大，GPTQ 的 WikiText2 困惑度贴近 FP16 基线，而 RTN 在 3-bit 下急剧恶化，部分点超出坐标范围</span>
+    <span className="figure-caption-main">图 1：GPTQ 在 OPT 与 BLOOM 模型族上的困惑度对比：左图 OPT 4-bit，右图 BLOOM 3-bit；随模型增大，GPTQ 的 WikiText2 困惑度贴近 FP16 基线，而 RTN 在 3-bit 下急剧恶化，部分点超出坐标范围</span>
     <span className="figure-caption-source">图源：Frantar et al., <em>GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers</em>（arXiv:2210.17323）Figure 1</span>
   </figcaption>
 </figure>
@@ -87,7 +87,7 @@ for 每个列块 i:
 <figure className="my-6">
   <img src="./fig-2-procedure.svg" alt="GPTQ 的量化流程：左侧是逆 Hessian 的 Cholesky 形式，右侧是权重矩阵按列分块；按固定顺序逐块量化，未量化的列用 Hessian 逆做补偿更新" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GPTQ 的量化流程：左侧是逆 Hessian 的 Cholesky 形式，右侧是权重矩阵按列分块；按固定顺序逐块量化，未量化的列用 Hessian 逆做补偿更新</span>
+    <span className="figure-caption-main">图 2：GPTQ 的量化流程：左侧是逆 Hessian 的 Cholesky 形式，右侧是权重矩阵按列分块；按固定顺序逐块量化，未量化的列用 Hessian 逆做补偿更新</span>
     <span className="figure-caption-source">图源：Frantar et al., <em>GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers</em>（arXiv:2210.17323）Figure 2</span>
   </figcaption>
 </figure>
@@ -147,7 +147,7 @@ GPTQ 也能做到 2-bit 甚至三值量化，但需要更细的粒度。论文�
 <figure className="my-6">
   <img src="./fig-3-spec-illustration.svg" alt="投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token</span>
+    <span className="figure-caption-main">图 3：投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token</span>
     <span className="figure-caption-source">图源：Leviathan, Kalman, Matias, <em>Fast Inference from Transformers via Speculative Decoding</em>（arXiv:2211.17192）Figure 1</span>
   </figcaption>
 </figure>
@@ -204,7 +204,7 @@ $$
 <figure className="my-6">
   <img src="./fig-4-spec-tokens.svg" alt="投机解码每次迭代的期望产出 token 数随接受率 α 的变化：γ 越大曲线越高，α 接近 0.9 时 γ=∞ 的曲线快速上升；Baseline 为普通解码每次 1 个 token" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">投机解码每次迭代的期望产出 token 数随接受率 α 的变化：γ 越大曲线越高，α 接近 0.9 时 γ=∞ 的曲线快速上升；Baseline 为普通解码每次 1 个 token</span>
+    <span className="figure-caption-main">图 4：投机解码每次迭代的期望产出 token 数随接受率 α 的变化：γ 越大曲线越高，α 接近 0.9 时 γ=∞ 的曲线快速上升；Baseline 为普通解码每次 1 个 token</span>
     <span className="figure-caption-source">图源：Leviathan, Kalman, Matias, <em>Fast Inference from Transformers via Speculative Decoding</em>（arXiv:2211.17192）Figure 2</span>
   </figcaption>
 </figure>

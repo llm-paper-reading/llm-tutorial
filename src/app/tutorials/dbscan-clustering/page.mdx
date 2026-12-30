@@ -15,12 +15,12 @@ export const metadata = tutorialMetadata("dbscan-clustering");
 <figure className="my-6">
   <img src="./dbscan-figure6.png" alt="DBSCAN 在三个人工数据集上的聚类结果：三个方框分别展示圆形簇、S 形与 2 形簇、以及含大量噪声的稀疏簇；不同点符号表示不同簇，稀疏小点为噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DBSCAN 在三个人工数据集上的聚类结果：database 1 是圆形簇，database 2 是 S 形与 2 形簇，database 3 含大量噪声；不同符号代表不同簇，稀疏点被判为噪声</span>
+    <span className="figure-caption-main">图 1：DBSCAN 在三个人工数据集上的聚类结果：database 1 是圆形簇，database 2 是 S 形与 2 形簇，database 3 含大量噪声；不同符号代表不同簇，稀疏点被判为噪声</span>
     <span className="figure-caption-source">图源：Martin Ester et al., <em>A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise</em>（KDD-96）Figure 6</span>
   </figcaption>
 </figure>
 
-## 三个角色：核心点、边界点、噪声
+## 一、三个角色：核心点、边界点、噪声
 
 DBSCAN 的全部判断都建立在一个概念上：**ε 邻域**。给定半径 $\varepsilon$，点 $p$ 的邻域是它周围距离不超过 $\varepsilon$ 的所有点：
 
@@ -40,7 +40,7 @@ $$
 
 两个参数分别控制两件事：$\varepsilon$ 决定「多远算邻居」，$\mathrm{MinPts}$ 决定「多少个邻居才算密集」。它们一起定义了什么叫「高密度」。
 
-## 密度可达与密度相连
+## 二、密度可达与密度相连
 
 只有「邻域里点够多」还不够，DBSCAN 需要把核心点**连成一片**。论文给了三层关系<Cite n={1} />：
 
@@ -50,7 +50,7 @@ $$
 
 一个 DBSCAN 簇，就是**密度相连点的最大集合**；不属于任何簇的点就是噪声<Cite n={1} />。这也解释了为什么簇可以是任意形状：只要密度沿着一条弯弯曲曲的路径连得上，它们就属于同一个簇，算法根本不关心「中心」在哪里。
 
-## 算法怎么跑
+## 三、算法怎么跑
 
 DBSCAN 用一个「从核心点向外扩散」的过程找出所有密度相连的点：
 
@@ -73,7 +73,7 @@ DBSCAN 用一个「从核心点向外扩散」的过程找出所有密度相连�
 
 复杂度方面，低维数据配合 R\*-tree、KD-tree 等空间索引时，通常接近 $O(n\log n)$；最坏情况（或高维下索引失效）是 $O(n^2)$。`scikit-learn` 的实现也提醒：当 `eps` 很大、`min_samples` 很小时，最坏内存复杂度是 $O(n^2)$<Cite n={[1,2,5]} />。
 
-## 亲手调 eps 和 minPts
+## 四、亲手调 eps 和 minPts
 
 下面的演示用了两个月亮加均匀噪声。拖动两个滑块，观察核心点、边界点、噪声点和簇数怎么变；点击任意点，还能看到它的 ε 邻域：
 
@@ -87,7 +87,7 @@ DBSCAN 用一个「从核心点向外扩散」的过程找出所有密度相连�
 - **minPts 太小**（如 2）：噪声点也容易凑够邻居，冒出很多小簇；
 - **minPts 太大**（如 8）：核心点门槛过高，稀疏区域被整片判成噪声。
 
-## 参数怎么选
+## 五、参数怎么选
 
 DBSCAN 只有两个参数，但它们对结果非常敏感。实践中常用的流程是：
 
@@ -125,7 +125,7 @@ plt.show()
 
 注意 `scikit-learn` 的 `min_samples` 把点自身也算进邻域，所以这里取 $k=\mathrm{MinPts}$ 与核心点条件是一致的<Cite n={5} />。
 
-## 用 scikit-learn 实现
+## 六、用 scikit-learn 实现
 
 `DBSCAN` 的接口和 K-means 很像，但多了一个重要约定：**噪声点的标签是 `-1`**，核心点的下标可以从 `core_sample_indices_` 拿到<Cite n={5} />：
 
@@ -191,7 +191,7 @@ plt.tight_layout()
 plt.show()
 `} />
 
-## 密度不均时：HDBSCAN 与 OPTICS
+## 七、密度不均时：HDBSCAN 与 OPTICS
 
 DBSCAN 有一个全局的 $\varepsilon$，这既是优点也是软肋：它假设**所有簇的密度差不多**。如果数据里同时有很密的簇和很稀疏的簇，同一个 ε 很难两头兼顾——调大就会把稀疏簇和噪声连起来，调小又会把密集簇切碎<Cite n={[3,5]} />。
 
@@ -202,7 +202,7 @@ DBSCAN 有一个全局的 $\varepsilon$，这既是优点也是软肋：它假�
 
 在 `scikit-learn` 里，`DBSCAN`、`HDBSCAN`、`OPTICS` 都有现成实现；`HDBSCAN` 从 1.3 版本开始加入核心 API<Cite n={[5,7]} />。
 
-## 和 K-means / GMM 对比
+## 八、和 K-means / GMM 对比
 
 | | K-means | GMM | DBSCAN |
 |---|---|---|---|
@@ -215,7 +215,7 @@ DBSCAN 有一个全局的 $\varepsilon$，这既是优点也是软肋：它假�
 
 一句话选型：**簇像团块、要速度 → K-means；要概率和椭圆 → GMM；形状不规则、有噪声、不想定 K → DBSCAN（密度不均就上 HDBSCAN）**。
 
-## 怎么评估
+## 九、怎么评估
 
 轮廓系数、Calinski-Harabasz、Davies-Bouldin 这些常用内部指标，大多默认「每个点都属于某个簇」，而且偏好紧凑、凸形的簇。DBSCAN 偏偏会留下一批噪声点，簇也可能又细又弯，直接套用这些指标容易得出误导性的结论<Cite n={6} />。
 
@@ -225,14 +225,14 @@ DBSCAN 有一个全局的 $\varepsilon$，这既是优点也是软肋：它假�
 - 或者使用专门为密度聚类设计的 **DBCV**（Density-Based Clustering Validation），它同时考虑簇内密度和簇间低密度分隔<Cite n={6} />；
 - 有真实标签时，用 ARI / NMI 评估聚类与标签的一致性。
 
-## 典型应用
+## 十、典型应用
 
 - **地理空间热点**：犯罪热点、POI、GPS 轨迹点的密度聚类，噪声天然对应孤立点；DBSCAN 最初就是为空间数据库设计的<Cite n={1} />。
 - **异常检测**：直接把 `labels_ == -1` 的点当作异常候选，不需要额外训练异常检测器。
 - **图像与点云分割**：把像素或三维点按颜色/坐标密度分组，能处理不规则区域。
 - **用户行为分群**：允许「不属于任何群体」的用户存在，比强行分群更贴近业务。
 
-## 常见问题 FAQ
+## 十一、常见问题 FAQ
 
 **Q：为什么所有点都变成了噪声？**
 通常是 `eps` 太小、`minPts` 太大，或者特征没有标准化。先用 k-距离图估一个 ε，再把 `minPts` 调低试一次；如果仍然全是噪声，检查距离度量是否适合当前特征。
@@ -252,7 +252,7 @@ DBSCAN 有一个全局的 $\varepsilon$，这既是优点也是软肋：它假�
 **Q：能预测新样本吗？**
 `DBSCAN` 是直推式（transductive）的：它在训练数据上给出标签，没有天然的「对新点预测」接口。新点可以按「是否落在某个核心点邻域」做规则分配；生产环境里更常见的是定期重跑聚类。
 
-## 动手作业
+## 十二、动手作业
 
 1. **扫参数**：把第一个例子的 `eps` 改成 0.10、0.15、0.25，记录簇数与噪声数，画出三张散点图。
 2. **看核心点**：用 `db.core_sample_indices_` 把核心点、边界点、噪声点用不同 marker 画出来，验证它们和 ε 邻域的关系。
@@ -268,7 +268,7 @@ DBSCAN 有一个全局的 $\varepsilon$，这既是优点也是软肋：它假�
 
 > 💡 下一篇可以接着看 [HDBSCAN](/tutorials/hdbscan)：它把 DBSCAN 的单一 ε 换成密度层级，用稳定性自动选簇，专门解决「不同簇密度差很多」的问题。
 
-## 延伸阅读
+## 十三、延伸阅读
 
 - **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[HDBSCAN](/tutorials/hdbscan)、[层次聚类](/tutorials/hierarchical-clustering)、[谱聚类](/tutorials/spectral-clustering)、[聚类算法全景](/tutorials/clustering-overview)。
 - **原始论文**：Ester et al. (1996) —— DBSCAN 的提出、核心/边界/噪声定义、k-距离启发式。

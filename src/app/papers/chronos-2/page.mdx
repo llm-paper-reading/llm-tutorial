@@ -53,7 +53,7 @@ $$
 <figure className="my-6">
   <img src="./fig1-pipeline.svg" alt="Chronos-2 完整推理管线：目标与协变量先做稳健缩放，加入时间索引与掩码元特征，切 patch 后由残差网络嵌入；Transformer 堆栈交替使用时间注意力与组注意力，最后由分位数头一次输出多个未来 patch 的分位数，再反缩放" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Chronos-2 完整管线：稳健缩放 → 元特征 → patch 嵌入 → 时间/组注意力交替 → 多 patch 分位数输出；下图放大展示了 tokenization 与两种注意力的分工</span>
+    <span className="figure-caption-main">图 1：Chronos-2 完整管线：稳健缩放 → 元特征 → patch 嵌入 → 时间/组注意力交替 → 多 patch 分位数输出；下图放大展示了 tokenization 与两种注意力的分工</span>
     <span className="figure-caption-source">图源：Ansari et al., <em>Chronos-2: From Univariate to Universal Forecasting</em>（arXiv:2510.15821）Figure 1</span>
   </figcaption>
 </figure>
@@ -115,7 +115,7 @@ Chronos-2 主模型 120M 参数，另有 28M 小模型。评估覆盖三个公�
 <figure className="my-6">
   <img src="./fig2-fev-winrates.svg" alt="fev-bench 前四名模型的成对胜率与技能分热力图：Chronos-2 对其余模型的胜率多在 70% 到 100% 之间，技能分也全面为正，括号内为 95% 置信区间" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">fev-bench 前四名的成对胜率（上）与技能分（下）：Chronos-2 对 TiRex、TimesFM-2.5、Toto-1.0 的胜率均显著高于 50%，技能分为正且置信区间不含 0</span>
+    <span className="figure-caption-main">图 2：fev-bench 前四名的成对胜率（上）与技能分（下）：Chronos-2 对 TiRex、TimesFM-2.5、Toto-1.0 的胜率均显著高于 50%，技能分为正且置信区间不含 0</span>
     <span className="figure-caption-source">图源：Ansari et al., <em>Chronos-2: From Univariate to Universal Forecasting</em>（arXiv:2510.15821）Figure 2</span>
   </figcaption>
 </figure>
@@ -140,7 +140,7 @@ GIFT-Eval 与 Chronos Benchmark II 上，Chronos-2 同样在 WQL 和 MASE 两种
 <figure className="my-6">
   <img src="./fig6-energy-icl.svg" alt="德国电价预测案例：最上方为单变量预测，第二行为使用 Ampirion 负荷与风光出力协变量的 ICL 预测，下方两条为协变量本身；ICL 预测更贴合真实电价的拐点" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">德国电价（EPF-DE）案例：单变量预测（第一行）与使用负荷、风光出力协变量的 ICL 预测（第二行）；阴影为 80% 预测区间，竖虚线为预测起点</span>
+    <span className="figure-caption-main">图 3：德国电价（EPF-DE）案例：单变量预测（第一行）与使用负荷、风光出力协变量的 ICL 预测（第二行）；阴影为 80% 预测区间，竖虚线为预测起点</span>
     <span className="figure-caption-source">图源：Ansari et al., <em>Chronos-2: From Univariate to Universal Forecasting</em>（arXiv:2510.15821）Figure 6</span>
   </figcaption>
 </figure>

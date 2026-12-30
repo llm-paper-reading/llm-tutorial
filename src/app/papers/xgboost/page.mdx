@@ -1,0 +1,219 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# XGBoost：可扩展的梯度提升树系统
+
+2016 年的这篇 KDD 论文把一个统计学方法做成了工业级系统。梯度提升树（GBDT）在表格数据上一直很强，但真正让它成为 Kaggle 与工业界默认基线的，是 XGBoost 对「目标函数 + 系统实现」的统一处理。论文称，2015 年 Kaggle 的 29 个冠军方案里有 17 个使用了 XGBoost，其中 8 个只用了它；KDDCup 2015 前十名队伍全部使用了 XGBoost<Cite n={1} />。
+
+> 📌 前置：[决策树](/tutorials/decision-tree)（信息增益与递归划分）、[集成学习：随机森林与提升](/tutorials/ensemble-learning)（Bagging 与 Boosting 的差异）；若想先补监督学习框架，可看[监督学习](/tutorials/sections/supervised-learning)。本文默认你了解「一棵回归树如何拟合数据」，重点放在 XGBoost 如何把 boosting 写成可优化的目标，以及如何把它做成可扩展系统。
+
+论文把贡献归纳为四点<Cite n={1} />：一个端到端可扩展的梯度提升树系统；一个带理论保证的加权分位数草图（weighted quantile sketch）；一个面向稀疏数据的感知算法；以及面向外存学习的缓存感知块结构。
+
+## 一、动机：GBDT 的精度与扩展性矛盾
+
+梯度提升的加法模型并不新鲜：从 Friedman 的 GBM 开始，Boosting 就被写成「逐步拟合负梯度、把许多弱学习器加成一个强模型」<Cite n={[2,5]} />。它的优势在表格数据上尤其明显：对特征缩放不敏感、能自动做非线性交互、训练与推理都便宜。
+
+但已有实现有几个共同的瓶颈<Cite n={1} />：
+
+- **精确贪心代价高**：每次分裂都要对每个特征排序并扫描全部样本，复杂度随样本数增长；
+- **内存放不下就只能采样**：大数据下要么下采样、要么放弃精确切分；
+- **稀疏输入没有统一处理**：缺失值、零值、one-hot 编码各自需要插补或特殊逻辑；
+- **单机、外存、分布式是几套不同的代码**：很难在同一套算法里同时覆盖。
+
+XGBoost 的出发点不是发明一个新的 boosting 变体，而是把「目标函数怎么写」和「系统怎么实现」放在一起设计：同一套结构分数既能驱动精确贪心，也能驱动近似分位数切分；同一套列块结构既能并行、又能缓存、还能外存与分布式<Cite n={1} />。
+
+## 二、正则化目标与结构分数
+
+给定数据集 $D=\{(\mathbf{x}_i,y_i)\}$（$|\mathcal{D}|=n$，$\mathbf{x}_i\in\mathbb{R}^m$，$y_i\in\mathbb{R}$），树集成模型是 $K$ 棵回归树的加和<Cite n={1} />：
+
+$$
+\hat{y}_i=\phi(\mathbf{x}_i)=\sum_{k=1}^{K} f_k(\mathbf{x}_i),\qquad f_k\in\mathcal{F}
+$$
+
+其中 $\mathcal{F}=\{f(\mathbf{x})=w_{q(\mathbf{x})}\}$，$q$ 把样本映射到叶子编号，$w$ 是叶子权重<Cite n={1} />。XGBoost 的目标函数在训练损失之外显式加入正则项<Cite n={1} />：
+
+$$
+\mathcal{L}(\phi)=\sum_i l(\hat{y}_i,y_i)+\sum_k \Omega(f_k),\qquad
+\Omega(f)=\gamma T+\frac{1}{2}\lambda\lVert w\rVert^2
+$$
+
+$\gamma T$ 惩罚叶子数、$\frac{1}{2}\lambda\lVert w\rVert^2$ 惩罚叶子权重，前者控制树的结构复杂度，后者把叶子值往 0 拉<Cite n={1} />。这一点和传统 GBDT 不同：正则化不是事后剪枝，而是目标函数的一部分（可对照[过拟合与正则化](/tutorials/overfitting-regularization)）。
+
+训练采用加法方式：第 $t$ 轮加入 $f_t$，把损失做二阶泰勒展开<Cite n={1} />：
+
+$$
+\tilde{\mathcal{L}}^{(t)}=\sum_{i=1}^{n}\left[g_i f_t(\mathbf{x}_i)+\frac{1}{2}h_i f_t^2(\mathbf{x}_i)\right]+\Omega(f_t)
+$$
+
+其中 $g_i=\partial_{\hat{y}^{(t-1)}} l(y_i,\hat{y}^{(t-1)})$、$h_i=\partial^2_{\hat{y}^{(t-1)}} l(y_i,\hat{y}^{(t-1)})$ 是损失函数在当前预测上的一阶、二阶梯度<Cite n={1} />。
+
+固定一棵树的结构 $q$，对叶子权重求导可得最优权重<Cite n={1} />：
+
+$$
+w_j^*=-\frac{\sum_{i\in I_j} g_i}{\sum_{i\in I_j} h_i+\lambda}
+$$
+
+代回目标，得到只依赖树结构的**结构分数**<Cite n={1} />：
+
+$$
+\tilde{\mathcal{L}}^{(t)}(q)=-\frac{1}{2}\sum_{j=1}^{T}
+\frac{\left(\sum_{i\in I_j} g_i\right)^2}{\sum_{i\in I_j} h_i+\lambda}+\gamma T
+$$
+
+分数越小，结构越好。它把「这棵树好不好」从启发式变成了一个可直接比较的数值——这也是 XGBoost 能同时驱动精确与近似切分的关键<Cite n={1} />。
+
+一次分裂的增益就是「左右子节点分数之和 − 父节点分数 − 新叶子的正则代价」<Cite n={1} />：
+
+$$
+\mathcal{L}_{\text{split}}=\frac{1}{2}\left[
+\frac{\left(\sum_{i\in I_L} g_i\right)^2}{\sum_{i\in I_L} h_i+\lambda}
++\frac{\left(\sum_{i\in I_R} g_i\right)^2}{\sum_{i\in I_R} h_i+\lambda}
+-\frac{\left(\sum_{i\in I} g_i\right)^2}{\sum_{i\in I} h_i+\lambda}
+\right]-\gamma
+$$
+
+<figure className="my-6">
+  <img src="./fig-1-ensemble.svg" alt="树集成模型：两棵回归树分别按年龄、是否每天使用电脑分裂，样本落到叶子后把叶子权重相加，得到最终预测" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：树集成模型：给定样本的最终预测是各棵树预测之和；样本按树的分裂规则落到叶子，叶子权重相加得到输出</span>
+    <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 1</span>
+  </figcaption>
+</figure>
+
+<figure className="my-6">
+  <img src="./fig-2-structure-score.svg" alt="结构分数计算：左侧列出每个样本的一阶与二阶梯度，右侧树把样本按叶子分组，叶子内梯度求和后代入结构分数公式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：结构分数计算：把每个样本的一阶/二阶梯度按叶子分组求和，代入式 (6) 即可比较不同树结构的好坏；$G_j$、$H_j$ 分别是叶子 $j$ 的梯度和与二阶梯度和</span>
+    <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 2</span>
+  </figcaption>
+</figure>
+
+除了目标函数，XGBoost 还用了两个经典的正则化手段：shrinkage（每棵树乘学习率）和列采样（每次分裂只考虑一部分特征）<Cite n={1} />。
+
+## 三、切分查找：精确、近似与加权分位数
+
+有了结构分数，剩下的是「怎么找到最好的分裂」。论文给了两套算法<Cite n={1} />。
+
+**精确贪心**（Algorithm 1）对每个特征先排序，再线性扫描所有可能切分，取增益最大者。它的复杂度主要花在排序上，且必须把整个数据集放进内存<Cite n={1} />。
+
+**近似算法**（Algorithm 2）先按特征分布的分位数提出候选切分点，把连续值分到桶里，再在桶上聚合梯度统计。候选点可以全局提议一次（global），也可以在每次分裂后重新提议（local）；局部提议需要更少的候选点，对深树更合适<Cite n={1} />。
+
+这里的关键理论难点是**加权分位数**：每个样本的权重是 $h_i$，标签是 $g_i/h_i$，目标等价于加权平方损失。已有的 GK 分位数草图不支持带权数据<Cite n={1} />。XGBoost 提出一个带理论保证的加权分位数草图：定义秩函数
+
+$$
+r_k(z)=\frac{1}{\sum_{(x,h)\in D_k} h}\sum_{(x,h)\in D_k,\,x<z} h
+$$
+
+并给出 merge / prune 操作与误差界（附录 A）<Cite n={1} />。论文称，据其所知这是第一个能处理加权分位数的草图方法<Cite n={1} />。这让「近似切分」从经验启发式变成了有误差保证的算法。
+
+## 四、稀疏感知：默认方向与 50× 加速
+
+真实数据的稀疏来源有三类：缺失值、零值、one-hot 编码<Cite n={1} />。XGBoost 不需要插补或展开，而是让每个树节点学一个**默认方向**：当样本在某个特征上缺失时，就把它分配到默认的左或右分支<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-4-default-direction.svg" alt="带默认方向的树结构：样本在 age 或 gender 上缺失时，按节点学到的 default 方向进入左或右分支" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 3：带默认方向的树结构：当样本在某个特征上缺失时，按节点学到的默认方向分配到左或右分支</span>
+    <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 4</span>
+  </figcaption>
+</figure>
+
+对应的稀疏感知算法（Algorithm 3）只遍历非缺失样本，并分别枚举「缺失样本走左」与「走右」两种情况，取增益更大的方向作为默认方向<Cite n={1} />。复杂度只与非缺失样本数成正比，因此稀疏数据不会因为大量缺失值而变慢<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-5-sparsity-speedup.svg" alt="稀疏感知算法在 Allstate-10K 上的加速：蓝色稀疏感知版每棵树耗时随线程数下降，红色朴素版明显更高；稀疏感知版快 50 倍以上" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 4：稀疏感知算法的加速：Allstate-10K 上，稀疏感知版（蓝）与朴素版（红）每棵树耗时随线程数变化；稀疏感知版快 50 倍以上</span>
+    <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 5</span>
+  </figcaption>
+</figure>
+
+论文在 Allstate-10K 上对比了稀疏感知与朴素实现：稀疏感知算法比朴素版本快 50 倍以上<Cite n={1} />。背后的原因很直接——朴素实现要显式处理缺失值或把 one-hot 展开成稠密矩阵，而稀疏感知只在非缺失项上计算。
+
+## 五、系统设计：列块、缓存、外存与分布式
+
+算法之外，论文花了大量篇幅讲系统。核心数据结构是**列块**（column block）：把数据按列存成压缩稀疏列（CSC）格式，每个特征列预先排好序，分裂查找就变成对排序后列的线性扫描<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-6-block-structure.svg" alt="列块结构：把每个特征列预先排序后存成块，输入布局按列组织，分裂查找变成对排序后列的线性扫描" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 5：列块结构：把每个特征列预先排序后存成块，分裂查找变成对排序后列的线性扫描</span>
+    <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 6</span>
+  </figcaption>
+</figure>
+
+列块带来的复杂度收益是数量级的：精确算法从 $O(Kd\lVert\mathbf{x}\rVert_0\log n)$ 降到 $O(Kd\lVert\mathbf{x}\rVert_0+\lVert\mathbf{x}\rVert_0\log n)$，近似算法从 $O(Kd\lVert\mathbf{x}\rVert_0\log q)$ 降到 $O(Kd\lVert\mathbf{x}\rVert_0+\lVert\mathbf{x}\rVert_0\log B)$<Cite n={1} />。
+
+**缓存感知**：按行访问梯度统计是不连续的，容易 cache miss。XGBoost 把梯度统计预取到线程内部缓冲区，再批量累加，把「读-改-写」依赖变成更长的流水；在 10M 规模的数据集上，缓存感知版比朴素版快约 2 倍<Cite n={1} />。块大小取 $2^{16}$ 个样本，用于平衡缓存与并行<Cite n={1} />。
+
+**外存**：数据放不进内存时，XGBoost 把数据分成多个块，每块压缩后放在磁盘上，用独立线程预取。块压缩按列进行，行索引用 16 位整数存偏移，论文报告约 26%–29% 的压缩率；块分片则把数据分散到多块磁盘，提高读吞吐<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-11-out-of-core.svg" alt="外存方法对比：Criteo 数据上，基础实现、块压缩与压缩加分片三种方法的每棵树耗时随训练样本数变化；压缩约 3 倍、分片再约 2 倍加速" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 6：外存方法对比：Criteo 数据上，块压缩与分片相对基础实现的耗时；压缩约 3 倍、分片再约 2 倍加速，最终单机处理 17 亿样本</span>
+    <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 11</span>
+  </figcaption>
+</figure>
+
+<figure className="my-6">
+  <img src="./fig-12-distributed.svg" alt="分布式系统对比：32 节点 EC2 上，XGBoost 与 Spark MLlib、H2O 的端到端时间（上）与每轮迭代时间（下），XGBoost 曲线明显更低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 7：分布式系统对比：32 节点 EC2 上，XGBoost 与 Spark MLlib、H2O 的端到端时间（上）与每轮迭代时间（下）</span>
+    <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 12</span>
+  </figcaption>
+</figure>
+
+**分布式**：XGBoost 的分布式版本基于 rabit 做 allreduce，支持 Hadoop、MPI、Spark、Flink 等运行时<Cite n={1} />。论文报告，在 32 节点的 EC2 集群上，XGBoost 每轮迭代比 Spark MLlib 快 10 倍以上，比 H2O 的优化版快 2.2 倍；4 台机器就能处理 17 亿样本，扩展接近线性<Cite n={1} />。
+
+## 六、实验：从 Higgs-1M 到 17 亿样本
+
+论文在四个数据集上做端到端评估<Cite n={1} />：Allstate（10M 样本、4227 个特征，保险理赔分类）、Higgs Boson（10M、28，事件分类）、Yahoo LTRC（473K、700，学习排序）、Criteo（17 亿、67，点击率预测）。除特别说明外，默认最大深度 8、学习率 0.1、不做列采样<Cite n={1} />。
+
+在 Higgs-1M 上用 500 棵树比较精确贪心实现（Table 3）<Cite n={1} />：
+
+| 方法 | 每棵树耗时 | 测试 AUC |
+|---|---|---|
+| XGBoost | 0.6841 s | 0.8304 |
+| XGBoost（colsample=0.5） | 0.6401 s | 0.8245 |
+| scikit-learn | 28.51 s | 0.8302 |
+| R gbm | 1.032 s | 0.6224 |
+
+XGBoost 与 scikit-learn 的精度接近，但 XGBoost 快 10 倍以上；R gbm 在这组设置下精度明显更低<Cite n={1} />。
+
+在 Yahoo LTRC 上（Table 4）<Cite n={1} />：XGBoost 精确版 0.826 s、NDCG@10 0.7892；列采样版 0.506 s、0.7913；pGBRT 2.576 s、0.7915。这里列采样既提速也略微提升排序指标<Cite n={1} />。
+
+外存实验在 Criteo 的 17 亿样本上进行：块压缩带来约 3 倍加速，分片再带来约 2 倍加速，最终单机可以处理全部 17 亿样本<Cite n={1} />（Figure 11）。分布式实验在 32 个 EC2 节点上进行，XGBoost 的端到端时间与每轮迭代时间都明显低于 Spark MLlib 与 H2O，并且能用 4 台机器处理完整 17 亿数据<Cite n={1} />（Figure 12）。
+
+> ⚠️ 这些都是 2016 年的硬件与实现结果，和今天的 LightGBM / CatBoost / GPU 版本不在同一口径，不能直接横向排名；它们说明的是「同一算法在不同系统层上的可扩展性」。
+
+## 七、影响、边界与后续
+
+XGBoost 的影响不只是「一个更快的 GBDT」<Cite n={1} />：它把「目标函数的二阶近似 + 显式正则」变成了可复用、可扩展的系统抽象，后续的 LightGBM 用直方图、leaf-wise 生长、GOSS 与 EFB 继续压缩训练成本<Cite n={3} />，CatBoost 则用有序提升与类别特征处理解决另一类偏差<Cite n={4} />。在表格数据上，GBDT 系列至今仍是常用的强基线。
+
+它的边界也要说清楚<Cite n={1} />：
+
+- 精确贪心仍然需要对每个特征排序，样本量极大时还是要用近似或外存；
+- 近似切分有误差，候选点数量与精度需要权衡；
+- 默认超参不是万能的，深度、学习率、正则系数仍要按数据调；
+- 这篇论文的系统实现是 CPU 版本，没有涉及 GPU 训练；2016 年的 benchmark 与今天的硬件不可直接比较。
+
+读这篇论文的建议顺序：先抓住 Eq. (5)(6)(7) 的结构分数，理解「为什么一棵树的好坏可以写成一个数」；再看第 3、4、5 节如何把这个数落到近似分位数、稀疏感知和系统层。这样读，XGBoost 就不是一堆工程技巧，而是一条从目标函数到分布式实现的完整链路。
+
+## 小结
+
+XGBoost 的核心遗产是一个统一的视角：**把 boosting 写成带正则的目标函数，再用结构分数驱动切分**。精确与近似、稠密与稀疏、单机与外存/分布式，都只是同一个结构分数在不同约束下的实现。理解了这一点，再看 LightGBM、CatBoost 乃至今天的梯度提升实现，都是在同一张图上做工程取舍。
+
+## 参考资料
+
+<References>
+1. Tianqi Chen, Carlos Guestrin (2016). *XGBoost: A Scalable Tree Boosting System*. KDD 2016. arXiv: [1603.02754](https://arxiv.org/abs/1603.02754), DOI: [10.1145/2939672.2939785](https://doi.org/10.1145/2939672.2939785). —— 本文主论文：正则化目标、结构分数、加权分位数草图、稀疏感知、系统设计与全部实验数字。
+2. Jerome H. Friedman (2001). *Greedy Function Approximation: A Gradient Boosting Machine*. Annals of Statistics, 29(5):1189–1232. DOI: [10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451). —— 梯度提升的奠基工作，XGBoost 的加法模型与二阶近似都建立在这一框架上。
+3. Guolin Ke, Qi Meng, Thomas Finley, et al. (2017). *LightGBM: A Highly Efficient Gradient Boosting Decision Tree*. NeurIPS 2017. [论文页](https://proceedings.neurips.cc/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html). —— 直方图算法、leaf-wise 生长、GOSS 与 EFB 的后续高效实现。
+4. Liudmila Prokhorenkova, Gleb Gusev, Aleksandr Vorobev, Anna Veronika Dorogush, Andrey Gulin (2018). *CatBoost: unbiased boosting with categorical features*. NeurIPS 2018. arXiv: [1706.09516](https://arxiv.org/abs/1706.09516). —— 有序提升与类别特征处理的另一条工程路线。
+5. Trevor Hastie, Robert Tibshirani, Jerome Friedman (2009). *The Elements of Statistical Learning* (2nd ed.). Springer. [作者页面](https://web.stanford.edu/~hastie/ElemStatLearn/). —— 第 10 章系统讲 boosting 与加法模型，站内资源页也收录。
+</References>

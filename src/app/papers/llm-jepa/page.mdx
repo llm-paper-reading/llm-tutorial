@@ -24,7 +24,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-2-two-views.svg" alt="LLM-JEPA 的视图构造：左侧为 JEPA 目标，Text 与 Code 分别编码后，由预测器把 Text 表征映射到 Code 表征并计算距离；右侧为 NL-RX 与 Spider 中 Text/Code 两个视图的示例" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">LLM-JEPA 的视图构造：左侧为 JEPA 目标，Text 与 Code 分别编码后，由预测器把 Text 表征映射到 Code 表征并计算距离；右侧为 NL-RX 与 Spider 中 Text/Code 两个视图的示例</span>
+    <span className="figure-caption-main">图 1：LLM-JEPA 的视图构造：左侧为 JEPA 目标，Text 与 Code 分别编码后，由预测器把 Text 表征映射到 Code 表征并计算距离；右侧为 NL-RX 与 Spider 中 Text/Code 两个视图的示例</span>
     <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA: Large Language Models Meet Joint Embedding Predictive Architectures</em>（arXiv:2509.14252）Figure 2</span>
   </figcaption>
 </figure>
@@ -130,7 +130,7 @@ LLM-JEPA 的定位不同<Cite n={[1,8]} />：
 <figure className="my-6">
   <img src="./fig-3-singular-loss.svg" alt="左：Enc(Text) 与 Enc(Code) 之差的前 100 个奇异值，LLM-JEPA 的曲线比基线与普通微调低几个数量级；右：普通微调的 NTP 损失与 LLM-JEPA 的 NTP/JEPA 损失，基线中 JEPA 损失保持高位，LLM-JEPA 中持续下降" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：Enc(Text) 与 Enc(Code) 之差的前 100 个奇异值，LLM-JEPA 的曲线比基线与普通微调低几个数量级；右：普通微调的 NTP 损失与 LLM-JEPA 的 NTP/JEPA 损失，基线中 JEPA 损失保持高位，LLM-JEPA 中持续下降</span>
+    <span className="figure-caption-main">图 2：左：Enc(Text) 与 Enc(Code) 之差的前 100 个奇异值，LLM-JEPA 的曲线比基线与普通微调低几个数量级；右：普通微调的 NTP 损失与 LLM-JEPA 的 NTP/JEPA 损失，基线中 JEPA 损失保持高位，LLM-JEPA 中持续下降</span>
     <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA</em>（arXiv:2509.14252）Figure 3</span>
   </figcaption>
 </figure>
@@ -147,7 +147,7 @@ JEPA 项到底改变了什么？论文从两个角度检查表征<Cite n={1} />�
 <figure className="my-6">
   <img src="./fig-4-tsne.png" alt="Text 与 Code 表征的 t-SNE：(a) 普通 NTP 微调把原本的结构打散；(b) LLM-JEPA 微调后，Text 与 Code 形成清晰、连续的结构，两个视图的对应关系更稳定" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Text 与 Code 表征的 t-SNE：(a) 普通 NTP 微调把原本的结构打散；(b) LLM-JEPA 微调后，Text 与 Code 形成清晰、连续的结构，两个视图的对应关系更稳定</span>
+    <span className="figure-caption-main">图 3：Text 与 Code 表征的 t-SNE：(a) 普通 NTP 微调把原本的结构打散；(b) LLM-JEPA 微调后，Text 与 Code 形成清晰、连续的结构，两个视图的对应关系更稳定</span>
     <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA</em>（arXiv:2509.14252）Figure 4</span>
   </figcaption>
 </figure>
@@ -240,7 +240,7 @@ LLM-JEPA 最大的工程成本是训练时多一次前向，约等于 **2 倍计
 <figure className="my-6">
   <img src="./fig-5-loss-dropout.svg" alt="相同 PFLOPs 下的准确率：LLM-JEPA 在相同算力下比基线收敛更快；随机丢弃 JEPA 损失（LD=0.5）并提高 λ 后，在相同算力预算下进一步超过不丢弃的 LLM-JEPA" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">相同 PFLOPs 下的准确率：LLM-JEPA 在相同算力下比基线收敛更快；随机丢弃 JEPA 损失（LD=0.5）并提高 λ 后，在相同算力预算下进一步超过不丢弃的 LLM-JEPA</span>
+    <span className="figure-caption-main">图 4：相同 PFLOPs 下的准确率：LLM-JEPA 在相同算力下比基线收敛更快；随机丢弃 JEPA 损失（LD=0.5）并提高 λ 后，在相同算力预算下进一步超过不丢弃的 LLM-JEPA</span>
     <span className="figure-caption-source">图源：Huang, LeCun &amp; Balestriero, <em>LLM-JEPA</em>（arXiv:2509.14252）Figure 5</span>
   </figcaption>
 </figure>

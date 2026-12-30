@@ -24,7 +24,7 @@ Balestriero 与 LeCun 的这篇论文把 PRH 改写成 JEPA 上的定理，并�
 <figure className="my-6">
   <img src="./fig1-platonic-theorem.svg" alt="左：世界状态 z 分别渲染为图像与文本；当 JEPA 的正样本对是同一场景的两张照片或两条描述时，图像 JEPA 与文本 JEPA 学到的表征只差一个旋转；坏视图与下一词预测只能部分对齐。右：文本模型在 WIT-1024 基准上与 DINOv2 的对齐随训练样本变化，good-view JEPA 用 21.6M 样本达到下一词预测 900M 样本的对齐水平，并在 900M 样本时达到 .184，高于 Qwen2.5-72B 与 Llama-3-70B" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：世界状态 z 分别渲染为图像与文本；当 JEPA 的正样本对是同一场景的两张照片或两条描述时，图像 JEPA 与文本 JEPA 学到的表征只差一个旋转；坏视图与下一词预测只能部分对齐。右：文本模型在 WIT-1024 基准上与 DINOv2 的对齐随训练样本变化，good-view JEPA 用 21.6M 样本达到下一词预测 900M 样本的对齐水平，并在 900M 样本时达到 .184，高于 Qwen2.5-72B 与 Llama-3-70B</span>
+    <span className="figure-caption-main">图 1：左：世界状态 z 分别渲染为图像与文本；当 JEPA 的正样本对是同一场景的两张照片或两条描述时，图像 JEPA 与文本 JEPA 学到的表征只差一个旋转；坏视图与下一词预测只能部分对齐。右：文本模型在 WIT-1024 基准上与 DINOv2 的对齐随训练样本变化，good-view JEPA 用 21.6M 样本达到下一词预测 900M 样本的对齐水平，并在 900M 样本时达到 .184，高于 Qwen2.5-72B 与 Llama-3-70B</span>
     <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 1</span>
   </figcaption>
 </figure>
@@ -166,7 +166,7 @@ $$
 <figure className="my-6">
   <img src="./fig3-good-bad-views.svg" alt="四类正样本对把哪些观测连在一起：good views 连接同一场景的所有描述且从不跨场景；弱坏视图主要把描述连到自身，只有损坏重叠时才连到别的描述，需要稠密数据；强坏视图跨场景重合，无论数据多少都会混合场景；下一词预测把前缀与续写相连，并通过高频 token 跨场景溢出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">四类正样本对把哪些观测连在一起：good views 连接同一场景的所有描述且从不跨场景；弱坏视图主要把描述连到自身，只有损坏重叠时才连到别的描述，需要稠密数据；强坏视图跨场景重合，无论数据多少都会混合场景；下一词预测把前缀与续写相连，并通过高频 token 跨场景溢出</span>
+    <span className="figure-caption-main">图 2：四类正样本对把哪些观测连在一起：good views 连接同一场景的所有描述且从不跨场景；弱坏视图主要把描述连到自身，只有损坏重叠时才连到别的描述，需要稠密数据；强坏视图跨场景重合，无论数据多少都会混合场景；下一词预测把前缀与续写相连，并通过高频 token 跨场景溢出</span>
     <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 3</span>
   </figcaption>
 </figure>
@@ -265,7 +265,7 @@ $$
 <figure className="my-6">
   <img src="./fig9-good-views-scale.svg" alt="good views 随数据与编码器规模变化：左图为文本 JEPA 在 WIT-1024 上与 DINOv2 的互 10-NN，随网图文本从 2M 增到 940M，good-view JEPA 在每一档都高于 bad-view 与下一词预测；中图为 Flickr 单旋转 R@1；右图为在相同 50M 文本上训练的文本 JEPA 与不同图像编码器的对齐，good views 在每个图像编码器下都最好" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">good views 随数据与编码器规模变化：左图为文本 JEPA 在 WIT-1024 上与 DINOv2 的互 10-NN，随网图文本从 2M 增到 940M，good-view JEPA 在每一档都高于 bad-view 与下一词预测；中图为 Flickr 单旋转 R@1；右图为在相同 50M 文本上训练的文本 JEPA 与不同图像编码器的对齐，good views 在每个图像编码器下都最好</span>
+    <span className="figure-caption-main">图 3：good views 随数据与编码器规模变化：左图为文本 JEPA 在 WIT-1024 上与 DINOv2 的互 10-NN，随网图文本从 2M 增到 940M，good-view JEPA 在每一档都高于 bad-view 与下一词预测；中图为 Flickr 单旋转 R@1；右图为在相同 50M 文本上训练的文本 JEPA 与不同图像编码器的对齐，good views 在每个图像编码器下都最好</span>
     <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 9</span>
   </figcaption>
 </figure>
@@ -273,7 +273,7 @@ $$
 <figure className="my-6">
   <img src="./fig11-scaling-law.svg" alt="对齐的缩放定律：横轴为训练样本数，纵轴为与 DINOv2 的 Flickr R@1，颜色表示 good views 的比例 q；圆点为拟合所用的 run，菱形为训练前预测的 run；每条曲线在对数样本轴上近似线性，q 越大斜率越陡，定律在拟合范围外会高估 good-view run" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">对齐的缩放定律：横轴为训练样本数，纵轴为与 DINOv2 的 Flickr R@1，颜色表示 good views 的比例 q；圆点为拟合所用的 run，菱形为训练前预测的 run；每条曲线在对数样本轴上近似线性，q 越大斜率越陡，定律在拟合范围外会高估 good-view run</span>
+    <span className="figure-caption-main">图 4：对齐的缩放定律：横轴为训练样本数，纵轴为与 DINOv2 的 Flickr R@1，颜色表示 good views 的比例 q；圆点为拟合所用的 run，菱形为训练前预测的 run；每条曲线在对数样本轴上近似线性，q 越大斜率越陡，定律在拟合范围外会高估 good-view run</span>
     <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>Proving and Improving the Platonic Representation Hypothesis with JEPAs</em>（arXiv:2610.39302）Figure 11</span>
   </figcaption>
 </figure>

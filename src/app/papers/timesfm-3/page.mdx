@@ -46,7 +46,7 @@ token 经过输入 residual block 后进入 Transformer 栈，注意力在二维
 <figure className="my-6">
   <img src="./architecture.webp" alt="TimesFM-3 架构：T1/T2 是目标序列，P1 是历史协变量，F1 是未来动态协变量；每条序列按 32 点切 patch，F1 的 token 拼接未来 patch；因果时间注意力与全变量注意力交替，horizon 用 mask 占位，一次输出所有目标的分位数预测" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TimesFM-3 架构：目标、历史协变量、未来协变量三类 token 进入交替的因果时间注意力与全变量注意力，horizon 用 mask 占位，一次前向输出预测</span>
+    <span className="figure-caption-main">图 1：TimesFM-3 架构：目标、历史协变量、未来协变量三类 token 进入交替的因果时间注意力与全变量注意力，horizon 用 mask 占位，一次前向输出预测</span>
     <span className="figure-caption-source">图源：Google Research Blog, <em>TimesFM-3: A zero-shot foundation model for multivariate forecasting</em>（2026-08-31）</span>
   </figcaption>
 </figure>
@@ -65,7 +65,7 @@ token 经过输入 residual block 后进入 Transformer 栈，注意力在二维
 <figure className="my-6">
   <img src="./promotions.png" alt="冰淇淋销量示例：灰色为观测销量，橙色点为促销日；红色单变量预测看不到未来促销，蓝色多变量预测使用促销 schedule，在每个促销日出现约 20% 的销量抬升" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">促销场景：红色单变量预测忽略未来促销；蓝色多变量预测把促销 schedule 作为未来协变量，在促销日给出约 20% 的销量抬升</span>
+    <span className="figure-caption-main">图 2：促销场景：红色单变量预测忽略未来促销；蓝色多变量预测把促销 schedule 作为未来协变量，在促销日给出约 20% 的销量抬升</span>
     <span className="figure-caption-source">图源：Google Research Blog, <em>TimesFM-3: A zero-shot foundation model for multivariate forecasting</em>（2026-08-31）</span>
   </figcaption>
 </figure>
@@ -84,7 +84,7 @@ token 经过输入 residual block 后进入 Transformer 栈，注意力在二维
 <figure className="my-6">
   <img src="./gift-eval.png" alt="Gift-Eval 平均排名散点：横轴为点预测平均排名，纵轴为概率预测平均排名，越低越好；TimesFM-3 位于左下角，单变量模式也已优于其他基础模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Gift-Eval：TimesFM-3（星标）在点预测和概率预测平均排名上都最低；单变量模式也已领先多数基础模型</span>
+    <span className="figure-caption-main">图 3：Gift-Eval：TimesFM-3（星标）在点预测和概率预测平均排名上都最低；单变量模式也已领先多数基础模型</span>
     <span className="figure-caption-source">图源：Google Research Blog, <em>TimesFM-3</em>（2026-08-31）</span>
   </figcaption>
 </figure>
@@ -92,7 +92,7 @@ token 经过输入 residual block 后进入 Transformer 栈，注意力在二维
 <figure className="my-6">
   <img src="./fev-bench.png" alt="FEV-Bench 平均排名散点：TimesFM-3 位于左下角，点预测与概率预测平均排名均最低，优于 TimesFM-2.5、Toto-2.0、TiRex、Chronos-2 等" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">FEV-Bench：TimesFM-3 在点预测和概率预测平均排名上都最低，单变量模式也优于 Chronos-2 等基线</span>
+    <span className="figure-caption-main">图 4：FEV-Bench：TimesFM-3 在点预测和概率预测平均排名上都最低，单变量模式也优于 Chronos-2 等基线</span>
     <span className="figure-caption-source">图源：Google Research Blog, <em>TimesFM-3</em>（2026-08-31）</span>
   </figcaption>
 </figure>
@@ -100,7 +100,7 @@ token 经过输入 residual block 后进入 Transformer 栈，注意力在二维
 <figure className="my-6">
   <img src="./time-bench.png" alt="Time 基准平均排名散点：TimesFM-3 位于左下角，点预测和概率预测平均排名最低，单变量模式优于 Toto-2.0、Chronos-2 等" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Time 基准：TimesFM-3 同样取得最低平均排名；多变量模式进一步提升，单变量模式本身已很有竞争力</span>
+    <span className="figure-caption-main">图 5：Time 基准：TimesFM-3 同样取得最低平均排名；多变量模式进一步提升，单变量模式本身已很有竞争力</span>
     <span className="figure-caption-source">图源：Google Research Blog, <em>TimesFM-3</em>（2026-08-31）</span>
   </figcaption>
 </figure>

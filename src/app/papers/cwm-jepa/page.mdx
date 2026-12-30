@@ -15,7 +15,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-boat.svg" alt="论文首页的船与洋流示意：左上为输入帧，中间两幅曲线分别给出到中心距离与航向偏移随备选航向的变化；灰色点为洋流可能造成的各种未来，黑菱形为实际观测结果，绿色为普通 JEPA 的平均预测，橙色为反事实世界模型的预测；右侧为实际观测帧与「如果当时转向 −126°」的真实反事实帧" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">论文首页的船与洋流示意：左上为输入帧，中间两幅曲线分别给出到中心距离与航向偏移随备选航向的变化；灰色点为洋流可能造成的各种未来，黑菱形为实际观测结果，绿色为普通 JEPA 的平均预测，橙色为反事实世界模型的预测；右侧为实际观测帧与「如果当时转向 −126°」的真实反事实帧</span>
+    <span className="figure-caption-main">图 1：论文首页的船与洋流示意：左上为输入帧，中间两幅曲线分别给出到中心距离与航向偏移随备选航向的变化；灰色点为洋流可能造成的各种未来，黑菱形为实际观测结果，绿色为普通 JEPA 的平均预测，橙色为反事实世界模型的预测；右侧为实际观测帧与「如果当时转向 −126°」的真实反事实帧</span>
     <span className="figure-caption-source">图源：Balestriero, LeCun &amp; Varaku, <em>Counterfactual World Models: JEPAs That Reason About “What If”</em>（arXiv:2611.24778）Figure 1</span>
   </figcaption>
 </figure>
@@ -109,7 +109,7 @@ $$
 <figure className="my-6">
   <img src="./fig-2-residual-reuse.svg" alt="反事实世界模型的结构：左侧冻结编码器把观测编码为潜状态，同一个事实世界模型分别在执行动作与备选动作下查询；观测结果减去事实预测得到残差，再把残差加到备选动作的预测上；右侧在结果空间展示同一算术，观测结果与备选动作预测共享同一个残差" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">反事实世界模型的结构：左侧冻结编码器把观测编码为潜状态，同一个事实世界模型分别在执行动作与备选动作下查询；观测结果减去事实预测得到残差，再把残差加到备选动作的预测上；右侧在结果空间展示同一算术，观测结果与备选动作预测共享同一个残差</span>
+    <span className="figure-caption-main">图 2：反事实世界模型的结构：左侧冻结编码器把观测编码为潜状态，同一个事实世界模型分别在执行动作与备选动作下查询；观测结果减去事实预测得到残差，再把残差加到备选动作的预测上；右侧在结果空间展示同一算术，观测结果与备选动作预测共享同一个残差</span>
     <span className="figure-caption-source">图源：Balestriero, LeCun &amp; Varaku, <em>Counterfactual World Models: JEPAs That Reason About “What If”</em>（arXiv:2611.24778）Figure 2</span>
   </figcaption>
 </figure>
@@ -255,7 +255,7 @@ $$
 <figure className="my-6">
   <img src="./fig-6-main-results.svg" alt="六个环境上的物理反事实 R²：每个环境的彩色柱分别为 MAE-B、DINOv2-S、DINOv2-B 编码器下的反事实世界模型，黑色短横线为同一编码器但不看观测结果的事实预测器，灰色虚线为知道完整模拟器状态但不知道扰动的 oracle 预测器；前四个环境与 BlueROV2 上彩色柱显著高于黑线与灰线，Push-T 作为诊断环境增益较小" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">六个环境上的物理反事实 R²：每个环境的彩色柱分别为 MAE-B、DINOv2-S、DINOv2-B 编码器下的反事实世界模型，黑色短横线为同一编码器但不看观测结果的事实预测器，灰色虚线为知道完整模拟器状态但不知道扰动的 oracle 预测器；前四个环境与 BlueROV2 上彩色柱显著高于黑线与灰线，Push-T 作为诊断环境增益较小</span>
+    <span className="figure-caption-main">图 3：六个环境上的物理反事实 R²：每个环境的彩色柱分别为 MAE-B、DINOv2-S、DINOv2-B 编码器下的反事实世界模型，黑色短横线为同一编码器但不看观测结果的事实预测器，灰色虚线为知道完整模拟器状态但不知道扰动的 oracle 预测器；前四个环境与 BlueROV2 上彩色柱显著高于黑线与灰线，Push-T 作为诊断环境增益较小</span>
     <span className="figure-caption-source">图源：Balestriero, LeCun &amp; Varaku, <em>Counterfactual World Models: JEPAs That Reason About “What If”</em>（arXiv:2611.24778）Figure 6</span>
   </figcaption>
 </figure>
@@ -279,7 +279,7 @@ BlueROV2 更难。同样 8k episode 时，读出修正只有 **70.7–74.2%**（
 <figure className="my-6">
   <img src="./fig-11-planning.svg" alt="五个环境上的事后规划成功率：绿色为训练好的事实预测器，灰色为知道真实模拟器但不知道扰动的 oracle 规划器，橙色为反事实世界模型；反事实模型在每个环境都高于前两者，HandReach、Ball-in-Cup、FetchReach、BlueROV2 与液体运输分别为 37%、60%、69%、50% 与 62%" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">五个环境上的事后规划成功率：绿色为训练好的事实预测器，灰色为知道真实模拟器但不知道扰动的 oracle 规划器，橙色为反事实世界模型；反事实模型在每个环境都高于前两者，HandReach、Ball-in-Cup、FetchReach、BlueROV2 与液体运输分别为 37%、60%、69%、50% 与 62%</span>
+    <span className="figure-caption-main">图 4：五个环境上的事后规划成功率：绿色为训练好的事实预测器，灰色为知道真实模拟器但不知道扰动的 oracle 规划器，橙色为反事实世界模型；反事实模型在每个环境都高于前两者，HandReach、Ball-in-Cup、FetchReach、BlueROV2 与液体运输分别为 37%、60%、69%、50% 与 62%</span>
     <span className="figure-caption-source">图源：Balestriero, LeCun &amp; Varaku, <em>Counterfactual World Models: JEPAs That Reason About “What If”</em>（arXiv:2611.24778）Figure 11</span>
   </figcaption>
 </figure>

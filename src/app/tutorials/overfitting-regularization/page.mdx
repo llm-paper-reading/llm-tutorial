@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("overfitting-regularization");
 
 > 过拟合就像一个只会背题、不懂原理的学生：平时做过的题全对（训练集 100%），一上考场遇到新题就崩（测试集很差）。
 
-## 欠拟合 vs 过拟合：阶数的故事
+## 一、欠拟合 vs 过拟合：阶数的故事
 
 模型太简单，抓不住规律 → **欠拟合**；模型太复杂，把噪声也当规律学进去 → **过拟合**。两者之间存在一个「刚刚好」的甜蜜点。
 
@@ -32,12 +32,12 @@ export const metadata = tutorialMetadata("overfitting-regularization");
 <figure className="my-6">
   <img src="./underfitting-overfitting.png" alt="三张并排的小图对比欠拟合、恰到好处与过拟合：左图模型过于简单无法贴合数据分布为欠拟合，中图复杂度适中贴合主要趋势，右图模型过于复杂为穿过每个训练点而剧烈扭曲为过拟合" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">三张并排的小图对比欠拟合、恰到好处与过拟合：左图模型过于简单无法贴合数据分布为欠拟合，中图复杂度适中贴合主要趋势，右图模型过于复杂为穿过每个训练点而剧烈扭曲为过拟合</span>
+    <span className="figure-caption-main">图 1：三张并排的小图对比欠拟合、恰到好处与过拟合：左图模型过于简单无法贴合数据分布为欠拟合，中图复杂度适中贴合主要趋势，右图模型过于复杂为穿过每个训练点而剧烈扭曲为过拟合</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>(arXiv:2310.11470)Figure 5</span>
   </figcaption>
 </figure>
 
-## 偏差-方差权衡
+## 二、偏差-方差权衡
 
 这个 U 形背后是机器学习的核心理论 ——**偏差-方差权衡（Bias-Variance Tradeoff）**：
 
@@ -49,7 +49,7 @@ export const metadata = tutorialMetadata("overfitting-regularization");
 
 总误差 ≈ 偏差² + 方差 + 不可消除的噪声。降低一个常常抬高另一个，目标是找到**总和最小**的平衡点。
 
-## 正则化：给复杂度上一道「闸」
+## 三、正则化：给复杂度上一道「闸」
 
 与其手动挑模型复杂度，不如让模型**自动**抑制过拟合。**正则化**的思路：在损失函数里加一个**惩罚项**，逼模型不要把权重学得太大（大权重 = 曲线陡峭 = 容易扭曲）。
 
@@ -93,7 +93,7 @@ print(f"\\n无正则权重最大绝对值: {np.abs(plain_w).max():.1f}")
 print(f"L2 正则权重最大绝对值: {np.abs(ridge_w).max():.1f}  (被显著压小)")
 `} />
 
-## 防过拟合的常用手段
+## 四、防过拟合的常用手段
 
 正则化只是其中一招，实战中常组合使用：
 
@@ -107,14 +107,14 @@ Dropout 的原始论文（JMLR 2014）用一张对比图直观展示了它的做
 <figure className="my-6">
   <img src="./dropout-net.png" alt="上下两张全连接神经网络结构对比图：上图为标准网络所有神经元全连接，下图为应用 Dropout 后随机删除约一半神经元及与其相连的连接，得到更稀疏的子网络" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">上下两张全连接神经网络结构对比图：上图为标准网络所有神经元全连接，下图为应用 Dropout 后随机删除约一半神经元及与其相连的连接，得到更稀疏的子网络</span>
+    <span className="figure-caption-main">图 2：上下两张全连接神经网络结构对比图：上图为标准网络所有神经元全连接，下图为应用 Dropout 后随机删除约一半神经元及与其相连的连接，得到更稀疏的子网络</span>
     <span className="figure-caption-source">图源：Nitish Srivastava et al., <em>Dropout: A Simple Way to Prevent Neural Networks from Overfitting</em>(JMLR, 2014)Figure 1</span>
   </figcaption>
 </figure>
 - **早停（Early Stopping）**：监控验证误差,一旦回升就停止训练
 - **交叉验证**：用 K 折交叉验证可靠地选超参数（$\lambda$、`max_depth` 等）
 
-## 典型应用场景
+## 五、典型应用场景
 
 - **高维线性模型**：特征数 ≥ 样本数时,Ridge/Lasso 几乎是必需品
 - **特征选择**：Lasso 把无关特征权重压成 0,自动挑出重要特征
@@ -122,7 +122,7 @@ Dropout 的原始论文（JMLR 2014）用一张对比图直观展示了它的做
 - **金融/基因数据**：成千上万特征、样本有限,正则化防止「学到噪声」
 - **超参数调优**：用交叉验证网格搜索最佳正则强度
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：L1 和 L2 正则到底怎么选？**
 想要**特征选择**（把不重要的特征权重归零、得到稀疏模型）用 L1(Lasso)；只想**平滑地压小**所有权重、防过拟合用 L2(Ridge)。不确定时可用弹性网络（ElasticNet）兼顾两者。
@@ -139,7 +139,7 @@ Dropout 的原始论文（JMLR 2014）用一张对比图直观展示了它的做
 **Q：增加数据为什么能防过拟合？**
 模型要「记住」全部训练点才能过拟合；数据越多越难死记，模型被迫去学真正的普遍规律。数据充足时，即使复杂模型也不易过拟合。
 
-## 动手作业
+## 七、动手作业
 
 1. **复现 U 形曲线**：用 `sklearn` 对一组数据遍历多项式阶数 1~12，分别记录训练和交叉验证误差，画出经典的 U 形曲线，找出最佳阶数。
 2. **Lasso 稀疏性**：造一个有 10 个特征但只有 3 个真正有用的数据集，用 Lasso 拟合，观察无关特征的权重是否被压成 0.
@@ -147,7 +147,7 @@ Dropout 的原始论文（JMLR 2014）用一张对比图直观展示了它的做
 4. **Dropout 实验**：用 `MLPClassifier`（或查 PyTorch），对比有无正则项（`alpha`）对测试准确率的影响。
 5. **思考题**：为什么「训练误差很低但测试误差很高」是过拟合，而「两者都高」是欠拟合？结合偏差-方差权衡解释。
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内教程**：[交叉验证](/tutorials/cross-validation) —— 正则强度 λ、树深度、Dropout 比例这些「旋钮」该拧到多少？答案都要靠交叉验证来定
 - **站内教程**：[集成学习](/tutorials/ensemble-learning) —— 防过拟合的另一条路：Bagging 用「平均多棵树」降方差，与正则化殊途同归

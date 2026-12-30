@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="title desc">
+  <title id="title">Prefill 与 Decode：两阶段的瓶颈和指标不同</title>
+  <desc id="desc">Prefill 阶段并行处理整段 prompt，通常是 compute-bound，主要影响 TTFT；Decode 阶段每步生成一个 token，需要读取权重与 KV cache，通常是 memory-bound，主要影响 TPOT。两阶段之间由 KV cache 衔接。</desc>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="34" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="21" font-weight="700" fill="#111827">Prefill 与 Decode：两阶段的瓶颈与指标不同</text>
+  <text x="500" y="58" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#6b7280">自回归推理分成两个阶段；优化前先确认瓶颈落在哪一段</text>
+
+  <!-- Prefill panel -->
+  <rect x="40" y="90" width="430" height="330" rx="16" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+  <text x="255" y="122" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#1d4ed8">Prefill：处理整段 prompt</text>
+  <text x="255" y="146" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#1e40af">输入 token 一起做矩阵乘，通常是 compute-bound</text>
+
+  <g font-family="Inter, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">
+    <rect x="75" y="180" width="52" height="32" rx="8" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="101" y="201" fill="#1e40af">t1</text>
+    <rect x="143" y="180" width="52" height="32" rx="8" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="169" y="201" fill="#1e40af">t2</text>
+    <rect x="211" y="180" width="52" height="32" rx="8" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="237" y="201" fill="#1e40af">t3</text>
+    <rect x="279" y="180" width="52" height="32" rx="8" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="305" y="201" fill="#1e40af">t4</text>
+    <rect x="347" y="180" width="52" height="32" rx="8" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="373" y="201" fill="#1e40af">…</text>
+  </g>
+  <path d="M101 212 V250 H373 V212" stroke="#60a5fa" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <text x="237" y="270" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#1e40af">所有 prompt token 并行计算 attention / MLP</text>
+  <text x="255" y="310" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#1d4ed8">产出：第一个生成 token + KV cache</text>
+  <text x="255" y="340" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#1e40af">主要指标：TTFT（Time To First Token）</text>
+  <text x="255" y="366" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#3b82f6">长 prompt 时 prefill 的算力开销很显著</text>
+
+  <!-- Arrow between panels -->
+  <path d="M485 255 H520" stroke="#64748b" stroke-width="3" fill="none" marker-end="url(#arrow)"/>
+  <text x="502" y="240" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#64748b">KV</text>
+
+  <!-- Decode panel -->
+  <rect x="530" y="90" width="430" height="330" rx="16" fill="#f0fdf4" stroke="#86efac" stroke-width="2"/>
+  <text x="745" y="122" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#166534">Decode：逐步生成后续 token</text>
+  <text x="745" y="146" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#166534">每步通常只生成 1 个 token，读取权重与 KV cache，往往是 memory-bound</text>
+
+  <g font-family="PingFang SC, Inter, Arial, sans-serif">
+    <rect x="575" y="180" width="120" height="42" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="635" y="207" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">Decode step 1</text>
+    <path d="M700 201 H730" stroke="#22c55e" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="735" y="180" width="175" height="42" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="822" y="207" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">生成 token 1</text>
+
+    <rect x="575" y="240" width="120" height="42" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="635" y="267" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">Decode step 2</text>
+    <path d="M700 261 H730" stroke="#22c55e" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="735" y="240" width="175" height="42" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="822" y="267" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">生成 token 2</text>
+
+    <rect x="575" y="300" width="120" height="42" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="635" y="327" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">Decode step 3</text>
+    <path d="M700 321 H730" stroke="#22c55e" stroke-width="2" marker-end="url(#arrow)"/>
+    <rect x="735" y="300" width="175" height="42" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="822" y="327" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">生成 token 3</text>
+  </g>
+  <text x="745" y="376" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#166534">主要指标：TPOT / ITL（每输出 token 的时间）</text>
+  <text x="745" y="400" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#15803d">每一步都要读一遍权重和不断增长的 KV cache</text>
+
+  <text x="500" y="456" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#64748b">批处理把多个请求的 prefill / decode 混在一起；continuous batching 让新请求随时加入，KV cache 管理决定 batch 能有多大。</text>
+  <text x="500" y="480" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#9ca3af">示意：prefill / decode 的瓶颈会随模型大小、序列长度、batch 和硬件变化，实际以 profiling 为准。</text>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+</svg>

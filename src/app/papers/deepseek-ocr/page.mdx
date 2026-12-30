@@ -100,7 +100,7 @@ for n_text in [650, 850, 1050, 1250]:
 <figure className="my-6">
   <img src="./fig-3-architecture.png" alt="DeepSeek-OCR 架构图：输入图像先经过 SAM（window attention 感知），再经 2 层卷积压缩器把 token 数降 16 倍，然后进入去掉了首层 patch embedding 的 CLIP-large（密集全局注意力提取知识），最后由 DeepSeek-3B-MoE 解码器输出文本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DeepSeek-OCR 架构图：输入图像先经过 SAM（window attention 感知），再经 2 层卷积压缩器把 token 数降 16 倍，然后进入去掉了首层 patch embedding 的 CLIP-large（密集全局注意力提取知识），最后由 DeepSeek-3B-MoE 解码器输出文本</span>
+    <span className="figure-caption-main">图 1：DeepSeek-OCR 架构图：输入图像先经过 SAM（window attention 感知），再经 2 层卷积压缩器把 token 数降 16 倍，然后进入去掉了首层 patch embedding 的 CLIP-large（密集全局注意力提取知识），最后由 DeepSeek-3B-MoE 解码器输出文本</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-OCR: Contexts Optical Compression</em>（arXiv:2510.18234）Figure 3</span>
   </figcaption>
 </figure>
@@ -110,7 +110,7 @@ for n_text in [650, 850, 1050, 1250]:
 <figure className="my-6">
   <img src="./fig-2-encoders.png" alt="主流 VLM 的三类视觉编码器：Vary 双塔式（外挂 SAM 编码器，双路预处理复杂）、InternVL2.0 切块式（大图碎成过多 token）、Qwen2-VL 原生动态分辨率（大图激活内存爆炸），各自存在缺陷" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">主流 VLM 的三类视觉编码器：Vary 双塔式（外挂 SAM 编码器，双路预处理复杂）、InternVL2.0 切块式（大图碎成过多 token）、Qwen2-VL 原生动态分辨率（大图激活内存爆炸），各自存在缺陷</span>
+    <span className="figure-caption-main">图 2：主流 VLM 的三类视觉编码器：Vary 双塔式（外挂 SAM 编码器，双路预处理复杂）、InternVL2.0 切块式（大图碎成过多 token）、Qwen2-VL 原生动态分辨率（大图激活内存爆炸），各自存在缺陷</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-OCR: Contexts Optical Compression</em>（arXiv:2510.18234）Figure 2</span>
   </figcaption>
 </figure>
@@ -120,7 +120,7 @@ for n_text in [650, 850, 1050, 1250]:
 <figure className="my-6">
   <img src="./fig-4-compression.png" alt="DeepSeek-OCR 多分辨率模式示意：Tiny 512 平方 64 token、Small 640 平方 100 token、Base 1024 平方 256 token、Large 1280 平方 400 token，以及 Gundam 拼图模式（若干 640 局部块加一张 1024 全局图）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DeepSeek-OCR 多分辨率模式示意：Tiny 512 平方 64 token、Small 640 平方 100 token、Base 1024 平方 256 token、Large 1280 平方 400 token，以及 Gundam 拼图模式（若干 640 局部块加一张 1024 全局图）</span>
+    <span className="figure-caption-main">图 3：DeepSeek-OCR 多分辨率模式示意：Tiny 512 平方 64 token、Small 640 平方 100 token、Base 1024 平方 256 token、Large 1280 平方 400 token，以及 Gundam 拼图模式（若干 640 局部块加一张 1024 全局图）</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-OCR: Contexts Optical Compression</em>（arXiv:2510.18234）Figure 4</span>
   </figcaption>
 </figure>
@@ -129,7 +129,7 @@ for n_text in [650, 850, 1050, 1250]:
 
 OCR 2.0 的技能组合出「deep parsing」模式：对文档里嵌入的图片做**二次模型调用**，统一提示词下按类型输出——图表转结构化 HTML 表格、化学式转 SMILES、平面几何输出含线段/端点/类型的字典、自然图像输出密集描述<Cite n={1} />。对金融研报这类图表密集的文档，能拿到结构化结果；对书籍文章，能给插图生成 caption。这把 OCR 从「文字誊抄」推向「文档全要素解析」，也是「光学压缩」概念的自证：图像里的信息不只是字。
 
-## 局限与批判
+## 六、局限与批判
 
 - **自我定位为早期工作**：论文明说「OCR 不足以完全验证真正的上下文光学压缩」，数字-光学交错预训练、长上下文大海捞针实验都留作未来工作——压缩概念目前只在文档域兑现<Cite n={1} />。
 - **20× 之后的悬崖**：精度从 10× 的 97% 掉到 20× 的 60%，说明「无损」有明显边界；且低精度档(512²/640²)下复杂版面是主要失败源，压缩比与分辨率两个变量没有完全解耦。

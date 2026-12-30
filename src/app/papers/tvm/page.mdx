@@ -1,0 +1,106 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# TVM：端到端的深度学习编译器
+
+TVM 是 OSDI 2018 的论文<Cite n={1} />，也是现代深度学习编译器最具代表性的起点之一。它想解决的问题是：**深度学习模型既要跨 CPU、GPU、移动端、FPGA 等硬件部署，又要接近手写算子库的性能**。TVM 的做法是把编译拆成三层：高层 **计算图重写**、算子级 **声明式张量表达式 + 调度**、以及基于机器学习代价模型的 **自动优化**。论文报告，在多种硬件后端上相对现有框架和手写算子库取得 **1.2–3.8×** 加速<Cite n={1} />。
+
+> 📌 前置：站内 [FlashAttention](/papers/flash-attention) 和 [FlashAttention-3](/papers/flash-attention-3) 是「手写 kernel」路线；TVM 代表「编译器生成/搜索 kernel」路线。两者不是替代关系，而是现代 AI 系统里并存的两条效率路线。
+
+## 一、为什么需要一个新的 DL 编译器
+
+TVM 之前的深度学习部署有几个结构性问题<Cite n={1} />：
+
+1. **依赖厂商算子库**：TensorFlow、MXNet、PyTorch 把大多数高性能算子交给 cuDNN、cuBLAS 等库，新硬件、新算子需要大量手工实现；
+2. **图优化和算子优化割裂**：图级优化（融合、常量折叠、内存规划）只能看到高层算子；算子级优化（循环切分、向量化、绑定线程）又看不到整个图；
+3. **优化空间巨大**：同样的算子，循环顺序、tile 大小、缓存、并行映射、向量化都有组合爆炸，手写启发式很难覆盖不同硬件；
+4. **新硬件不断出现**：移动 GPU、FPGA、ASIC 的存储层级和计算原语不同，为每个后端重写算子库不可持续。
+
+TVM 的目标是提供一个 **端到端** 的 compiler stack：从框架模型出发，同时做图级和算子级优化，再生成目标硬件代码<Cite n={1} />。
+
+## 二、TVM 的三层结构
+
+<figure className="my-6">
+  <img src="./fig-1-architecture.svg" alt="TVM 系统架构：框架模型进入计算图，经高层图重写得到优化计算图；算子级优化包含声明式张量表达式、硬件感知优化原语和基于机器学习的自动优化器，生成优化后的低层循环程序，再经加速器后端、LLVM IR 或 CUDA/Metal/OpenCL 生成可部署模块" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：TVM 的系统架构：高层图重写负责计算图优化，算子级层用张量表达式、硬件原语和机器学习自动优化器搜索低层循环程序，最后 lowering 到不同后端。</span>
+    <span className="figure-caption-source">图源：Chen et al., <em>TVM</em>（arXiv:1802.04799）Figure 2</span>
+  </figcaption>
+</figure>
+
+### 2.1 计算图重写器
+
+TVM 在高层计算图上做融合、代数化简、常量折叠和内存规划等优化<Cite n={1} />。图优化和算子级代码生成是联动的：TVM 可以在图上做 **operator fusion**，把多个算子合成一个 kernel，再由算子级调度决定这个融合 kernel 怎么切 tile、怎么用 shared memory。
+
+### 2.2 张量表达式与调度原语
+
+TVM 的核心抽象是 **operator = 计算定义 + schedule**<Cite n={1} />：
+
+- **Tensor Expression（TE）**：用声明式表达式描述算子「算什么」，例如矩阵乘、卷积、softmax；
+- **Schedule primitives**：描述「怎么算」，包括 tile、split、reorder、fuse、bind thread、共享内存缓存、`compute_at`、向量化等。
+
+调度和计算分离的好处是：同一个算子定义可以生成大量不同的低层循环程序，编译器可以搜索这些变体；也能把调度策略迁移到不同硬件<Cite n={1} />。这种「算法与调度分离」的思想可追溯到 Halide<Cite n={2} />。
+
+### 2.3 基于机器学习的自动优化器
+
+TVM 用一个 **机器学习代价模型** 指导自动调优：模型根据程序特征预测性能，再用少量实际硬件测量更新，搜索低层循环程序的配置空间<Cite n={1} />。论文强调，相比黑盒 auto-tuning，这种 learned cost model 能用更少的测量找到好配置，并随着数据积累不断改进<Cite n={1} />。
+
+这套自动调优框架后来发展出 Ansor 等工作：用 sketch + annotation + evolutionary search 自动生成 tensor programs<Cite n={3} />；TVM 自身也持续演进到 TensorIR、MetaSchedule 等方向<Cite n={3} />。
+
+## 三、端到端编译流程
+
+可以把 TVM 的流程概括成<Cite n={1} />：
+
+1. **Frontend**：从 TensorFlow、MXNet、PyTorch 等导入模型，得到高层计算图；
+2. **Graph optimization**：融合、常量折叠、内存规划等；
+3. **Operator lowering**：用 TE + schedule 生成每个算子的低层循环程序；
+4. **Auto-tuning**：用代价模型和硬件测量搜索调度配置；
+5. **Codegen**：生成 LLVM IR、CUDA/Metal/OpenCL、accelerator backend 等代码；
+6. **Runtime**：部署为可执行模块。
+
+关键点在于：TVM 不是只做图优化，也不是只做算子调度，而是把 **图级优化、算子级调度、自动调优和代码生成** 放在同一条端到端流水线里<Cite n={1} />。
+
+## 四、实验结果与影响
+
+论文在四类硬件上评估<Cite n={1} />：
+
+- server-class GPU；
+- 嵌入式 GPU；
+- 嵌入式 CPU（ARM A53）；
+- 基于 FPGA 的通用加速器。
+
+结果包括<Cite n={1} />：
+
+- 相对现有框架和手写算子库，整体取得 **1.2–3.8×** 加速；
+- 在低功耗 CPU、移动 GPU、server GPU 等后端的多个算子/端到端模型上达到或超过手写库性能；
+- 在 FPGA 后端展示了 TVM 自动生成专门加速器代码的能力。
+
+TVM 的影响不只在性能数字：它确立了 **graph-level rewrite + operator-level schedule + auto-tuning** 的 DL compiler 基本结构。后续的 XLA、MLIR、TensorRT-LLM 等系统虽然路线不同，但都共享「多级 IR + 图/算子分层优化」的思想；MLIR 进一步把多级 IR 基础设施化<Cite n={4} />，TensorRT 代表了另一条生产级推理图编译器路线<Cite n={5} />，TorchInductor 则把类似思路接到 PyTorch 2.x 的 `torch.compile` 生态里。
+
+## 五、局限与今天的视角
+
+从今天的 LLM 系统看，TVM 有几方面局限：
+
+- **动态 shape 与动态请求**：原始 TVM 主要面向静态/较规则的模型，LLM serving 中的变长 batch、KV cache 和动态 shape 需要额外的 symbolic shape / runtime 支持；
+- **LLM 专用算子**：attention、paged KV、MoE 通信等复杂算子需要专门抽象，后来的 TileLang 等工作就是在 TVM IR 之上针对 tile 编程模型做进一步设计；
+- **调度空间搜索成本**：自动调优需要硬件测量和搜索时间，调优成本对快速迭代的模型和硬件仍然可观。
+
+但它提出的问题——如何用统一的编译接口跨硬件生成高性能算子——仍然是 AI 系统编译的核心问题<Cite n={[1,5]} />。
+
+## 小结
+
+TVM 的核心贡献可以压缩成三点：**用计算图重写做高层优化，用声明式张量表达式 + 调度原语描述算子变体，用基于机器学习的自动优化器搜索硬件配置**。它让「深度学习编译器」从概念变成可落地的端到端系统，也为后续 MLIR、XLA、TorchInductor、TileLang 等工作提供了思想基础。
+
+## 参考资料
+
+<References>
+1. Tianqi Chen, Thierry Moreau, Ziheng Jiang, Lianmin Zheng, Eddie Yan, Meghan Cowan, et al. (2018). *TVM: An Automated End-to-End Optimizing Compiler for Deep Learning*. OSDI 2018, arXiv: [1802.04799](https://arxiv.org/abs/1802.04799). —— 本文主论文：计算图重写、张量表达式、调度原语、ML 代价模型与端到端评估。
+2. Jonathan Ragan-Kelley, Connelly Barnes, Andrew Adams, Sylvain Paris, Frédo Durand, Saman Amarasinghe (2013). *Halide: A Language and Compiler for Optimizing Parallelism, Locality, and Recomputation in Image Processing Pipelines*. PLDI 2013. —— 「算法与调度分离」的思想源头之一。
+3. Lianmin Zheng, Chengfan Jia, Minmin Sun, et al. (2020). *Ansor: Generating High-Performance Tensor Programs for Deep Learning*. OSDI 2020, arXiv: [2006.06762](https://arxiv.org/abs/2006.06762). —— TVM 自动调优路线的后续代表工作。
+4. Chris Lattner, Mehdi Amini, Uday Bondhugula, et al. (2020). *MLIR: A Compiler Infrastructure for the End of Moore's Law*. arXiv: [2002.11054](https://arxiv.org/abs/2002.11054). —— 多级 IR 编译器基础设施，后续 DL compiler 的重要底座。
+5. NVIDIA. *TensorRT Developer Guide*. [docs.nvidia.com/deeplearning/tensorrt](https://docs.nvidia.com/deeplearning/tensorrt/). —— 另一条生产级推理图编译器路线，可与 TVM 对照阅读。
+</References>

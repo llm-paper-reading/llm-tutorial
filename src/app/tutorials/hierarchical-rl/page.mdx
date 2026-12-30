@@ -13,9 +13,9 @@ export const metadata = tutorialMetadata("hierarchical-rl");
 
 HRL 的形式化地基是 Sutton, Precup & Singh （1999） 提出的 **选项框架（options framework）** [1]，它把「时间上延伸的动作」严格定义为一个三元组，并把 MDP 升级为**半马尔可夫决策过程（Semi-MDP, SMDP）**<Cite n={1} />。本篇就围绕这条主线展开：选项 → SMDP 贝尔曼 → 四大经典框架 → 端到端学习选项 → 选项发现。
 
-## 从原语到选项：把多步打包成一个动作
+## 一、从原语到选项：把多步打包成一个动作
 
-### 选项的定义
+### 1.1 选项的定义
 
 一个**选项（option）** $o$ 是一个三元组<Cite n={1} />：
 
@@ -29,13 +29,13 @@ $$
 
 可以把选项理解成「子程序」：调用它（在 $\mathcal I_o$ 内）→ 它按自己的 $\pi_o$ 跑若干步 → $\beta_o$ 触发返回 → 高层再选下一个选项。**原语动作（primitive action）**是选项的特例：它跑 1 步就 $\beta=1$ 终止。
 
-### SMDP：动作时长不再固定
+### 1.2 SMDP：动作时长不再固定
 
 普通 MDP 假设每个动作耗时 1 步<Cite n={2} />。但选项一跑就是 $k$ 步，$k$ 是随机的（取决于 $\beta_o$ 在哪触发）。这种「动作时长可变」的过程叫**半马尔可夫决策过程（Semi-MDP, SMDP）**：下一个状态只取决于当前状态与所选选项（马尔可夫性还在），但**转移要附带一个时长 $k$**。
 
 > 💡 为什么是「半」马尔可夫？状态转移本身仍是马尔可夫的（只看当前状态 + 选项），但奖励与时长构成一个联合分布，$k$ 是随机变量。决策时刻仍构成马尔可夫链，只是相邻决策时刻之间隔了随机步数。
 
-### SMDP 贝尔曼方程：用 $\gamma^k$ 替代 $\gamma$
+### 1.3 SMDP 贝尔曼方程：用 $\gamma^k$ 替代 $\gamma$
 
 在 SMDP 视角下，选项 $o$ 从 $s$ 出发，跑 $k$ 步累计奖励 $R$，在 $s'$ 终止。其动作-价值函数的贝尔曼方程是 [1,2]<Cite n={[1,2]} />:
 
@@ -103,11 +103,11 @@ print(f"更新减少倍数: {up_p/up_o:.1f}x  (同样的最优路径,选项用�
 
 > ⚠️ 注意一个权衡：选项越长，$\gamma^k$ 跨越越远、更新越省，但**选项过长会越过目标**——比如离目标 2 格时仍执行「连走 3 格」的选项会冲过头。时间抽象以**精度换效率**：子目标粒度要匹配任务的几何结构。这也是后面「选项发现」要解决的事——自动找出合适粒度的选项。
 
-## 四大经典框架
+## 二、四大经典框架
 
 选项框架给出了「时间延伸动作」的统一定义，但高层策略与低层策略如何分工、如何训练，有四条不同的历史路线。
 
-### MAXQ：任务图分解
+### 2.1 MAXQ：任务图分解
 
 **MAXQ**(Dietterich, 2000) [3] 把一个任务递归分解成一张**任务图（task graph）**：根任务是「解决整个 MDP」，子任务是「到达某子目标」，叶节点是原语动作<Cite n={3} />。每个子任务对应一个子策略，价值函数 $Q(i,s)$ 被分解为**完成子任务的期望奖励** $V(i,s)$ + **子任务完成后剩余的奖励** $C(i,s)$：
 
@@ -117,15 +117,15 @@ $$
 
 这种分解带来**非策略收敛性**与**状态空间抽象**：每个子任务只关心自己的子目标，完成后上下文无关。代价是任务图要**人工设计**，分解好坏直接决定性能。
 
-### Feudal RL：封建层级
+### 2.2 Feudal RL：封建层级
 
 **Feudal RL**(Dayan & Hinton, 1993) [4] 借用封建制度比喻：manager（高层）下达**目标方向**（如「往东」），worker（低层）在原语层执行满足该目标<Cite n={4} />。关键机制是**hindsight（事后）目标转移**：manager 不知道 worker 实际怎么走，但事后看 worker 到达了哪个状态，就把它当作「目标已满足」。这启发了后来的 [HER](/tutorials/dqn)（把失败 episode 的目标重标为实际到达的状态）。
 
-### HAM：抽象机器
+### 2.3 HAM：抽象机器
 
 **HAM**(Hierarchical Abstract Machines, Parr & Russell, 1997) [5] 把策略约束在一个**抽象状态机**里：开发者写一个有限状态机定义「允许的子程序调用顺序」，RL 只在机器留下的自由度上学习<Cite n={5} />。比 MAXQ 更灵活（允许非确定性的机器转移），但仍需人工设计机器结构。
 
-### FeUdal Networks：可微的 manager-worker
+### 2.4 FeUdal Networks：可微的 manager-worker
 
 **FeUdal Networks(FuN)**(Vezhnevets et al., 2017) [6] 把 Feudal RL 的思想做成**端到端可微**的神经网络：一个**Manager** 网络在低时间分辨率上输出**潜在目标向量**（latent goal embedding），一个**Worker** 网络在每个时刻把目标向量作为条件、输出原语动作<Cite n={6} />。两者用**不同的时间分辨率**（Manager 每 $k$ 步更新一次，$k$ 常取 10）和**不同的梯度传播路径**（Worker 的目标来自 Manager 的输出但用 directional 预测目标训 Manager）联合训练。FuN 在 Atari 上展现了**长时程信用分配**的能力——Manager 跨越很多帧把奖励传回，远超 1-step 的 $\gamma$ 衰减能覆盖的范围。
 
@@ -134,7 +134,7 @@ FuN 论文 Figure 1 画出了整套架构：感知模块（卷积 + LSTM）产�
 <figure className="my-6">
   <img src="./fun-architecture.svg" alt="FeUdal Networks 架构图：感知模块把观测编码成状态表征，Manager 模块每 c 步输出一个方向性潜在目标向量，Worker 模块把目标向量作为条件、每个时间步输出原语动作，Manager 与 Worker 工作在不同时间分辨率上" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">FeUdal Networks 架构图：感知模块把观测编码成状态表征，Manager 模块每 c 步输出一个方向性潜在目标向量，Worker 模块把目标向量作为条件、每个时间步输出原语动作，Manager 与 Worker 工作在不同时间分辨率上</span>
+    <span className="figure-caption-main">图 1：FeUdal Networks 架构图：感知模块把观测编码成状态表征，Manager 模块每 c 步输出一个方向性潜在目标向量，Worker 模块把目标向量作为条件、每个时间步输出原语动作，Manager 与 Worker 工作在不同时间分辨率上</span>
     <span className="figure-caption-source">图源：Vezhnevets et al., <em>FeUdal Networks for Hierarchical Reinforcement Learning</em>(arXiv:1703.01161)Figure 1</span>
   </figcaption>
 </figure>
@@ -155,7 +155,7 @@ $$
 
 > 💡 **方向目标 vs 绝对目标**：h-DQN（下一节）的 meta-controller 给的是**离散子目标**（「到达钥匙格」），而 FuN 给的是**连续方向**。前者需要预定义目标集合、后者在潜在空间自动涌现方向；前者用「是否到达」的 0/1 内在奖励、后者用连续的余弦对齐。两条路都属于「Manager 定目标、Worker 学执行」的封建范式，区别在目标的**表示粒度**。
 
-### h-DQN：目标分层
+### 2.5 h-DQN：目标分层
 
 **h-DQN**(Kulkarni et al., 2016) [7] 是另一条端到端路线：一个**meta-controller**（高层）在**目标空间**上选 intrinsic goal，一个**controller**（低层）在**原语动作空间**上选动作去满足该 goal<Cite n={7} />。两层各有自己的 Q 函数：$Q_1(s,g)$（选哪个目标）与 $Q_2(s,a;g)$（给定目标选哪个动作）。meta-controller 每隔若干步（等 controller 完成或超时）更新一次，低层每步更新。**intrinsic reward** 由 meta-controller 发给 controller（达到目标即给正奖励），把外部稀疏奖励分解成内部稠密奖励序列。h-DQN 在 *Montezuma's Revenge* 这种稀疏奖励游戏上展现了分层探索的威力。
 
@@ -334,11 +334,11 @@ print("- h-DQN 真实版: meta/controller 都是 DQN, 在 Montezuma's Revenge �
 
 > 💡 四大框架的共性：**把「在 $\mathcal S\times\mathcal A$ 上学一个策略」换成「在分层抽象上分工学习」**。高层学「做什么子目标」，低层学「怎么做到」，奖励按层分解传递。区别在于分层的载体（任务图 / 方向 / 状态机 / 神经网络 / 目标空间）与训练方式（分解 / hindsight / 约束 / 可微 / 内部奖励）。
 
-## 端到端学习选项：option-critic
+## 三、端到端学习选项：option-critic
 
 前面四大框架里，选项（或子任务）的边界大多是**人工预设**的——MAXQ 的任务图、HAM 的状态机、h-DQN 的目标集合。但理想情况下，**选项本身也该从数据里学出来**。这正是 **option-critic 架构**（Bacon, Harb & Precup, 2017） [8] 解决的问题：它在选项框架内推导出**两条策略梯度定理**——intra-option 策略梯度与终止函数梯度——让选项的内部策略 $\pi_o$、终止函数 $\beta_o$、以及高层策略 over options **端到端联合学习**，无需任何外部奖励或预设子目标<Cite n={8} />。下面把这两条定理完整展开。
 
-### 三个价值函数： $Q_U$、$Q_\Omega$、$U$
+### 3.1 三个价值函数： $Q_U$、$Q_\Omega$、$U$
 
 option-critic 的全部推导围绕三个紧密关联的价值函数（原文记号 [8]）<Cite n={8} />：设当前在状态 $s$、运行选项 $\omega$、
 
@@ -362,7 +362,7 @@ $$
 
 其中 $V_\Omega(s')=\sum_\omega \pi_\Omega(\omega\mid s')\,Q_\Omega(s',\omega)$ 是高层策略下的状态价值。**这三个函数构成一条链**：$Q_U$（动作级）→ 经 $\pi_{\omega,\theta}$ 平均 → $Q_\Omega$（选项级）→ 经 $\beta_{\omega,\vartheta}$ 与 $V_\Omega$ 混合 → $U$（到达级）→ 回流到 $Q_U$ 的 bootstrap。整条链把「内部策略 $\theta$」「终止函数 $\vartheta$」「高层策略」三个可学件耦合在一个贝尔曼式回路里。
 
-### 定理 1：intra-option 策略梯度
+### 3.2 定理 1：intra-option 策略梯度
 
 **目标**：对**内部策略参数** $\theta$ 求期望折扣回报 $J(\theta)$ 的梯度。直觉和标准策略梯度定理一样——把「策略稍微变一点会让回报怎么变」表达成「在状态分布上加权的、策略对参数的导数」。
 
@@ -380,7 +380,7 @@ $$
 
 > 💡 **为何用 $Q_U$ 而非优势？** 原始定理里这一项是 $Q_U$ 本身，不带基线。和 [REINFORCE](/tutorials/policy-gradient) 一样，**减一个与动作无关的基线不改变梯度的期望，但显著降方差**——实践中都把 $Q_U$ 换成**优势** $A_{s,\omega}(a)=Q_U(s,\omega,a)-Q_\Omega(s,\omega)$（基线取该状态-选项对的选项价值），这就是「intra-option actor-critic」： critic 估 $Q_\Omega$ 当基线，actor 按 $\nabla_\theta\log\pi\, A$ 更新内部策略。和普通 actor-critic 唯一差别是——这里的「动作」是**选项内部的低层动作**，而状态分布 $\mu_\Omega$ 是**选项运行期间的占用**而非整条轨迹的占用。
 
-### 定理 2：终止函数梯度（本节的数学高潮）
+### 3.3 定理 2：终止函数梯度（本节的数学高潮）
 
 **目标**：对**终止函数参数** $\vartheta$ 求回报梯度。这是 option-critic 最关键、也最反直觉的一条——它告诉我们「选项**何时该交还控制权**」也能从回报梯度里学出来。
 
@@ -412,7 +412,7 @@ $$
 
 > ⚠️ **关于 $(1-\beta)$ 因子**：原文中间推导（Eq. 5）里确实出现 $U(\omega,s')=(1-\beta)Q_\Omega+\beta V_\Omega$ 的 $(1-\beta)$ 加权，看上去终止梯度似乎该带 $(1-\beta)$。但定理 2 的**闭式**把 $(1-\beta)$ 吸收进了占用测度 $\mu_\Omega$ 里（它本身是按增广过程含 $(1-\beta)$ 转移定义的）——所以**最终梯度项里没有显式 $(1-\beta)$ 因子**，只有 $\nabla_\vartheta\beta\cdot A_\Omega$。这是 option-critic 推导里最常被误记的一点，务必以原文定理 2 为准。
 
-### intra-option Q-learning：critic 怎么估 $Q_U$
+### 3.4 intra-option Q-learning：critic 怎么估 $Q_U$
 
 两个梯度定理都需要 $Q_U$ 与 $Q_\Omega$ 的估计。option-critic 用一个**intra-option Q-learning** 当 critic——它是普通 Q-learning 在「动作跑在选项内、bootstrap 要考虑终止」时的推广。到达 $s'$、选项 $\omega$ 还在跑时，TD 目标是「继续」与「终止」两分支的 $\beta$ 加权混合 [8]<Cite n={8} />:
 
@@ -422,7 +422,7 @@ $$
 
 继续分支按当前选项的内部策略 $\pi_{\omega,\theta}$ 期望（不取 max，因为是 on-policy 跟随）；终止分支取 $\max_{\omega'}$（高层贪婪重选）。用 $g^{(1)}$ 对 $Q_U(s,\omega,a)$ 做 TD 更新 $Q_U \leftarrow Q_U + \alpha(g^{(1)}-Q_U)$，就得到估准的 $Q_U$，进而 $Q_\Omega=\sum_a\pi\,Q_U$、$V_\Omega=\max_\omega Q_\Omega$（贪婪高层时）。**这是离策略的**——Q-learning 的 $\max$ 使它能在任意行为策略产生的数据上学，与 on-policy 的两个梯度定理配合（梯度走 on-policy 采样、critic 走 off-policy Q-learning）正是 actor-critic 的标准分工。
 
-### 完整算法：三件套一起学
+### 3.5 完整算法：三件套一起学
 
 把上面三块拼起来，option-critic 每步（在状态 $s$、运行选项 $\omega$、执行动作 $a$、观测 $r,s'$）做：
 
@@ -433,7 +433,7 @@ $$
 
 三件套（$\pi_{\omega,\theta}$、$\beta_{\omega,\vartheta}$、$Q_U$）共享同一份在线交互数据、用不同学习率同步更新，这就是「端到端学选项」。option-critic 的意义在于：**选项发现不再是单独的预处理步骤，而是融进 RL 目标本身**——学出来的选项自然服务于回报最大化，无需 eigenoptions 那类纯结构信号。
 
-### 玩具：终止函数如何学会「在该停的地方停」
+### 3.6 玩具：终止函数如何学会「在该停的地方停」
 
 下面把终止函数梯度定理 2 跑在一个最小 toy 上，直观看到 $\beta$ 如何被优势 $A_\Omega=Q_\Omega-V_\Omega$ 驱动到「继续好就压低 $\beta$、换一个好就抬高 $\beta$」：
 
@@ -561,11 +561,11 @@ print("   三件套共享同一份在线数据同步更新, 终止边界从回�
 
 > 📌 **option-critic 的位置**：它是「目标派」选项发现的数学高峰——与「结构派」（瓶颈、eigenoptions，靠环境拓扑）正相反，终止函数梯度定理 2 把「何时终止」完全交给**回报优势 $A_\Omega$** 驱动，学出的选项边界天然服务于任务。代价是 on-policy 采样方差较大、且三件套同步更新对学习率敏感（双时间尺度是常见稳定化手段）。它和 eigenoptions 互补：结构派给「与任务无关但拓扑有意义」的选项，option-critic 给「任务相关但需在线学」的选项——理想系统两者结合，用结构派打底、option-critic 微调。
 
-## 选项发现：自动找出有价值的子目标
+## 四、选项发现：自动找出有价值的子目标
 
 如果不用 option-critic 端到端学，另一条路是**先发现候选选项，再拿来用**。什么状态值得当成子目标（选项的终止点）？主要有三条思路：
 
-### 瓶颈状态 / betweenness
+### 4.1 瓶颈状态 / betweenness
 
 **Simsek, Wolfe & Barto (2005)** [9]：把状态转移图当成图论里的图，找**图论意义上的瓶颈（bottleneck）**——很多短路径都经过的「咽喉」状态<Cite n={9} />。用**介数中心性（betweenness centrality）** 度量：状态 $s$ 的介数
 
@@ -575,7 +575,7 @@ $$
 
 其中 $\sigma_{uv}$ 是 $u$ 到 $v$ 的最短路径总数，$\sigma_{uv}(s)$ 是其中经过 $s$ 的条数。直观上 $C_B(s)$ 高 = $s$ 处在大量最短路径的「必经之路」上。介数高的状态（如连通两房间的门）天然是子目标，构造「到达该状态」的选项就能跨区域转移。graph-based、不需奖励信号，纯靠环境拓扑。
 
-### Eigenoptions：从拉普拉斯特征向量找选项
+### 4.2 Eigenoptions：从拉普拉斯特征向量找选项
 
 **Machado, Bellemare & Bowling (2017)** [10] 给出一条**谱图论 → 选项**的数学路径：把状态图的**拉普拉斯矩阵（Laplacian）**的特征向量拿来当选项的伪奖励<Cite n={10} />。这条路的每一步都对应一个明确的图论概念，下面完整展开。
 
@@ -693,7 +693,7 @@ print("   (门道处 v1≈0, 是正负区域的零等值线/截断边界)")
 
 > 📌 **eigenoptions 的位置**：它是「结构派」选项发现的数学高峰——把 bottleneck 法的直觉（瓶颈是好子目标）用谱图论严格化（瓶颈 = Fiedler 向量的零等值线，子目标 = 极值点），且通过 successor representation 实现无模型在线学习。代价是学出的选项**不保证对当前任务有用**（纯结构，与奖励无关），需再用 option-critic 或上层策略挑出有用的来用——这正呼应了下面「结构派 vs 目标派」的哲学分野。
 
-### DIAYN：无奖励学技能——信息论派的选项发现
+### 4.3 DIAYN：无奖励学技能——信息论派的选项发现
 
 瓶颈与 eigenoptions 都从**环境拓扑**找子目标，option-critic 从**任务回报**学选项边界。Eysenbach, Gupta, Ibarz & Levine （2019） 在 *Diversity is All You Need: Learning Skills without a Reward Function* [11] 里提出第三条路——**不从环境也不从回报，而从信息论**：$N$ 个技能 $\pi(a\mid s,z)$（$z$ 是技能标识）应当**彼此可区分**（不同技能访问不同状态），让"看到状态就能猜出是哪个技能走的"<Cite n={11} />。
 
@@ -796,7 +796,7 @@ print("=> 4 技能分到状态空间 4 个不同区域, I(S;Z)>>0 说明看状�
 
 > 📌 **DIAYN 的位置**：它是「信息论派」选项发现的代表——不靠环境拓扑（结构派）、不靠任务回报（目标派），而靠**互信息**这一无监督信号驱动技能自发分化。与 eigenoptions 的连接尤其深刻：eigenoptions 对**状态转移图的拉普拉斯**做谱分解得到选项，DIAYN 对**技能-状态联合分布**做互信息最大化得到选项——两者都是"让选项覆盖状态空间"的谱/信息论视角，前者离线、需模型（或用 SR 近似），后者在线、无模型、端到端可学。DIAYN 的代价是：学出的技能**只保证"可区分"不保证"对任务有用"**，下游仍需上层策略或微调把它们导向目标——这与 eigenoptions「结构有用但不保证任务有用」是同款困境，故 DIAYN 也常与 option-critic 或下游奖励微调组合使用。
 
-### 基于访问频率与不确定性
+### 4.4 基于访问频率与不确定性
 
 更朴素的思路：把**访问频率最低**或**预测误差最大**的状态当子目标（类似 [好奇心探索](/tutorials/reinforcement-learning)）。这条路与 intrinsic motivation、count-based exploration 重合，优点是实现简单，缺点是容易在「随机但不可控」的地方（如 noisy TV）误设子目标。
 
@@ -810,7 +810,7 @@ print("=> 4 技能分到状态空间 4 个不同区域, I(S;Z)>>0 说明看状�
 
 > 📌 四条发现路线反映三种哲学：**结构派**（瓶颈、eigenoptions）相信环境的几何拓扑本身蕴含好的子目标，与奖励无关；**信息论派**（DIAYN）用互信息这一无监督信号驱动技能自发分化覆盖状态空间，无需环境模型也无需任务奖励；**目标派**（option-critic、好奇心）坚持子目标应服务于回报或探索。结构派可解释性强但不保证任务有用，信息论派在线无模型但技能只保证"可区分"不保证"有用"，目标派任务相关但需在 RL 目标里多学几个量。理想系统三者结合：结构派/信息论派打底给一组覆盖广的选项，option-critic 或上层策略再按任务挑用。
 
-## 典型案例：分层用在哪
+## 五、典型案例：分层用在哪
 
 | 场景 | 为什么要分层 | 典型分层方式 |
 |---|---|---|
@@ -822,7 +822,7 @@ print("=> 4 技能分到状态空间 4 个不同区域, I(S;Z)>>0 说明看状�
 
 > ⚠️ 一个现实：**深度 RL 时代 HRL 的工程口碑复杂**。理论上时间抽象缩短视野、加速学习，但实践中 manager-worker 的训练不稳定、选项发现的质量参差、且很多任务用 [PPO](/tutorials/ppo) + 好的奖励 shaping 就能解决。HRL 的真正杀手级场景是**奖励极稀疏、时间跨度极大**的任务（Montezuma's Revenge、长程导航），在这些场景下分层仍是少数能 work 的思路之一。
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：选项和 n-step return / [TD(λ)](/tutorials/temporal-difference) 是一回事吗？**
 不是，但有关联。n-step return 和 TD（λ） 是**预测（价值估计）层面**的多步自举——用 $k$ 步真实回报再 bootstrap，降偏差但增方差。选项是**控制（决策）层面**的多步抽象——把 $k$ 步打包成一个可复用的决策单元，改变的是动作空间而非估计器。SMDP Q-learning 用了 $\gamma^k$ 形式上类似 n-step，但选项的 $\pi_o$ 是学出来的子策略，n-step 里的 $k$ 步是被动观测的。
@@ -839,7 +839,7 @@ print("=> 4 技能分到状态空间 4 个不同区域, I(S;Z)>>0 说明看状�
 **Q：为什么实践中 HRL 不如 PPO + reward shaping 流行？**
 三个原因：① manager-worker 双层训练不稳定，调参成本高；② 自动选项发现质量参差，人工设计又费时；③ 大多数 benchmark 任务的奖励不够稀疏，平层方法已够用。HRL 的边际收益在**奖励极稀疏 + 时间跨度极大**时才显著，而这些场景在工业落地里占比有限。
 
-## 动手作业
+## 七、动手作业
 
 1. **改选项长度**：把上面 CodeRunner 的 `L = 3` 改成 `1`、`3`、`5`、`9`，观察「更新减少倍数」与「末 100 回合均步」如何变化。`L=9` 时会发生什么（提示：选项几乎一步到目标，但探索能力下降）？
 2. **加一个左行选项**：当前两个选项都是「向右走 L 格」。试着加一个「向左走 L 格」的选项，看 SMDP Q-learning 是否还能收敛、收敛速度有何变化。
@@ -863,7 +863,7 @@ print("=> 4 技能分到状态空间 4 个不同区域, I(S;Z)>>0 说明看状�
 
 > 🎯 一句话记住：**分层 RL = 把多步打包成选项，在 SMDP 上用 $\gamma^k$ 贝尔曼学高层策略，让奖励跨格传播、缩短有效视野；选项可人工设（MAXQ/HAM）、可端到端学（option-critic）、可从环境拓扑发现（瓶颈/eigenoptions）、可从信息论发现（DIAYN 互信息最大化）；它是 RL 对付长程信用分配的主干，在稀疏奖励、大时间跨度任务上不可替代。**
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内论文笔记**：[Kimi K2](/papers/kimi-k2) —— 分层思想的 agentic 延伸：长 horizon 任务里「规划器分解、执行器落地」的分工与 Manager-Worker 同构
 

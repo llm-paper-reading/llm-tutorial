@@ -21,7 +21,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig1-results.svg" alt="V-JEPA 与其他视频、图像模型的冻结评估对比：横轴为 Kinetics-400，纵轴为 Something-Something-v2；V-JEPA ViT-L/16 与 ViT-H/16 位于右上角，运动理解显著优于 DINOv2、OpenCLIP、I-JEPA 等图像模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">V-JEPA 与其他视频、图像模型的冻结评估对比：横轴为 Kinetics-400，纵轴为 Something-Something-v2；V-JEPA ViT-L/16 与 ViT-H/16 位于右上角，运动理解显著优于 DINOv2、OpenCLIP、I-JEPA 等图像模型</span>
+    <span className="figure-caption-main">图 1：V-JEPA 与其他视频、图像模型的冻结评估对比：横轴为 Kinetics-400，纵轴为 Something-Something-v2；V-JEPA ViT-L/16 与 ViT-H/16 位于右上角，运动理解显著优于 DINOv2、OpenCLIP、I-JEPA 等图像模型</span>
     <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 1</span>
   </figcaption>
 </figure>
@@ -94,7 +94,7 @@ $$
 <figure className="my-6">
   <img src="./fig3-architecture.svg" alt="V-JEPA 训练流程：视频被展平成时空 token 序列；x-encoder 只处理未遮住的 token，predictor 拼接可学习 mask token 后预测被遮住区域，目标由 EMA y-encoder 在完整视频上计算，损失为 L1 并停止梯度" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">V-JEPA 训练流程：视频被展平成时空 token 序列；x-encoder 只处理未遮住的 token，predictor 拼接可学习 mask token 后预测被遮住区域，目标由 EMA y-encoder 在完整视频上计算，损失为 L1 并停止梯度</span>
+    <span className="figure-caption-main">图 2：V-JEPA 训练流程：视频被展平成时空 token 序列；x-encoder 只处理未遮住的 token，predictor 拼接可学习 mask token 后预测被遮住区域，目标由 EMA y-encoder 在完整视频上计算，损失为 L1 并停止梯度</span>
     <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 3</span>
   </figcaption>
 </figure>
@@ -189,7 +189,7 @@ V-JEPA 最有说服力的部分可能不是绝对精度，而是**达到同等�
 <figure className="my-6">
   <img src="./fig4-efficiency.svg" alt="Something-Something-v2 端到端微调精度随预训练样本数的变化：V-JEPA ViT-L/16 在约 2.5 亿样本处达到 75 以上，VideoMAE ViT-L/16 在约 4 亿样本处约 74.3，OmniMAE ViT-L/16 在约 24 亿样本处约 74.2，Hiera-L 在约 7.7 亿样本处约 75.1" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Something-Something-v2 端到端微调精度随预训练样本数的变化：V-JEPA ViT-L/16 在约 2.5 亿样本处达到 75 以上，VideoMAE ViT-L/16 在约 4 亿样本处约 74.3，OmniMAE ViT-L/16 在约 24 亿样本处约 74.2，Hiera-L 在约 7.7 亿样本处约 75.1</span>
+    <span className="figure-caption-main">图 3：Something-Something-v2 端到端微调精度随预训练样本数的变化：V-JEPA ViT-L/16 在约 2.5 亿样本处达到 75 以上，VideoMAE ViT-L/16 在约 4 亿样本处约 74.3，OmniMAE ViT-L/16 在约 24 亿样本处约 74.2，Hiera-L 在约 7.7 亿样本处约 75.1</span>
     <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 4</span>
   </figcaption>
 </figure>
@@ -230,7 +230,7 @@ V-JEPA 最有说服力的部分可能不是绝对精度，而是**达到同等�
 <figure className="my-6">
   <img src="./fig8-masking.svg" alt="V-JEPA 的掩码策略消融：左图改变每个视频采样的掩码数量，2 个掩码优于 1 个或 3 个；中图固定 90% 掩码率改变每张掩码的块数，8 块最好；右图改变空间与时间掩码率，空间 90%、时间 100% 时 Kinetics-400 线性探针精度最高" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">V-JEPA 的掩码策略消融：左图改变每个视频采样的掩码数量，2 个掩码优于 1 个或 3 个；中图固定 90% 掩码率改变每张掩码的块数，8 块最好；右图改变空间与时间掩码率，空间 90%、时间 100% 时 Kinetics-400 线性探针精度最高</span>
+    <span className="figure-caption-main">图 4：V-JEPA 的掩码策略消融：左图改变每个视频采样的掩码数量，2 个掩码优于 1 个或 3 个；中图固定 90% 掩码率改变每张掩码的块数，8 块最好；右图改变空间与时间掩码率，空间 90%、时间 100% 时 Kinetics-400 线性探针精度最高</span>
     <span className="figure-caption-source">图源：Meta FAIR, <em>Revisiting Feature Prediction for Learning Visual Representations from Video</em>（arXiv:2404.08471）Figure 8</span>
   </figcaption>
 </figure>

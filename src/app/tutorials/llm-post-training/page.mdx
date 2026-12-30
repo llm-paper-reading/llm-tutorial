@@ -13,7 +13,7 @@ export const metadata = tutorialMetadata("llm-post-training");
 
 > 💡 **关键洞察**：大模型后训练不是某一个算法，而是一套数据—训练—评测—再造数据的闭环系统。SFT、RLHF、DPO、RLVR、GRPO、拒绝采样、蒸馏、安全训练、工具轨迹训练，都只是这套系统里的不同齿轮。
 
-## 后训练到底是什么
+## 一、后训练到底是什么
 
 **大模型后训练（LLM post-training）** 指的是：在大规模预训练之后，继续用指令数据、偏好反馈、规则奖励、老师模型、工具轨迹、安全数据和评测反馈来优化模型行为的阶段。Tulu 3 的提法是“指令微调、人类反馈强化学习和其他各类微调技术的集合”（Lambert et al., 2024）。它的目标不是从零学语言，而是把一个“通用续写器”塑造成一个“可用助手 / 推理模型 / 工具 Agent”<Cite n={11} />。
 
@@ -42,7 +42,7 @@ export const metadata = tutorialMetadata("llm-post-training");
 └─ 评测闭环与数据飞轮
 ```
 
-## 一张流水线图
+## 二、一张流水线图
 
 工业里的后训练流水线不一定完全线性，但可以用下面这张“主干图”建立直觉。Tulu 3 给出了一个完整的开放实现：从 Base Model 出发，先策划数据并做 SFT，再在偏好数据上做 DPO，最后用可验证奖励做 RL，全程由一套评测套件驱动数据方向<Cite n={11} />：
 
@@ -61,7 +61,7 @@ Base Model
 <figure className="my-6">
   <img src="./tulu3-pipeline.svg" alt="Tulu 3 后训练配方总览：左侧为提示策划与数据混合，模型从 Base Model 依次经过监督微调得到 Tulu3-SFT、直接偏好优化得到 Tulu3-DPO、可验证奖励强化学习得到 Tulu3；下方为评测套件流程——识别核心技能、去污染、开发集与未见评测" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Tulu 3 后训练配方总览：数据策划与混合喂给 SFT，偏好数据（on-policy 与 off-policy）喂给 DPO，可验证奖励提示喂给 RLVR，评测套件负责识别短板并指导数据方向</span>
+    <span className="figure-caption-main">图 1：Tulu 3 后训练配方总览：数据策划与混合喂给 SFT，偏好数据（on-policy 与 off-policy）喂给 DPO，可验证奖励提示喂给 RLVR，评测套件负责识别短板并指导数据方向</span>
     <span className="figure-caption-source">图源：Lambert et al., <em>Tulu 3: Pushing Frontiers in Open Language Model Post-Training</em>（arXiv:2411.15124）Figure 1</span>
   </figcaption>
 </figure>
@@ -80,7 +80,7 @@ Base Model
 
 > 🧭 **选型直觉**：有示范就先 SFT；有偏好就做 DPO/RLHF；有标准答案就做 RLVR；有强老师就蒸馏；有真实环境就训练工具/Agent；不知道短板在哪，就先建评测闭环。
 
-## SFT：从会续写到会听指令
+## 三、SFT：从会续写到会听指令
 
 SFT（Supervised Fine-Tuning）是后训练的第一块地基。形式上它仍然是监督学习：给模型一批 `prompt → response` 示范，用交叉熵让模型提高示范回答的概率。它教给模型的不是“世界知识本身”，而是**如何把已有能力组织成用户想要的形式**<Cite n={1} />：
 
@@ -95,7 +95,7 @@ InstructGPT 的经验很有代表性：论文报告称，1.3B 参数的 Instruct
 
 如果想补齐这个数学直觉，可以先看[实战：分类与语言模型的损失](/tutorials/ml-losses)和[交叉熵与 KL 散度](/tutorials/cross-entropy-kl)。
 
-## 偏好优化：从“像示范”到“更好”
+## 四、偏好优化：从“像示范”到“更好”
 
 人类很难给一个回答打绝对分，却很容易比较两个回答：“A 比 B 更有帮助”“B 虽然流畅但编造了引用”“A 拒答太死，B 边界更合适”。这就是偏好优化的入口。
 
@@ -119,7 +119,7 @@ DPO 则走了另一条路：它把带 KL 约束的偏好优化改写成一个直
 
 > ⚠️ **边界提醒**：DPO 家族省掉了 RL 循环，但也放弃了在线探索。它擅长“从已有偏好数据里学习”，不擅长“让模型自己试错发现新策略”。
 
-## RLVR 与 GRPO：当答案可以被判对错
+## 五、RLVR 与 GRPO：当答案可以被判对错
 
 如果任务是开放聊天，人类偏好或奖励模型很重要；但如果任务是数学、代码、形式化证明、结构化约束，很多时候答案可以被自动验证：
 
@@ -141,7 +141,7 @@ DPO 则走了另一条路：它把带 KL 约束的偏好优化改写成一个直
 
 > 🎯 一句话：RLHF 解决“人更喜欢什么”，RLVR 解决“答案到底对不对”。前者适合开放偏好，后者适合可验证任务。
 
-## 拒绝采样：先多生成，再挑好的
+## 六、拒绝采样：先多生成，再挑好的
 
 拒绝采样（rejection sampling）和 Best-of-N 的思想很朴素：同一个 prompt 让模型生成多个候选，再用人类、奖励模型、verifier 或 judge 选出更好的那个。它既可以作为推理时策略，也可以作为数据再生成手段：把被选中的样本回灌到 SFT 或偏好训练里<Cite n={9} />。
 
@@ -197,7 +197,7 @@ for name, s in strategies.items():
 
 但拒绝采样不是免费午餐：如果候选都很差，选不出好样本；如果 judge 有漏洞，模型会把漏洞放大；如果只选短期高分答案，可能牺牲多样性和鲁棒性。
 
-## 蒸馏：把昂贵能力压回便宜模型
+## 七、蒸馏：把昂贵能力压回便宜模型
 
 训练出一个强模型只是第一步，真正部署时还要考虑成本、延迟、显存和吞吐。蒸馏的作用是把昂贵模型或昂贵训练过程得到的能力，迁移到更便宜、更合适的模型里<Cite n={12} />。
 
@@ -219,7 +219,7 @@ for name, s in strategies.items():
 
 > 💡 **关键区别**：SFT 是学数据集里的示范；蒸馏是学老师模型的行为分布；RL 是从奖励里探索。三者经常串在一起，而不是互相替代<Cite n={[12,13]} />。
 
-## 合成数据：后训练的数据飞轮
+## 八、合成数据：后训练的数据飞轮
 
 后训练越来越像一个数据飞轮：模型生成数据，评测器发现问题，过滤器筛掉坏样本，人类或规则补关键标签，再把新数据喂回模型<Cite n={[10,11]} />。
 
@@ -235,7 +235,7 @@ for name, s in strategies.items():
 
 合成数据的质量不来自“合成”二字本身，而来自三件事的配合：**生成器够强、过滤器够严、评测器够可靠**。缺任何一个，飞轮都可能变成噪声放大器。
 
-## 安全后训练：不是只加拒答样本
+## 九、安全后训练：不是只加拒答样本
 
 安全后训练要处理的不是一个单独分类任务，而是一组互相拉扯的边界：帮助用户、保持诚实、避免伤害、遵守政策、不过度拒答。
 
@@ -247,9 +247,9 @@ for name, s in strategies.items():
 - 安全奖励模型或安全 judge；
 - 上线后的违规反馈和回归测试。
 
-安全训练最难的地方在于“边界一致性”：模型既不能对危险请求顺从，也不能把正常教育、研究、新闻分析一概拒掉。它和 [RLHF 里的 reward hacking](/tutorials/rlhf#reward-hacking当代理奖励被钻空子) 是同一个大问题的不同侧面：**代理目标和真实目标之间只要有缝，优化就会把缝撬开。**
+安全训练最难的地方在于“边界一致性”：模型既不能对危险请求顺从，也不能把正常教育、研究、新闻分析一概拒掉。它和 [RLHF 里的 reward hacking](/tutorials/rlhf#八reward-hacking当代理奖励被钻空子) 是同一个大问题的不同侧面：**代理目标和真实目标之间只要有缝，优化就会把缝撬开。**
 
-## 工具与 Agent：从单轮回答到多步行动
+## 十、工具与 Agent：从单轮回答到多步行动
 
 工具调用把后训练从“回答文本”推向“在环境里行动”。一个工具型模型不仅要会写答案，还要会：
 
@@ -263,7 +263,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 
 相关论文笔记可以看：[Kimi K2](/papers/kimi-k2)、[GLM-4.5](/papers/glm-45)、[UI-TARS-2](/papers/ui-tars-2)。
 
-## 评测闭环：后训练的方向盘
+## 十一、评测闭环：后训练的方向盘
 
 没有评测，后训练就只是在“感觉变好了”。评测在后训练里至少有五个作用：
 
@@ -281,7 +281,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 
 站内的[模型评估](/tutorials/model-evaluation)和[交叉验证](/tutorials/cross-validation)讲的是更基础的评估思想；放到大模型后训练里，评测还要额外面对数据污染、benchmark 过拟合、上下文长度差异、judge 偏差和线上分布漂移<Cite n={17} />。
 
-## 算法全景：二十种方法一张表
+## 十二、算法全景：二十种方法一张表
 
 前面各节按信号类型分开讲了 SFT、偏好优化、RLVR、拒绝采样和蒸馏。再把前文没有细讲的 SeqKD、特征 / 自蒸馏、MOPD、STaR、Expert Iteration、RLOO、PRM、Online DPO 一起放进同一张表，用五个维度对齐：**题谁出**（题目谁出、被训练的回答谁写）、**反馈密度**（多久给一次信号）、**需要的陪练**（学生之外还要准备什么）、**在线采样**（要不要持续用当前模型 roll out）和**主要的坑**<Cite n={[13,26,33,34,35,36]} />。
 
@@ -322,7 +322,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 
 下一节的速查表换一个视角：不看算法本身，而看“你手里有什么信号”，从数据出发做选型。
 
-## 方法选型速查表
+## 十三、方法选型速查表
 
 | 你手里有什么 | 优先考虑 | 为什么 | 小心什么 |
 |---|---|---|---|
@@ -335,7 +335,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 | 安全规则与红队样本 | safety SFT / preference / RLAIF | 明确行为边界 | 过拒答、边界不一致 |
 | benchmark / 线上失败样本 | eval-driven data loop | 针对短板迭代 | 数据污染、刷榜 |
 
-## 为什么说它是一个大领域
+## 十四、为什么说它是一个大领域
 
 后训练之所以应该单独成类，不是因为某个算法特别火，而是因为它横跨了**数据工程、监督学习、强化学习、偏好学习、程序验证、安全治理、工具环境、评测科学和部署工程**。同一个模型发布前后，往往会经历多轮数据筛选、SFT、偏好优化、RLVR、拒绝采样、蒸馏、安全校准和回归评测；每一环都能展开成单独专题。
 
@@ -351,14 +351,14 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 | 过程监督与验证器 | 只看最终答案够不够？step-level reward 怎么标？ | [GRPO 与可验证奖励](/tutorials/grpo-rlvr)、[UI-TARS-2](/papers/ui-tars-2) | 教程：ORM vs PRM；精读：Let’s Verify Step by Step |
 | 拒绝采样与搜索 | Best-of-N、majority vote、self-refine 怎么变成训练数据？ | [大模型解码](/tutorials/llm-decoding)、[DeepSeek-R1 / GRPO](/papers/grpo-deepseek-r1)、[Kimi K1.5](/papers/kimi-k15) | 教程：采样—过滤—再训练；精读：WebGPT |
 | 蒸馏与压缩 | 强模型、RL 模型、长 CoT 如何压回可部署模型？ | [知识蒸馏](/tutorials/knowledge-distillation)、[在线蒸馏](/tutorials/on-policy-distillation)、[混合蒸馏](/tutorials/mixed-distillation)、[学生超越老师](/tutorials/student-beats-teacher)、[OPD 论文精读](/papers/opd-agarwal)、[MiniLLM](/papers/minillm-gu)、[Thinking Machines OPD](/papers/tml-opd)、[Rethinking OPD](/papers/rethinking-opd)、[Qwen3](/papers/qwen3)、[MiMo-v2-Flash](/papers/mimo-v2-flash)、[Nemotron-Cascade 2](/papers/nemotron-cascade-2) | 教程：推理蒸馏；精读：DeepSeek-R1 蒸馏 |
-| 安全与宪法式训练 | 如何减少危险顺从、越狱、过拒答和价值冲突？ | [从 RL 到 RLHF](/tutorials/rlhf#reward-hacking当代理奖励被钻空子)、[Llama 3 报告相关引用](#参考资料) | 教程：安全后训练；精读：Constitutional AI、Self-Correction |
+| 安全与宪法式训练 | 如何减少危险顺从、越狱、过拒答和价值冲突？ | [从 RL 到 RLHF](/tutorials/rlhf#八reward-hacking当代理奖励被钻空子)、[Llama 3 报告相关引用](#参考资料) | 教程：安全后训练；精读：Constitutional AI、Self-Correction |
 | 工具与 Agent | 如何让模型学会搜索、调用 API、执行代码、多步行动？ | [多智能体强化学习](/tutorials/multi-agent-rl)、[Kimi K2](/papers/kimi-k2)、[GLM-4.5](/papers/glm-45)、[GLM-5](/papers/glm-5)、[UI-TARS-2](/papers/ui-tars-2) | 教程：工具调用训练；精读：WebGPT、ReAct、Toolformer、ToolLLM、AgentTuning |
 | 评测与数据闭环 | benchmark 如何驱动数据生成？如何防污染和刷榜？ | [模型评估](/tutorials/model-evaluation)、[交叉验证](/tutorials/cross-validation)、[DeepSeek-R1 / GRPO](/papers/grpo-deepseek-r1) | 教程：后训练评测闭环；精读：HELM、Tulu 3 |
 | 多模态后训练 | VLM 如何做指令、偏好、安全、工具与 OCR/GUI 训练？ | [Qwen3-VL](/papers/qwen3-vl)、[InternVL3.5](/papers/internvl35)、[UI-TARS-2](/papers/ui-tars-2)、[DeepSeek-OCR](/papers/deepseek-ocr) | 教程：多模态后训练；精读：Qwen3-VL、UI-TARS-2 |
 
 这张表也说明：如果后续继续扩展本站，“大模型后训练”不应只新增一个 RLVR 分支，而应该成为连接**指令数据、偏好优化、推理 RL、蒸馏、安全、Agent 与评测**的上层目录。当前已经新增的是这篇总览页；下面列出的更多教程和论文精读还只是路线图，后续可以逐篇落地。
 
-## 可新增的教程与论文精读路线图
+## 十五、可新增的教程与论文精读路线图
 
 可以按“先教程、后论文精读”的方式扩展，避免一上来就堆论文名。表中带链接的是站内已经存在的页面；未带链接的是建议后续新增的页面。
 
@@ -371,7 +371,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 | P1 | ORM vs PRM：结果监督与过程监督 | 什么时候只看最终答案，什么时候要给每一步打分？ | [GRPO 与可验证奖励](/tutorials/grpo-rlvr)、[UI-TARS-2](/papers/ui-tars-2) | Let’s Verify Step by Step、PRM800K 相关工作 |
 | P1 | 拒绝采样、Best-of-N 与数据飞轮 | 多采样、过滤、回灌如何提升数据质量？何时会放大奖励漏洞？ | [大模型解码](/tutorials/llm-decoding)、[DeepSeek-R1 / GRPO](/papers/grpo-deepseek-r1) | [DeepSeek-R1](/papers/grpo-deepseek-r1)、WebGPT |
 | P1 | 合成指令与 Evol-Instruct | 如何自动造指令、造代码题、扩展任务覆盖？ | [实战：LM 损失](/tutorials/ml-losses)、[模型评估](/tutorials/model-evaluation) | Self-Instruct、WizardCoder / Evol-Instruct、UltraFeedback |
-| P1 | 安全后训练与 RLAIF | 宪法式反馈、安全 judge、红队样本如何进入训练闭环？ | [RLHF reward hacking](/tutorials/rlhf#reward-hacking当代理奖励被钻空子) | Constitutional AI、Self-Correction、Llama 3 safety |
+| P1 | 安全后训练与 RLAIF | 宪法式反馈、安全 judge、红队样本如何进入训练闭环？ | [RLHF reward hacking](/tutorials/rlhf#八reward-hacking当代理奖励被钻空子) | Constitutional AI、Self-Correction、Llama 3 safety |
 | P1 | 工具调用与 Agent 后训练 | 函数调用、搜索、API、浏览器、代码执行轨迹怎么训练？ | [多智能体强化学习](/tutorials/multi-agent-rl)、[Kimi K2](/papers/kimi-k2)、[GLM-4.5](/papers/glm-45)、[GLM-5](/papers/glm-5)、[UI-TARS-2](/papers/ui-tars-2) | WebGPT、ReAct、Toolformer、ToolLLM、AgentTuning |
 | P2 | 后训练评测与数据污染 | 评测如何指导下一轮数据？如何避免 benchmark 过拟合？ | [模型评估](/tutorials/model-evaluation)、[交叉验证](/tutorials/cross-validation) | HELM、Tulu 3、Llama 3 |
 | P2 | 推理蒸馏与长 CoT 压缩 | 如何把 RL / 搜索得到的推理能力压回便宜模型？ | [知识蒸馏](/tutorials/knowledge-distillation)、[在线蒸馏](/tutorials/on-policy-distillation)、[混合蒸馏](/tutorials/mixed-distillation)、[学生超越老师](/tutorials/student-beats-teacher) | [OPD](/papers/opd-agarwal)、[MiniLLM](/papers/minillm-gu)、[Thinking Machines OPD](/papers/tml-opd)、[Qwen3](/papers/qwen3)、[MiMo-v2-Flash](/papers/mimo-v2-flash) |
@@ -379,7 +379,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 
 一个比较自然的写作顺序是：先补 P0 的三篇“地基教程”（SFT 数据、奖励模型、偏好优化谱系），再补 RLVR 工程实践；等这四篇稳定后，再展开过程监督、安全、Agent 和评测闭环。
 
-## 站内学习路径
+## 十六、站内学习路径
 
 如果你想按顺序补全这张地图，可以这样读：
 
@@ -389,7 +389,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 4. 再看[知识蒸馏](/tutorials/knowledge-distillation)、[在线蒸馏](/tutorials/on-policy-distillation)、[混合蒸馏](/tutorials/mixed-distillation)：理解能力如何从老师搬到学生；
 5. 最后看[学生超越老师](/tutorials/student-beats-teacher)：理解为什么“蒸馏 = 永远不超过老师”这个直觉并不完整。
 
-## ❓ 常见问题 FAQ
+## 十七、❓ 常见问题 FAQ
 
 **Q：后训练是不是就是 fine-tuning？**
 不是。fine-tuning 是“继续训练模型”这个动作；后训练是围绕可用性、偏好、安全、推理、工具、部署建立的一整套流程。SFT 是后训练的一部分，但后训练远不止 SFT。
@@ -406,14 +406,14 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 **Q：为什么后训练越来越依赖蒸馏？**
 因为 RL、搜索、多候选采样和强 teacher 都很贵。蒸馏能把昂贵过程得到的行为压回便宜模型，让能力更容易部署。但蒸馏本身不是能力的唯一来源，它常常负责“搬运和固化”。
 
-## ✏️ 动手作业
+## 十八、✏️ 动手作业
 
 1. **画自己的后训练流水线**：选一个任务（数学、客服、代码助手、工具 Agent），写出它需要哪些数据、奖励、评测和安全规则。
 2. **判断信号类型**：把“用户点赞”“单元测试通过”“人工示范回答”“GPT-4 生成的答案”“红队越狱样本”分别归到 SFT、偏好优化、RLVR、蒸馏或安全训练里。
 3. **设计一个 verifier**：给“代码题答案是否正确”写一个判分方案，列出它可能漏判和被 hack 的方式。
 4. **比较两条路线**：同样想提升数学能力，一条路线用 RLVR，另一条路线用强模型蒸馏。分别写出成本、风险和适用前提。
 
-## 🔭 讨论与展望
+## 十九、🔭 讨论与展望
 
 后训练的趋势很清楚：它正在从“几个训练阶段”变成“一个持续运行的数据系统”。模型越强，短板越细，越不能指望单一算法解决所有问题。
 
@@ -424,7 +424,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 
 > 🎯 **一句话记住**：后训练不是“预训练之后再微调一下”，而是把 Base Model 变成可用系统的整套工程：用 SFT 教格式，用偏好优化教好坏，用 RLVR 教可验证推理，用蒸馏降成本，用安全和工具训练接入真实世界，再用评测闭环持续迭代。
 
-## 📌 小结
+## 小结
 
 | 概念 | 一句话 |
 |---|---|
@@ -440,7 +440,7 @@ SFT 可以教会函数调用格式（Schick et al., 2023），偏好优化可以
 | 工具 / Agent 训练 | 让模型在环境中观察、调用工具并完成多步任务 |
 | 评测闭环 | 用失败样本驱动下一轮数据和训练 |
 
-## 延伸阅读
+## 二十、延伸阅读
 
 - **站内专题**：[从 RL 到 RLHF](/tutorials/rlhf) —— 偏好优化、奖励模型、PPO、DPO 的主线。
 - **站内专题**：[GRPO 与可验证奖励](/tutorials/grpo-rlvr) —— RLVR、GRPO、长度偏置、难度偏置与 DeepSeek-R1。

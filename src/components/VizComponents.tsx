@@ -112,6 +112,14 @@ export const DecodingSampler = dynamic(() => import("@/components/viz/DecodingSa
   ssr: false,
   loading: VizSkeleton,
 });
+export const BatchingSimulator = dynamic(() => import("@/components/viz/BatchingSimulator"), {
+  ssr: false,
+  loading: VizSkeleton,
+});
+export const ChunkedPrefillDemo = dynamic(() => import("@/components/viz/ChunkedPrefillDemo"), {
+  ssr: false,
+  loading: VizSkeleton,
+});
 export const GrammarGraph = dynamic(() => import("@/components/viz/GrammarGraph"), {
   ssr: false,
   loading: VizSkeleton,

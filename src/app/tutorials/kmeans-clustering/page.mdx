@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("kmeans-clustering");
 
 > 比如：电商想把用户分成几个群体做精准营销，但事先并不知道该分成哪几群。K-means 能自动找出来。
 
-## 算法思想
+## 一、算法思想
 
 K-means 要把数据分成 K 个簇，通过不断重复两个步骤来实现：
 
@@ -48,12 +48,12 @@ until 归属 c 不再变化(收敛)
 <figure className="my-6">
   <img src="./kmeans-algorithm.png" alt="K-means 迭代过程示意图：二维散点按最近簇心着色分成若干簇，黑色叉号标记簇心位置，展示分配与更新两步交替执行、簇心逐步移动到各簇均值位置直至收敛的多个迭代阶段" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">K-means 迭代过程示意图：二维散点按最近簇心着色分成若干簇，黑色叉号标记簇心位置，展示分配与更新两步交替执行、簇心逐步移动到各簇均值位置直至收敛的多个迭代阶段</span>
+    <span className="figure-caption-main">图 1：K-means 迭代过程示意图：二维散点按最近簇心着色分成若干簇，黑色叉号标记簇心位置，展示分配与更新两步交替执行、簇心逐步移动到各簇均值位置直至收敛的多个迭代阶段</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>(arXiv:2310.11470)Figure 20</span>
   </figcaption>
 </figure>
 
-## 逐步观看
+## 二、逐步观看
 
 下面有 15 个散点（初始为灰色）和 3 个簇心（十字）。反复点击「下一步」，交替执行**分配**（点按颜色归类）和**更新**（簇心移向中心），看它如何一步步收敛：
 
@@ -61,7 +61,7 @@ until 归属 c 不再变化(收敛)
 
 注意观察：刚开始簇心位置是「乱」的，但每轮更新后都会朝各组中心靠拢，几轮之后就稳定下来 —— 此时再分配也不会有点改变归属，算法**收敛**。
 
-## 用 scikit-learn 实现
+## 三、用 scikit-learn 实现
 
 修改 `n_clusters` 试试分成不同数量的簇：
 
@@ -87,7 +87,7 @@ for i, c in enumerate(model.cluster_centers_):
     print(f"  簇 {i}: ({c[0]:.2f}, {c[1]:.2f})")
 `} />
 
-## 如何选 K?
+## 四、如何选 K?
 
 K-means 需要**事先指定簇数 K**，但现实中我们往往不知道该分几类。常用方法：
 
@@ -146,14 +146,14 @@ plt.show()
 
 > 💡 「手肘」就是曲线从陡峭骤然变平缓的那个 K：再加簇，inertia 也下降不了多少，说明已经分得够细了。
 
-## 典型应用场景
+## 五、典型应用场景
 
 - **用户分群**：电商/游戏按行为把用户分成「高价值」「沉睡」「新手」等群体做精准运营
 - **图像压缩（颜色量化）**：把图片几万种颜色聚成 16/32 个代表色,大幅减小体积
 - **文档主题归类**：把新闻、评论按内容相似度自动归堆
 - **异常检测**：离所有簇心都很远的点,可能是异常样本
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：每次运行结果都不一样？**
 K-means 对**初始簇心**敏感，随机初始化可能收敛到不同的局部最优。`scikit-learn` 默认 `n_init=10` 跑多次取最优，并用 **k-means++** 智能初始化缓解这个问题。
@@ -163,7 +163,7 @@ K-means 对**初始簇心**敏感，随机初始化可能收敛到不同的局�
 <figure className="my-6">
   <img src="./kmeans-pp-cost.png" alt="GaussMixture 数据集上不同初始化方法的聚类代价对比图：横轴为初始化轮数，纵轴为最终聚类代价，多条曲线分别代表随机初始化与 k-means++ 系列初始化，后者的代价随轮数增加更快下降到更低水平" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GaussMixture 数据集上不同初始化方法的聚类代价对比图：横轴为初始化轮数，纵轴为最终聚类代价，多条曲线分别代表随机初始化与 k-means++ 系列初始化，后者的代价随轮数增加更快下降到更低水平</span>
+    <span className="figure-caption-main">图 2：GaussMixture 数据集上不同初始化方法的聚类代价对比图：横轴为初始化轮数，纵轴为最终聚类代价，多条曲线分别代表随机初始化与 k-means++ 系列初始化，后者的代价随轮数增加更快下降到更低水平</span>
     <span className="figure-caption-source">图源：Bahman Bahmani et al., <em>Scalable K-Means++</em>(arXiv:1203.6402)Figure 5.2</span>
   </figcaption>
 </figure>
@@ -177,14 +177,14 @@ K-means 对**初始簇心**敏感，随机初始化可能收敛到不同的局�
 **Q：有离群点会怎样？**
 均值对异常值敏感，一个远点会把簇心拽偏。可改用 **K-medoids**（用实际样本点当中心，更鲁棒）或先剔除离群点。
 
-## 动手作业
+## 七、动手作业
 
 1. **散点着色**：用 `matplotlib` 把聚类结果按簇心着色画成散点图（`plt.scatter(X[:,0], X[:,1], c=labels)`），并把簇心用大叉号标出。
 2. **故意选错 K**：把代码里的 `n_clusters` 改成 2 和 5，观察分组结果如何变得不合理。
 3. **轮廓系数**：用 `sklearn.metrics.silhouette_score` 计算 K=2。。5 的得分，看哪个 K 最高，是否和肘部法则一致。
 4. **思考题**：如果把所有特征都乘以 1000，K-means 的聚类结果会变吗？为什么标准化对它也很重要？
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内教程**：[GMM 与 EM 算法](/tutorials/gmm-em) —— 把硬分配换成责任度，用协方差拟合椭圆簇，是 K-means 的概率化推广
 - **站内教程**：[DBSCAN 密度聚类](/tutorials/dbscan-clustering) —— 不预设 K、按密度连通，能发现任意形状的簇并把稀疏点标成噪声

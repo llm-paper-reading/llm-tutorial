@@ -14,7 +14,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-architecture.svg" alt="JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 y_t 映射为潜状态 z_t，预测器 P 以动作为条件滚动预测未来潜状态，每一步都有预测误差；EP-IDM 解码器只接收首尾潜状态 z_t 与 z_t+H，重建整段动作序列" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 $y_t$ 映射为潜状态 $z_t$，预测器 P 以动作为条件滚动预测 $\hat{z}_{t+1},\dots,\hat{z}_{t+H}$，每一步的预测误差把预测拉向真实编码；EP-IDM 解码器只接收首尾潜状态 $z_t$ 与 $z_{t+H}$，重建整段动作序列 $\hat{a}_{t,H}$</span>
+    <span className="figure-caption-main">图 1：JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 $y_t$ 映射为潜状态 $z_t$，预测器 P 以动作为条件滚动预测 $\hat{z}_{t+1},\dots,\hat{z}_{t+H}$，每一步的预测误差把预测拉向真实编码；EP-IDM 解码器只接收首尾潜状态 $z_t$ 与 $z_{t+H}$，重建整段动作序列 $\hat{a}_{t,H}$</span>
     <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 1</span>
   </figcaption>
 </figure>
@@ -112,7 +112,7 @@ $$
 <figure className="my-6">
   <img src="./fig-2-sig-vs-epidm.svg" alt="SIG 与 EP-IDM 在两个不稳定系统上的对比：上排为合成线性系统，下排为线性化 CartPole；左列比较学到的预测器主特征向量与真实不稳定、稳定特征向量，中列与右列分别是 SIG 与 EP-IDM 模型下潜空间 LQR 的闭环轨迹" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SIG 与 EP-IDM 在两个不稳定系统上的对比：上排为合成线性系统，下排为线性化 CartPole；左列是学到的预测器主特征向量与真实不稳定、稳定特征向量的对齐情况，中列与右列分别是 SIG 与 EP-IDM 模型下潜空间 LQR 的闭环轨迹。SIG 学到的不稳定方向明显偏离真实方向，闭环轨迹发散；EP-IDM 的方向与真实不稳定方向重合，闭环轨迹收敛</span>
+    <span className="figure-caption-main">图 2：SIG 与 EP-IDM 在两个不稳定系统上的对比：上排为合成线性系统，下排为线性化 CartPole；左列是学到的预测器主特征向量与真实不稳定、稳定特征向量的对齐情况，中列与右列分别是 SIG 与 EP-IDM 模型下潜空间 LQR 的闭环轨迹。SIG 学到的不稳定方向明显偏离真实方向，闭环轨迹发散；EP-IDM 的方向与真实不稳定方向重合，闭环轨迹收敛</span>
     <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 2</span>
   </figcaption>
 </figure>
@@ -142,7 +142,7 @@ $$
 
 论文在 MuJoCo 的三个视觉控制任务上验证：CartPole 需要镇定开环不稳定的倒立平衡点；Walker2D 需要维持由行走策略形成的极限环，同样开环不稳定；PointMaze 是开环稳定的点质量导航任务，用来检查方法会不会损害稳定系统<Cite n={1} />。
 
-### CartPole：从 0% 到 100%
+### 5.1 CartPole：从 0% 到 100%
 
 这是全文最干净的一组对照。从头训练的编码器与预测器上，只用预测加 SIGReg 时，潜空间 LQR 的成功率为 0%，平均达标步数比例（MFS）只有 0.202；加入 EP-IDM 后成功率达到 100%，MFS 为 0.999<Cite n={1} />。
 
@@ -159,12 +159,12 @@ $$
 <figure className="my-6">
   <img src="./fig-4-cartpole-norm.svg" alt="CartPole 在 300 步闭环中的状态范数：左图为 1SP+SIG 与 1SP+EP-IDM 的对比，右图为 MSP+SIG 与 MSP+EP-IDM+SIG 的对比；SIG 模型的状态范数持续增长，EP-IDM 模型收敛到极小值" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">CartPole 在 300 步闭环中的状态范数：左图 1SP+SIG 的 $\|x_t\|_2$ 持续增长，1SP+EP-IDM 把它压到 $10^{-5}$ 量级；右图 MSP+SIG 同样发散，而 MSP+EP-IDM+SIG 保持收敛。虚线是成功率判定阈值 0.7</span>
+    <span className="figure-caption-main">图 3：CartPole 在 300 步闭环中的状态范数：左图 1SP+SIG 的 $\|x_t\|_2$ 持续增长，1SP+EP-IDM 把它压到 $10^{-5}$ 量级；右图 MSP+SIG 同样发散，而 MSP+EP-IDM+SIG 保持收敛。虚线是成功率判定阈值 0.7</span>
     <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 4</span>
   </figcaption>
 </figure>
 
-### Walker2D：保住行走极限环
+### 5.2 Walker2D：保住行走极限环
 
 Walker2D 的难点不是单个平衡点，而是一个必须持续修正的周期轨道。Figure 5 比较右髋关节角度与角速度的相图：真实 MuJoCo 动力学形成清晰的闭合带，1SP+EP-IDM 保留了周期结构与幅值范围；1SP+SIG 与 MSP+SIG 的轨迹杂乱发散，形不成极限环<Cite n={1} />。
 
@@ -180,16 +180,16 @@ Walker2D 的难点不是单个平衡点，而是一个必须持续修正的周�
 <figure className="my-6">
   <img src="./fig-5-walker-phase.svg" alt="Walker2D 右髋关节角度与角速度相图：真实动力学、1SP+EP-IDM、1SP+SIG 与 MSP+SIG 的 500 步闭环轨迹对比；EP-IDM 保留闭合的行走极限环，SIG 模型的轨迹杂乱" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Walker2D 右髋关节角度-角速度相图：GT 是 MuJoCo 真实动力学，1SP+EP-IDM 保留了行走极限环的周期结构与幅值范围，1SP+SIG 与 MSP+SIG 的轨迹杂乱、无法形成闭合环</span>
+    <span className="figure-caption-main">图 4：Walker2D 右髋关节角度-角速度相图：GT 是 MuJoCo 真实动力学，1SP+EP-IDM 保留了行走极限环的周期结构与幅值范围，1SP+SIG 与 MSP+SIG 的轨迹杂乱、无法形成闭合环</span>
     <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 5</span>
   </figcaption>
 </figure>
 
-### PointMaze：稳定任务不被拖累
+### 5.3 PointMaze：稳定任务不被拖累
 
 PointMaze 没有不稳定模态，是检验「加了逆动力学会不会把稳定任务弄坏」的对照。从头训练时，所有动作重建变体的 CEM 成功率都不低于 90%，LQR 成功率不低于 70%；MSP+SIG 的对应数字是 90% 与 60%<Cite n={1} />。也就是说，EP-IDM 没有以牺牲稳定任务为代价换取不稳定任务上的收益。
 
-### 冻结编码器：只能整形，不能无中生有
+### 5.4 冻结编码器：只能整形，不能无中生有
 
 论文还把视觉主干换成冻结的 DINOv2 与 iBOT，只训练投影器与动力学。结果分化明显：iBOT + MSP + PR-EP-IDM 取得 100% 的 LQR 与 CEM 成功率；DINOv2 的所有配置都得不到能镇定的 LQR 控制器<Cite n={1} />。作者进一步测量了编码器增益：在平衡点附近做零动作 rollout，iBOT 的潜位移与物理位移之比约为 1.02–1.11 倍，DINOv2 则把同样的扰动放大约 22–26 倍<Cite n={1} />。DINOv2 为图像区分度训练，几个像素的变化就可能被 CLS token 完全分开；预测器很难把这样的表示压成一个稳定的平衡点。逆动力学可以把主干已经保留的控制信息「挑」出来，但无法恢复主干已经丢掉的信息<Cite n={1} />。
 

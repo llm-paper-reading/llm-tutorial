@@ -76,7 +76,7 @@ Anthropic 官方工程文章《How we built our multi-agent research system》�
 <figure className="my-6">
   <img src="./fig-orchestrator-worker.svg" alt="orchestrator-worker 架构:主 agent(Opus 级)分析任务并制定策略,并行 spawn 专业化 subagent(Sonnet 级),各自在独立上下文窗口做压缩式检索,把精华回传主 agent 汇总" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">orchestrator-worker 模式：主 agent 制定策略并行 spawn 专业化 subagent，各自独立上下文做「压缩式检索」，精华回传主 agent——本质是「搜索即压缩」</span>
+    <span className="figure-caption-main">图 1：orchestrator-worker 模式：主 agent 制定策略并行 spawn 专业化 subagent，各自独立上下文做「压缩式检索」，精华回传主 agent——本质是「搜索即压缩」</span>
     <span className="figure-caption-source">图源：本站整理（依据 Anthropic Engineering 多智能体研究系统一文绘制）</span>
   </figcaption>
 </figure>
@@ -214,7 +214,7 @@ OpenAI 官方口径（introducing-upgrades-to-codex 公告）：<Cite n={11} />
 <figure className="my-6">
   <img src="./fig-impossible-triangle.svg" alt="框架选型不可能三角:控制力(精确图编排,LangGraph)、上手速度(高层抽象,CrewAI/smolagents)、通用性(把决策留给模型)三个顶点,三者不可能同时最优" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">框架选型的不可能三角：控制力（LangGraph 式显式图）、上手速度（CrewAI / smolagents 式高层抽象）、通用性（把决策留给模型）不可同时最优——微软 MAF 试图「既要又要」的代价是概念面积大</span>
+    <span className="figure-caption-main">图 2：框架选型的不可能三角：控制力（LangGraph 式显式图）、上手速度（CrewAI / smolagents 式高层抽象）、通用性（把决策留给模型）不可同时最优——微软 MAF 试图「既要又要」的代价是概念面积大</span>
     <span className="figure-caption-source">图源：本站整理</span>
   </figcaption>
 </figure>
@@ -239,7 +239,7 @@ OpenAI 官方口径（introducing-upgrades-to-codex 公告）：<Cite n={11} />
 <figure className="my-6">
   <img src="./fig-layered-protocol.svg" alt="分层加协议架构:应用层(Claude Code/Codex/Cowork/Dify)通过 A2A(agent 间互操作)与 MCP(工具互操作)连接编排层(LangGraph/CrewAI/MAF/ADK/Mastra),编排层之下是可替换的模型层(Opus/GPT/Gemini/Qwen)" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">「分层 + 协议」替代「统一框架」：应用层按场景选择，编排层按技术栈选择，模型层可替换——通用性由中间的 A2A（agent 互操作）与 MCP（工具互操作）承担</span>
+    <span className="figure-caption-main">图 3：「分层 + 协议」替代「统一框架」：应用层按场景选择，编排层按技术栈选择，模型层可替换——通用性由中间的 A2A（agent 互操作）与 MCP（工具互操作）承担</span>
     <span className="figure-caption-source">图源：本站整理</span>
   </figcaption>
 </figure>

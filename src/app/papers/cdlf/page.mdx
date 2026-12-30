@@ -48,7 +48,7 @@ $$
 <figure className="my-6">
   <img src="./fig1-lifecycle-phases.svg" alt="产品生命周期与信息阶段：Development、Introduction、Growth、Maturity、Decline 五段曲线下方标注 Phase 1 上市前、Phase 2 上市初期、Phase 3 上市后期，分别对应无历史、有限历史、丰富历史" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">生命周期阶段与可用信息：上市前没有任何本品观测，上市初期只有有限前缀，上市后期才有稳定历史；CDLF 覆盖前两个阶段</span>
+    <span className="figure-caption-main">图 1：生命周期阶段与可用信息：上市前没有任何本品观测，上市初期只有有限前缀，上市后期才有稳定历史；CDLF 覆盖前两个阶段</span>
     <span className="figure-caption-source">图源：Zhou et al., <em>Cold-Start Forecasting of New Product Life-Cycles via Conditional Diffusion Models</em>（arXiv:2604.20370）Figure 1（改编自 Lei et al. 2023）</span>
   </figcaption>
 </figure>
@@ -126,7 +126,7 @@ $$
 <figure className="my-6">
   <img src="./fig2-diffusion-paradigm.svg" alt="图像扩散与 CDLF 的对比：左侧传统图像扩散只沿扩散步去噪；右侧 CDLF 在时间轴上递归，每个时间步的 RNN 把上下文状态 h 送入对应的条件去噪链，再更新到下一步" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">两种扩散范式的区别：图像扩散在单一去噪链上工作；CDLF 在时间轴上递归，每一步用 RNN 把静态属性、参考轨迹与已观测前缀压成的状态送入条件去噪链</span>
+    <span className="figure-caption-main">图 2：两种扩散范式的区别：图像扩散在单一去噪链上工作；CDLF 在时间轴上递归，每一步用 RNN 把静态属性、参考轨迹与已观测前缀压成的状态送入条件去噪链</span>
     <span className="figure-caption-source">图源：Zhou et al., <em>Cold-Start Forecasting of New Product Life-Cycles via Conditional Diffusion Models</em>（arXiv:2604.20370）Figure 2</span>
   </figcaption>
 </figure>
@@ -197,7 +197,7 @@ $$
 <figure className="my-6">
   <img src="./fig4-forecast-bands.svg" alt="CDLF 在一个 Hugging Face 仓库采纳片段上的预测：实线为真实每日新增点赞，橙色与绿色虚线分别为上市前和上市初期预测的中位数，浅蓝与浅橙带为 P10–P90 区间，竖线标出 t0=6" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">代表性片段的预测与真实值：上市前预测（橙色）区间更宽，上市初期预测（绿色）在前缀之后收窄并更贴近真实拐点；竖虚线为 t₀=6</span>
+    <span className="figure-caption-main">图 3：代表性片段的预测与真实值：上市前预测（橙色）区间更宽，上市初期预测（绿色）在前缀之后收窄并更贴近真实拐点；竖虚线为 t₀=6</span>
     <span className="figure-caption-source">图源：Zhou et al., <em>Cold-Start Forecasting of New Product Life-Cycles via Conditional Diffusion Models</em>（arXiv:2604.20370）Figure 4</span>
   </figcaption>
 </figure>

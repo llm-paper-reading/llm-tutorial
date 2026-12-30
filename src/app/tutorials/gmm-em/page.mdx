@@ -12,7 +12,7 @@ export const metadata = tutorialMetadata("gmm-em");
 
 这套「软分配 + 加权拟合」的思路，也是理解隐变量模型、变分推断和很多聚类方法的基础<Cite n={1} />。
 
-## K-means 的边界从哪里来
+## 一、K-means 的边界从哪里来
 
 K-means 的分配规则是「离哪个簇心近就归哪个」，这等价于在数据空间里画出一组**直边**的 Voronoi 边界。它隐含了两个很强的假设：
 
@@ -29,7 +29,7 @@ GMM 把这两条都放松了：协方差矩阵 $\boldsymbol{\Sigma}_k$ 允许簇
 | 优化目标 | 簇内平方和 | 数据对数似然 |
 | 典型失败场景 | 长条形、倾斜、相互重叠的簇 | 成分数选错、协方差估计不稳 |
 
-## 数据是怎么「生成」的
+## 二、数据是怎么「生成」的
 
 GMM 的出发点是**生成式**视角。假设每个样本 $\mathbf{x}_i$ 先按权重 $\pi_k$ 抽一个隐变量 $z_i\in\{1,\dots,K\}$，表示它来自哪个成分；再从对应的高斯分布里采样：
 
@@ -50,12 +50,12 @@ $$
 <figure className="my-6">
   <img src="./gmm-figure22.svg" alt="三个二维高斯簇的拟合示意：每簇散点围绕各自的均值向量 μ 分布，半透明椭圆是一倍标准差协方差椭圆，三个椭圆的方向和长短比各不相同" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">高斯混合模型对三簇二维数据的拟合：每个成分用一个均值向量 μ 和一条一倍标准差协方差椭圆表示；椭圆的方向与长短比由协方差矩阵决定，因此能贴合不同朝向的簇</span>
+    <span className="figure-caption-main">图 1：高斯混合模型对三簇二维数据的拟合：每个成分用一个均值向量 μ 和一条一倍标准差协方差椭圆表示；椭圆的方向与长短比由协方差矩阵决定，因此能贴合不同朝向的簇</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>（arXiv:2310.11470）Figure 22</span>
   </figcaption>
 </figure>
 
-## 直接最大化似然为什么解不出来
+## 三、直接最大化似然为什么解不出来
 
 给定 $n$ 个样本 $\mathbf{X}=\{\mathbf{x}_1,\dots,\mathbf{x}_n\}$，对数似然是：
 
@@ -67,7 +67,7 @@ $$
 
 EM 的思路是：既然 $z_i$ 不知道，就先猜它的**后验分布**，用后验把完全数据对数似然「加权平均」成一个容易优化的下界；优化完再更新后验，如此往复。
 
-## E 步：算责任度
+## 四、E 步：算责任度
 
 E 步固定当前参数，用贝叶斯公式算每个点属于每个成分的后验概率<Cite n={[2,4]} />：
 
@@ -81,7 +81,7 @@ $\gamma_{ik}$ 叫**责任度（responsibility）**：它衡量「第 $k$ 个成�
 
 这一步只更新责任度，**不改变任何模型参数**，所以对数似然也不变。很多人误以为 E 步会提升似然——真正提升似然的是 M 步。
 
-## M 步：按责任度加权拟合
+## 五、M 步：按责任度加权拟合
 
 M 步把责任度当作**软标签**，让每个成分用所有点来拟合，只是每个点的权重不同<Cite n={[2,4]} />：
 
@@ -112,7 +112,7 @@ until 对数似然不再明显上升
 
 初始参数通常用 K-means 的结果、随机选点或随机扰动来给；不同起点可能收敛到不同的局部最优，实践中会多跑几次取似然最高的一次<Cite n={[4,5]} />。
 
-## EM 为什么不降似然
+## 六、EM 为什么不降似然
 
 EM 的每一轮都在最大化一个**下界**。对任意关于隐变量的分布 $q(\mathbf{Z})$，有<Cite n={[2,7]} />：
 
@@ -127,7 +127,7 @@ $$
 
 于是每一轮都有 $\log p(\mathbf{X}\mid\theta^{\text{new}})\ge\log p(\mathbf{X}\mid\theta^{\text{old}})$：似然**单调不降**，直到停在某个驻点<Cite n={[6]} />。但「不降」不等于「到全局最优」——EM 对初值敏感，可能停在局部最优，这也是需要多初始化、或用 K-means 给初值的原因<Cite n={[4]} />。
 
-## 逐步看 E 步与 M 步
+## 七、逐步看 E 步与 M 步
 
 下面的演示用了两个方向相反的椭圆高斯簇。反复点「执行 E 步 / M 步」，观察三件事：
 
@@ -139,7 +139,7 @@ $$
 
 > 💡 刚开始两个成分都是「圆」，而且中心放得很偏。几轮之后，蓝色椭圆会朝右上拉长，橙色椭圆会朝右下压扁——这正是 K-means 的圆形簇做不到的。
 
-## 用 scikit-learn 实现
+## 八、用 scikit-learn 实现
 
 `GaussianMixture` 默认用 EM 拟合，`predict_proba` 返回的就是责任度矩阵：
 
@@ -193,7 +193,7 @@ for i in soft:
 
 这些选项、默认的 K-means 初始化以及收敛判据都由 `GaussianMixture` 提供<Cite n={5} />。
 
-## 选几个成分
+## 九、选几个成分
 
 GMM 需要预先指定成分数 $K$，和 K-means 需要指定簇数一样。常用 **BIC（Bayesian Information Criterion）**<Cite n={9} />：
 
@@ -263,7 +263,7 @@ plt.show()
 
 BIC 曲线通常在真实成分数附近出现最低点；如果曲线很平，说明数据对成分数不敏感，或者样本太少、协方差估不准。
 
-## GMM 与 K-means 的关系
+## 十、GMM 与 K-means 的关系
 
 K-means 并不是和 GMM 无关的另一套算法，它可以看成 GMM 的一个**极限特例**：所有成分共享同一个球形协方差 $\sigma^2\mathbf{I}$，并让 $\sigma^2\to0$，责任度会退化成 0/1 的硬分配，M 步的加权均值退化成簇内均值<Cite n={2} />。
 
@@ -274,7 +274,7 @@ K-means 并不是和 GMM 无关的另一套算法，它可以看成 GMM 的一�
 - 簇形状很不规则、含明显噪声、不想预设 K → [DBSCAN](/tutorials/dbscan-clustering)；
 - 簇数未知、想让模型自动裁掉多余成分 → 变分贝叶斯 GMM（`BayesianGaussianMixture`）<Cite n={5} />。
 
-## 常见问题 FAQ
+## 十一、常见问题 FAQ
 
 **Q：某个成分的协方差变成奇异矩阵怎么办？**
 当某个成分只「分到」极少数点，或点几乎共线时，协方差会接近奇异，密度计算会数值不稳定。`scikit-learn` 默认给协方差对角线加一个很小的 `reg_covar=1e-6` 来保证正定<Cite n={5} />；也可以限制 `covariance_type`、增加样本量或多初始化。
@@ -288,13 +288,13 @@ GMM 的似然对成分的**编号置换**不变：把两个成分的 $\pi,\bolds
 **Q：GMM 和核密度估计（KDE）有什么区别？**
 KDE 把每个观测点都放一个核，参数量随样本数增长，是一种非参数密度估计；GMM 用固定数量 $K$ 的成分概括数据，参数量由 $K$ 决定，更省参数，也更容易解释成「几个群体」。数据复杂、只想估计密度时 KDE 更灵活；想要可解释的软聚类时 GMM 更合适。
 
-## 典型应用
+## 十二、典型应用
 
 - **软聚类与用户分群**：每个用户得到「属于各群体的概率」，比硬分群更适合做分层运营和后续建模。
 - **密度估计与异常检测**：拟合出 $p(\mathbf{x})$ 后，落在低密度区域的点可以作为异常候选。
 - **说话人识别**：每个说话人用一个 GMM 描述其声学特征分布，曾是说话人辨识的主流方法之一<Cite n={8} />。
 
-## 动手作业
+## 十三、动手作业
 
 1. **改成分数**：把第一个例子的 `n_components` 改成 3 和 4，观察 BIC 与责任度如何变化，哪个 $K$ 最合理？
 2. **换协方差类型**：用 `covariance_type="spherical"` 和 `"full"` 分别拟合同一组数据，画出两者的 1σ 椭圆，比较形状和 BIC。
@@ -310,7 +310,7 @@ KDE 把每个观测点都放一个核，参数量随样本数增长，是一种�
 
 > 💡 下一篇可以接着看 [DBSCAN 密度聚类](/tutorials/dbscan-clustering)：K-means 和 GMM 都假设簇围绕中心，DBSCAN 换成「密度连通」，能发现任意形状的簇并显式识别噪声。
 
-## 延伸阅读
+## 十四、延伸阅读
 
 - **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering) —— 硬分配版本，先看它再看 GMM 会更顺；[DBSCAN 密度聚类](/tutorials/dbscan-clustering) —— 不预设 K、按密度连通，适合任意形状和含噪声的数据；[PCA 降维](/tutorials/pca-dimensionality-reduction) —— 高维数据常先降维再聚类；[交叉熵与 KL 散度](/tutorials/cross-entropy-kl) 与 [前向 KL vs 反向 KL](/tutorials/forward-reverse-kl) —— 理解 EM 下界和变分推断需要的 KL 基础。
 - **教材**：Bishop, *Pattern Recognition and Machine Learning*（2006）第 9 章 —— GMM、EM、ELBO 和 K-means 极限关系的标准推导。

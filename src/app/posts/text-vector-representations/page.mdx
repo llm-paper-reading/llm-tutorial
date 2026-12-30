@@ -26,7 +26,7 @@ export const metadata = frontierMetadata("text-vector-representations");
 | 缺点 | 高维、稀疏、没有真正的语义泛化 | 需要训练 / 模型、存储与算力成本高 |
 | 典型场景 | 关键词检索、日志搜索、冷启动 | 语义搜索、RAG、聚类、推荐 |
 
-### 稀疏向量：从 one-hot 到 TF-IDF
+### 1.1 稀疏向量：从 one-hot 到 TF-IDF
 
 one-hot 给词表里每个词分配一个位置，第 $i$ 个词就是只有第 $i$ 维为 1 的向量。维度等于词表大小，任意两个不同词的余弦相似度都是 0——「猫」和「狗」的距离，跟「猫」和「量子力学」一样远。
 
@@ -40,7 +40,7 @@ $$
 
 稀疏向量的优势是**精确匹配与可解释性**；局限是**没有真正的语义相似性**，中文还需要先分词，分词边界会直接影响表示。
 
-### 稠密向量：把语义压进低维空间
+### 1.2 稠密向量：把语义压进低维空间
 
 稠密向量用固定长度（如 384、768、1024 维）表示一段文本，每一维不再对应某个词，而是整体承载语义。它又可以分为三代：
 
@@ -50,7 +50,7 @@ $$
 
 ## 二、稠密向量的三种粒度
 
-### 1. 静态词向量
+### 2.1 静态词向量
 
 word2vec 用上下文预测学习词向量<Cite n={1} />，Skip-gram 的目标是：
 
@@ -70,7 +70,7 @@ $$
 
 但它有一个硬伤：**一个词只有一个向量**。「苹果」在「吃苹果」和「苹果发布会」里共享同一个表示，多义词只能被平均掉。站内 [word2vec 教程](/tutorials/word2vec) 有完整推导。
 
-### 2. 上下文词向量
+### 2.2 上下文词向量
 
 ELMo 用双向 LSTM 的隐状态<Cite n={7} />，BERT 用 Transformer 的掩码语言模型<Cite n={8} />。表示不再是查表得到的固定向量，而是整个句子一起算出的隐状态；同一个「bank」在「river bank」和「bank account」里会得到不同向量。
 
@@ -81,7 +81,7 @@ ELMo 用双向 LSTM 的隐状态<Cite n={7} />，BERT 用 Transformer 的掩码�
 
 站内 [BERT 精读](/papers/bert) 讲了掩码语言模型与微调范式。
 
-### 3. 句子 / 文档 / LLM embedding
+### 2.3 句子 / 文档 / LLM embedding
 
 真正让「一句话一个向量」好用的，是**对比学习 + 句对监督**：
 
@@ -95,7 +95,7 @@ ELMo 用双向 LSTM 的隐状态<Cite n={7} />，BERT 用 Transformer 的掩码�
 <figure className="my-6">
   <img src="./fig-two-axes.svg" alt="文本表示的两个坐标：横轴是静态到上下文相关，纵轴是词到句子文档；四个象限分别列出稀疏计数与静态词向量、上下文词向量、静态池化句向量、Sentence-BERT 与 SimCSE 等句向量" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">文本表示的两个坐标：横轴是静态到上下文相关，纵轴是词到句子 / 文档；四个象限分别对应「词级静态」「词级上下文」「句级静态池化」「句级上下文」四类方法</span>
+    <span className="figure-caption-main">图 1：文本表示的两个坐标：横轴是静态到上下文相关，纵轴是词到句子 / 文档；四个象限分别对应「词级静态」「词级上下文」「句级静态池化」「句级上下文」四类方法</span>
     <span className="figure-caption-source">图源：本站绘制。坐标只用于区分设计取向，不代表严格的连续谱</span>
   </figcaption>
 </figure>
@@ -115,7 +115,7 @@ ELMo 用双向 LSTM 的隐状态<Cite n={7} />，BERT 用 Transformer 的掩码�
 <figure className="my-6">
   <img src="./fig-evolution.svg" alt="文本表示的五个阶段：稀疏计数、共现与低秩、静态词向量、上下文词向量、句子与文档嵌入；每个阶段列出核心思想、代表方法与主要局限" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">文本表示的五个阶段：稀疏计数、共现与低秩、静态词向量、上下文词向量、句子与文档嵌入；每一代都在解决上一代的某个具体缺陷，同时留下新的取舍</span>
+    <span className="figure-caption-main">图 2：文本表示的五个阶段：稀疏计数、共现与低秩、静态词向量、上下文词向量、句子与文档嵌入；每一代都在解决上一代的某个具体缺陷，同时留下新的取舍</span>
     <span className="figure-caption-source">图源：本站绘制。阶段划分参考 Mikolov et al.（2013）、Pennington et al.（2014）、Peters et al.（2018）、Devlin et al.（2019）、Reimers 与 Gurevych（2019）</span>
   </figcaption>
 </figure>
@@ -145,15 +145,15 @@ $$
 
 单一路线很少是最终形态。生产系统通常在向量之上再叠一层工程组合。
 
-### 1. 混合检索（Dense + Sparse）
+### 5.1 混合检索（Dense + Sparse）
 
 同时存稠密语义向量与稀疏词权向量（BM25 或 learned sparse），查询时两路召回，再用 RRF 或加权分数融合。它兼顾同义泛化与专有名词、型号、法规条文的精确命中，是 RAG 最常用的默认形态。
 
-### 2. 多向量 / 晚期交互（ColBERT 类）
+### 5.2 多向量 / 晚期交互（ColBERT 类）
 
 ColBERT 不为整段文本压成一个向量，而是保留 token 级向量，用 MaxSim 做查询 token 与文档 token 的晚期交互<Cite n={16} />。召回精度通常更高，但存储与计算开销也更大；适合对精度敏感、语料规模可控的检索场景。
 
-### 3. 量化与压缩
+### 5.3 量化与压缩
 
 - **标量 / 乘积量化**：把浮点向量压成更低比特，降低内存与索引体积；
 - **二值化向量**：用汉明距离代替余弦，速度极快、内存最小，但召回损失更明显；

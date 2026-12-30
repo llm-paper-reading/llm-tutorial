@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="600" viewBox="0 0 980 600" role="img" aria-labelledby="title desc">
+  <title id="title">max_depth=2 的回归树：三个阈值把输入切成四段</title>
+  <desc id="desc">根节点按 x 是否小于等于 3.1328 切分；左子树再按 0.5139 切分，右子树再按 3.8502 切分。四个叶子分别输出该区间训练样本目标值的均值 0.0524、0.7138、-0.4519、-0.8686。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+    </marker>
+    <style>
+      .box { rx: 12; ry: 12; stroke-width: 1.5; }
+      .node { fill: #ecfdf5; stroke: #10b981; }
+      .leaf { fill: #f8fafc; stroke: #94a3b8; }
+      .cond { font: 600 20px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #0f172a; }
+      .meta { font: 14px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #475569; }
+      .pred { font: 700 21px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #047857; }
+      .interval { font: 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #64748b; }
+      .edge { stroke: #64748b; stroke-width: 1.6; fill: none; }
+      .branch { font: 600 14px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #475569; }
+      .footer { font: 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #64748b; }
+    </style>
+  </defs>
+
+  <rect width="980" height="600" fill="#ffffff" />
+
+  <!-- edges -->
+  <path class="edge" d="M 490 132 L 240 224" marker-end="url(#arrow)" />
+  <path class="edge" d="M 490 132 L 740 224" marker-end="url(#arrow)" />
+  <path class="edge" d="M 240 332 L 115 444" marker-end="url(#arrow)" />
+  <path class="edge" d="M 240 332 L 340 444" marker-end="url(#arrow)" />
+  <path class="edge" d="M 740 332 L 620 444" marker-end="url(#arrow)" />
+  <path class="edge" d="M 740 332 L 845 444" marker-end="url(#arrow)" />
+
+  <text class="branch" x="330" y="178">是</text>
+  <text class="branch" x="640" y="178">否</text>
+  <text class="branch" x="145" y="392">是</text>
+  <text class="branch" x="310" y="392">否</text>
+  <text class="branch" x="650" y="392">是</text>
+  <text class="branch" x="815" y="392">否</text>
+
+  <!-- root -->
+  <rect class="box node" x="360" y="24" width="260" height="108" />
+  <text class="cond" x="490" y="60" text-anchor="middle">x ≤ 3.1328</text>
+  <text class="meta" x="490" y="88" text-anchor="middle">80 个训练样本</text>
+  <text class="interval" x="490" y="112" text-anchor="middle">第一次切分</text>
+
+  <!-- depth 1 -->
+  <rect class="box node" x="110" y="224" width="260" height="108" />
+  <text class="cond" x="240" y="260" text-anchor="middle">x ≤ 0.5139</text>
+  <text class="meta" x="240" y="288" text-anchor="middle">51 个样本</text>
+  <text class="interval" x="240" y="312" text-anchor="middle">左子树再切一刀</text>
+
+  <rect class="box node" x="610" y="224" width="260" height="108" />
+  <text class="cond" x="740" y="260" text-anchor="middle">x ≤ 3.8502</text>
+  <text class="meta" x="740" y="288" text-anchor="middle">29 个样本</text>
+  <text class="interval" x="740" y="312" text-anchor="middle">右子树再切一刀</text>
+
+  <!-- leaves -->
+  <rect class="box leaf" x="10" y="444" width="210" height="112" />
+  <text class="interval" x="115" y="472" text-anchor="middle">x ≤ 0.5139</text>
+  <text class="pred" x="115" y="504" text-anchor="middle">0.0524</text>
+  <text class="meta" x="115" y="532" text-anchor="middle">11 个样本</text>
+
+  <rect class="box leaf" x="235" y="444" width="210" height="112" />
+  <text class="interval" x="340" y="472" text-anchor="middle">0.5139 &lt; x ≤ 3.1328</text>
+  <text class="pred" x="340" y="504" text-anchor="middle">0.7138</text>
+  <text class="meta" x="340" y="532" text-anchor="middle">40 个样本</text>
+
+  <rect class="box leaf" x="515" y="444" width="210" height="112" />
+  <text class="interval" x="620" y="472" text-anchor="middle">3.1328 &lt; x ≤ 3.8502</text>
+  <text class="pred" x="620" y="504" text-anchor="middle">−0.4519</text>
+  <text class="meta" x="620" y="532" text-anchor="middle">14 个样本</text>
+
+  <rect class="box leaf" x="740" y="444" width="210" height="112" />
+  <text class="interval" x="845" y="472" text-anchor="middle">x &gt; 3.8502</text>
+  <text class="pred" x="845" y="504" text-anchor="middle">−0.8686</text>
+  <text class="meta" x="845" y="532" text-anchor="middle">15 个样本</text>
+
+  <text class="footer" x="490" y="586" text-anchor="middle">内部节点只做判断；叶子输出该区间训练样本 target 的均值（squared_error 准则）</text>
+</svg>

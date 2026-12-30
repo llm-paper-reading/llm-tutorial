@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("kernel-pca");
 
 > 一句话直觉：**不显式升维，也能在高维空间里做 PCA。** 核函数负责给出高维内积，我们只需要对一个 $n\times n$ 的核矩阵做特征分解。
 
-## 动机：PCA 的直线，遇到弯结构就失效
+## 一、动机：PCA 的直线，遇到弯结构就失效
 
 PCA 的目标是找方差最大的正交方向。这个目标隐含了一个假设：数据中有意义的结构可以由原始坐标的**线性组合**表达。对近似线性分布的数据，这个假设很合理；但对同心圆，内圈和外圈在任意一条过原点的直线上投影都会重叠，PCA 无法只用一个方向把两类分开。S 曲线也一样：把它压扁到平面上时，流形上相隔很远的两端可能落到一起。
 
@@ -22,14 +22,14 @@ PCA 的目标是找方差最大的正交方向。这个目标隐含了一个假�
 <figure className="my-6">
   <img src="./fig1-pca-vs-kernel-pca.svg" alt="三联图对比同心圆数据：原始空间的内圈与外圈、PCA 第一主成分上两类投影区间高度重叠、RBF 核 PCA 第一主成分上两类明显分开" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：原始同心圆数据；中：PCA 第一主成分上两类样本的投影区间高度重叠；右：RBF 核 PCA 第一主成分把内圈与外圈分开。图中为示意数据，实际结果依赖核宽度</span>
+    <span className="figure-caption-main">图 1：左：原始同心圆数据；中：PCA 第一主成分上两类样本的投影区间高度重叠；右：RBF 核 PCA 第一主成分把内圈与外圈分开。图中为示意数据，实际结果依赖核宽度</span>
     <span className="figure-caption-source">图源：本站绘制</span>
   </figcaption>
 </figure>
 
 需要强调：这张图只说明「核 PCA 有能力表达非线性」，不说明它总能找到正确的结构。右图能否出现，取决于核函数与核宽度；换一个不合适的 $\gamma$，间隔可能消失，也可能碎成许多小团。
 
-## 核技巧：在特征空间里做 PCA
+## 二、核技巧：在特征空间里做 PCA
 
 设映射为 $\phi:\mathbb{R}^d\to\mathcal{F}$，样本 $x_i$ 在特征空间中记为 $\phi(x_i)$。假设已经中心化，即 $\frac{1}{n}\sum_i\phi(x_i)=0$，特征空间中的协方差矩阵是
 
@@ -51,9 +51,9 @@ $$
 
 于是整个问题只涉及 $K$，不再需要显式的 $\phi(x_i)$。这就是**核技巧（kernel trick）**：用一个定义在原始空间上的核函数，替代高维特征空间中的内积<Cite n={1,2} />。如果取线性核 $k(x,x')=x^\top x'$，Kernel PCA 会退回标准 PCA<Cite n={2} />；非线性核则把 PCA 推广到非线性情形。
 
-## 关键推导：从协方差到核矩阵
+## 三、关键推导：从协方差到核矩阵
 
-### 特征值问题 $K\alpha=\lambda\alpha$
+### 3.1 特征值问题 $K\alpha=\lambda\alpha$
 
 把 $v=\sum_j\alpha_j\phi(x_j)$ 代入 $Cv=\lambda v$，左边可以写成
 
@@ -91,7 +91,7 @@ $$
 
 这里假设特征空间已经中心化；实际计算时要把上式中的 $k(x_i,x)$ 换为中心化后的 $\tilde k(x)$，下一节给出具体公式。注意 $\tilde\lambda_k$ 是**特征空间中的方差**，不是原始输入空间中的方差；它不能直接和 PCA 的解释方差比混在一起比较<Cite n={1} />。
 
-### 中心化核矩阵
+### 3.2 中心化核矩阵
 
 上面的推导假设特征空间中的样本已经中心化。实际数据通常不满足，需要先减去特征空间均值 $\mu=\frac{1}{n}\sum_j\phi(x_j)$。令 $\tilde\phi(x_i)=\phi(x_i)-\mu$，中心化后的核矩阵元素为
 
@@ -113,7 +113,7 @@ $$
 
 其中 $\mathbf{1}$ 是全 1 列向量。中心化不是可选项：如果跳过这一步，第一主成分往往主要在编码特征空间中的均值偏移，而不是数据的变化方向<Cite n={1,2} />。
 
-### 样本外投影
+### 3.3 样本外投影
 
 PCA 得到一个投影矩阵后，新样本直接相乘即可。Kernel PCA 没有显式的投影矩阵，但仍有样本外投影公式。对新样本 $x$，先计算它与训练样本的核向量 $k(x)=[k(x,x_1),\dots,k(x,x_n)]^\top$，再做与训练阶段一致的中心化：
 
@@ -152,7 +152,7 @@ X_new_kpca = kpca.transform(X_new)   # 样本外投影
 
 若需要近似重构原始数据，可设置 `fit_inverse_transform=True`，但 `inverse_transform` 给出的只是近似原像，不保证等于真实输入<Cite n={8} />。
 
-## 常用核与参数
+## 四、常用核与参数
 
 Kernel PCA 的行为几乎完全由核函数决定。下表列出最常用的几种<Cite n={2} />：
 
@@ -167,14 +167,14 @@ Kernel PCA 的行为几乎完全由核函数决定。下表列出最常用的几
 
 **多项式核**的 $d$ 控制交互阶数：$d$ 太小会欠拟合，太大则容易捕捉噪声、数值上也更不稳定；$c$ 影响低阶项的相对权重。**sigmoid 核**并不是对所有参数都满足半正定性，因此不总能对应一个合法的再生核希尔伯特空间（reproducing kernel Hilbert space, RKHS）内积，使用时需要谨慎<Cite n={2} />。此外，所有核方法都对特征尺度敏感，通常先做标准化再计算核矩阵。
 
-## 计算与内存：$O(n^2)$ 的代价
+## 五、计算与内存：$O(n^2)$ 的代价
 
 Kernel PCA 的第一项成本是核矩阵：需要计算 $n(n+1)/2$ 个不同的核值，时间复杂度 $O(n^2d)$，内存 $O(n^2)$。第二项成本是特征分解：稠密分解约为 $O(n^3)$；若只取前 $k$ 个特征向量，可以用截断特征求解器把常数降下来，但矩阵本身仍然要存。下图把整个流程和复杂度放在一起：
 
 <figure className="my-6">
   <img src="./fig2-kernel-pca-pipeline.svg" alt="Kernel PCA 计算流程图：原始数据计算 n×n 核矩阵，对核矩阵中心化，解特征值问题，最后用特征向量与核值计算投影坐标；下方标注不需要显式计算特征映射、中心化必要、样本外投影需保留训练样本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Kernel PCA 从原始数据到投影坐标的计算链路：核矩阵替代显式特征映射，中心化在核矩阵上完成，特征分解后得到投影系数</span>
+    <span className="figure-caption-main">图 2：Kernel PCA 从原始数据到投影坐标的计算链路：核矩阵替代显式特征映射，中心化在核矩阵上完成，特征分解后得到投影系数</span>
     <span className="figure-caption-source">图源：本站绘制</span>
   </figcaption>
 </figure>
@@ -187,7 +187,7 @@ $$
 
 近似完整核矩阵，再对一个 $m\times m$ 的问题做特征分解。这样时间和内存分别降到约 $O(nm^2+m^3)$ 和 $O(nm)$，代价是近似误差，且误差大小依赖 landmark 的采样方式与核矩阵的有效秩<Cite n={4} />。对 RBF 核，还可以用随机傅里叶特征（random Fourier features）把核近似成有限维内积，再在近似特征空间里做线性 PCA；这类方法把「核」换成了「显式低维映射」，适合超大规模数据，但同样引入了近似误差。
 
-## 与 PCA、t-SNE、UMAP 的对比
+## 六、与 PCA、t-SNE、UMAP 的对比
 
 Kernel PCA 常被放在 PCA 与 [t-SNE](/tutorials/tsne)、[UMAP](/tutorials/umap) 之间讨论。它们的目标并不相同：PCA 和 Kernel PCA 优化的是方差，t-SNE 和 UMAP 优化的是邻域或图的布局<Cite n={[1,6,7]} />。
 
@@ -203,7 +203,7 @@ Kernel PCA 常被放在 PCA 与 [t-SNE](/tutorials/tsne)、[UMAP](/tutorials/uma
 
 选型可以按目标拆开：数据近似线性、需要可解释方向和闭式解时，优先 PCA；数据有明显平滑非线性、样本量中等、需要确定性和样本外投影时，Kernel PCA 是合理选择；只关心可视化、想突出局部簇结构时，t-SNE 更直接<Cite n={6} />；需要更快、要嵌入新样本、希望保留稍多全局结构时，可以试 UMAP<Cite n={7} />。三者也可以串联，例如先标准化并用 PCA 去掉噪声方向，再用 Kernel PCA 或 UMAP 展开非线性结构；但每加一层都会改变相似度的含义，需要用下游指标验证。
 
-## 常见误读
+## 七、常见误读
 
 **Kernel PCA 不是通用的流形学习。** 它本质上仍是特征空间中的线性 PCA，核函数定义的是相似度，不是显式的流形坐标。它能把某些非线性结构（如合适核宽度下的同心圆）展开，但不保证恢复 S 曲线或瑞士卷的真实低维坐标；Isomap、LLE、UMAP 这类方法才显式建模流形或图结构<Cite n={[1,7]} />。
 
@@ -217,7 +217,7 @@ Kernel PCA 常被放在 PCA 与 [t-SNE](/tutorials/tsne)、[UMAP](/tutorials/uma
 
 **Kernel PCA 不是分类器，也不能直接重构原始数据。** 它是无监督降维，不会利用标签；投影后的坐标可以喂给分类器，但降维本身不优化分类边界。重构则要解 pre-image，通常没有闭式解<Cite n={[3,5]} />。
 
-## 常见问题 FAQ
+## 八、常见问题 FAQ
 
 **Q：Kernel PCA 和 PCA 到底是什么关系？**
 

@@ -16,7 +16,7 @@ SADL 的出发点是一个很具体的观察：在 LeWM 与 INTACT 这类 JEPA �
 <figure className="my-6">
   <img src="./fig-1-overview.svg" alt="SADL 总览：左侧是 JEPA 的前向与投影路径，Demand Regularizer 作用在 projector 输出 Z 上，Supply Regularizer 作用在编码器输出 H 上；右侧给出总损失为任务损失加需求正则与供给正则，并标出需求容量 q 与供给容量 k 的计算方式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SADL 总览：左侧是 JEPA 的前向与投影路径，Demand Regularizer 作用在 projector 输出 Z 上，Supply Regularizer 作用在编码器输出 H 上；右侧给出总损失为任务损失加需求正则与供给正则，并标出需求容量 q 与供给容量 k 的计算方式</span>
+    <span className="figure-caption-main">图 1：SADL 总览：左侧是 JEPA 的前向与投影路径，Demand Regularizer 作用在 projector 输出 Z 上，Supply Regularizer 作用在编码器输出 H 上；右侧给出总损失为任务损失加需求正则与供给正则，并标出需求容量 q 与供给容量 k 的计算方式</span>
     <span className="figure-caption-source">图源：Sun et al., <em>SADL: On the Demand-Supply Geometry of Representation Collapse</em>（arXiv:2611.21596）Figure 1</span>
   </figcaption>
 </figure>
@@ -145,7 +145,7 @@ $$
 <figure className="my-6">
   <img src="./fig-2-mechanism.svg" alt="SADL 的需求—供给机制：左侧从 H 计算激发度与传递度并取较小值作为供给容量 k，从 Z 计算正则器满足度与端点激发度并取几何平均作为需求容量 q；右侧给出固定需求下的三种情形，只有供给低于需求时才激活对应的供给项" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SADL 的需求—供给机制：左侧从 H 计算激发度与传递度并取较小值作为供给容量 k，从 Z 计算正则器满足度与端点激发度并取几何平均作为需求容量 q；右侧给出固定需求下的三种情形，只有供给低于需求时才激活对应的供给项</span>
+    <span className="figure-caption-main">图 2：SADL 的需求—供给机制：左侧从 H 计算激发度与传递度并取较小值作为供给容量 k，从 Z 计算正则器满足度与端点激发度并取几何平均作为需求容量 q；右侧给出固定需求下的三种情形，只有供给低于需求时才激活对应的供给项</span>
     <span className="figure-caption-source">图源：Sun et al., <em>SADL: On the Demand-Supply Geometry of Representation Collapse</em>（arXiv:2611.21596）Figure 2</span>
   </figcaption>
 </figure>
@@ -218,7 +218,7 @@ SADL 不绑定某一种正则器。论文用 8 种目标测试：SIGReg、VISReg
 <figure className="my-6">
   <img src="./fig-3-images.png" alt="SADL 在图像任务上的效果：上排 ImageNet-LT、下排 Galaxy10，分别展示输入与 VISReg/SADL+VISReg 的注意力图、三维表征几何，以及训练过程中的在线探针准确率；SADL 的表征更分散，验证曲线收敛更快" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SADL 在图像任务上的效果：上排 ImageNet-LT、下排 Galaxy10，分别展示输入与 VISReg/SADL+VISReg 的注意力图、三维表征几何，以及训练过程中的在线探针准确率；SADL 的表征更分散，验证曲线收敛更快</span>
+    <span className="figure-caption-main">图 3：SADL 在图像任务上的效果：上排 ImageNet-LT、下排 Galaxy10，分别展示输入与 VISReg/SADL+VISReg 的注意力图、三维表征几何，以及训练过程中的在线探针准确率；SADL 的表征更分散，验证曲线收敛更快</span>
     <span className="figure-caption-source">图源：Sun et al., <em>SADL: On the Demand-Supply Geometry of Representation Collapse</em>（arXiv:2611.21596）Figure 3</span>
   </figcaption>
 </figure>

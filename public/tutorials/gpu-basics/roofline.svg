@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" role="img" aria-labelledby="title desc">
+  <title id="title">Roofline 模型：算术强度、带宽上限与算力上限</title>
+  <desc id="desc">横轴为算术强度 FLOPs/byte，纵轴为可达性能。低算术强度区域受 HBM 带宽限制，曲线沿斜线上升；高算术强度区域受计算峰值限制，变成水平线；两线交点是 ridge point。向量加法落在左侧 memory-bound 区，大矩阵乘落在右侧 compute-bound 区。</desc>
+  <rect width="900" height="480" fill="#ffffff"/>
+  <text x="450" y="32" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="20" font-weight="700" fill="#111827">Roofline 模型：先看瓶颈在哪一侧</text>
+  <text x="450" y="55" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#6b7280">可达性能 ≈ min(峰值算力, 算术强度 × 峰值带宽)</text>
+
+  <!-- Axes -->
+  <g stroke="#64748b" stroke-width="2" fill="none">
+    <path d="M90 405 H820"/>
+    <path d="M90 405 V95"/>
+  </g>
+  <text x="455" y="452" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="13" fill="#475569">算术强度（FLOPs / byte，log 尺度）</text>
+  <text x="28" y="250" text-anchor="middle" transform="rotate(-90 28 250)" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="13" fill="#475569">可达性能（TFLOPs/s，log 尺度）</text>
+
+  <!-- Grid lines -->
+  <g stroke="#e2e8f0" stroke-width="1">
+    <path d="M90 160 H820"/>
+    <path d="M90 260 H820"/>
+    <path d="M90 350 H820"/>
+    <path d="M280 95 V405"/>
+    <path d="M520 95 V405"/>
+    <path d="M680 95 V405"/>
+  </g>
+
+  <!-- Roofline: sloped then flat -->
+  <path d="M90 390 L430 130 H820" fill="none" stroke="#059669" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M90 390 L430 130" fill="none" stroke="#059669" stroke-width="4" opacity="0.95"/>
+
+  <!-- Ridge point -->
+  <circle cx="430" cy="130" r="6" fill="#dc2626"/>
+  <text x="430" y="108" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#b91c1c">Ridge point</text>
+  <text x="450" y="150" text-anchor="start" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#7f1d1d">算力峰值 / 带宽峰值</text>
+
+  <!-- Region labels -->
+  <text x="240" y="215" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#047857">Memory-bound</text>
+  <text x="240" y="235" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#047857">算术强度低：带宽决定上限</text>
+  <text x="640" y="108" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#1d4ed8">Compute-bound</text>
+  <text x="640" y="130" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#1d4ed8">算术强度高：算力决定上限</text>
+
+  <!-- Example points -->
+  <circle cx="145" cy="355" r="6" fill="#f59e0b"/>
+  <text x="155" y="338" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#92400e">向量加法（I 很低）</text>
+  <circle cx="640" cy="118" r="6" fill="#3b82f6"/>
+  <text x="660" y="92" text-anchor="start" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#1e40af">大 GEMM（I 很高）</text>
+
+  <text x="90" y="470" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#9ca3af">示意图：具体数值取决于 GPU 型号、精度和实现；斜线高度 = 算术强度 × 峰值带宽。</text>
+</svg>

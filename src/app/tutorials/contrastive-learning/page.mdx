@@ -9,7 +9,7 @@ export const metadata = tutorialMetadata("contrastive-learning");
 
 监督学习的目标很明确：给定输入 $x$ 和标签 $y$，学一个映射让预测接近 $y$。但在图像、视频、文本语料里，标签往往昂贵甚至根本不存在。**对比学习（contrastive learning）** 的出发点是：监督信号不必来自人工标注，可以从数据本身构造。
 
-## 动机：没有标签，什么才算“好表征”？
+## 一、动机：没有标签，什么才算“好表征”？
 
 对比学习给每个样本造一个代理问题：**哪些输入在语义上应该是同一个东西，哪些不是？** 前者叫**正样本（positive）**，后者叫**负样本（negative）**。模型把输入映射到表征空间，训练目标是让正样本对靠近、负样本对远离。
 
@@ -28,12 +28,12 @@ export const metadata = tutorialMetadata("contrastive-learning");
 <figure className="my-6">
   <img src="./contrastive-framework.svg" alt="对比学习基本框架：一张输入图经过两种随机增强得到两个视图，共享编码器和投影头映射到表征空间；训练时把同一实例的两个视图拉近，把 batch 内其他样本作为负样本推远，底部写有 InfoNCE 目标" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">对比学习的基本框架：同一输入经过两种数据增强得到正样本对，编码器与投影头把视图映射到表征空间，训练时拉近正样本、推远负样本</span>
+    <span className="figure-caption-main">图 1：对比学习的基本框架：同一输入经过两种数据增强得到正样本对，编码器与投影头把视图映射到表征空间，训练时拉近正样本、推远负样本</span>
     <span className="figure-caption-source">图源：本站绘制</span>
   </figcaption>
 </figure>
 
-## InfoNCE：把相似度写成一个分类问题
+## 二、InfoNCE：把相似度写成一个分类问题
 
 给定锚点 $z_i$、正样本 $z_i^+$ 和一组负样本 $z_j$，**InfoNCE** 定义为：
 
@@ -53,7 +53,7 @@ $$
 
 SimCLR 使用的 **NT-Xent** 就是 InfoNCE 在一个 batch 的 $2N$ 个视图上的实例：每个视图只有一个正样本，其余 $2N-2$ 个视图都是负样本<Cite n={1} />。
 
-## SimCLR：一个 batch 就是一场分类考试
+## 三、SimCLR：一个 batch 就是一场分类考试
 
 SimCLR 把上面的目标落成四步：
 
@@ -65,7 +65,7 @@ SimCLR 把上面的目标落成四步：
 <figure className="my-6">
   <img src="./simclr-moco.svg" alt="SimCLR 与 MoCo 的负样本来源对比：左侧 SimCLR 在一个大 batch 内构造 2N 个视图和 2N×2N 相似度矩阵，对角线为正样本、其余为负样本；右侧 MoCo 用 query 编码器、动量编码器和先进先出的 key 队列，队列中的历史 key 作为负样本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SimCLR 与 MoCo 的负样本来源对比：SimCLR 在同一个大 batch 内构造负样本；MoCo 用动量编码器维护一个先进先出的 key 队列，让负样本数量与 batch size 解耦</span>
+    <span className="figure-caption-main">图 2：SimCLR 与 MoCo 的负样本来源对比：SimCLR 在同一个大 batch 内构造负样本；MoCo 用动量编码器维护一个先进先出的 key 队列，让负样本数量与 batch size 解耦</span>
     <span className="figure-caption-source">图源：本站绘制</span>
   </figcaption>
 </figure>
@@ -88,7 +88,7 @@ SimCLR 的消融实验给出了几个关键结论：
 
 SimCLR 的局限也来自这里：负样本数量与 batch size 绑死。设备不够大，负样本就不够，对比信号随之变弱。
 
-## MoCo：用队列把负样本“存”起来
+## 四、MoCo：用队列把负样本“存”起来
 
 MoCo 把对比学习拆成一次**字典查询**：query 是当前样本的编码，key 是字典里的样本编码。它维护两个编码器：
 
@@ -110,27 +110,27 @@ MoCo 把对比学习拆成一次**字典查询**：query 是当前样本的编�
 
 两者共享同一个 InfoNCE 目标，区别只在“负样本从哪里来”。这也说明对比学习的关键不是某个特定网络，而是**如何稳定地构造足够多、足够可靠的负样本**。
 
-## 关键设计：哪些旋钮真的重要
+## 五、关键设计：哪些旋钮真的重要
 
-### 数据增强：定义“什么应该不变”
+### 5.1 数据增强：定义“什么应该不变”
 
 对比学习的正样本完全由增强定义，所以增强组合就是模型学到的**不变性先验**。随机裁剪迫使模型忽略位置与尺度变化，颜色失真迫使它忽略光照与色调，翻转、旋转、模糊、灰度化则各自引入不同的不变性。
 
 增强不是越多越好。太弱，正样本几乎相同，任务退化成“判断两张图是不是同一张”；太强，正样本的语义被破坏，模型被迫把不同语义的样本拉到一起。不同领域要设计不同的增强：自然图像常用裁剪加颜色抖动，医学图像可能更关心对比度与噪声，文本则常用删除、替换、回译。视图选择应当尽量保留与下游任务相关的信息<Cite n={8} />。
 
-### 温度与 batch size：控制任务难度
+### 5.2 温度与 batch size：控制任务难度
 
 温度 $\tau$ 和负样本数共同决定任务的难度。$\tau$ 小、负样本多，模型要区分的候选就多，梯度更集中在困难负样本上；但假负样本的噪声也会被放大——同一个类别的两只猫互相当负样本，会把本应靠近的表示强行推开。实践中常配合去偏、去重或更大的负样本池来缓解。
 
 batch size 的作用是提供负样本，但它不是唯一手段。队列、memory bank、梯度缓存（gradient cache）都能在有限显存下增加负样本。反过来，batch 变大也会带来优化与超参调整的问题，不能简单认为“越大越好”。
 
-### 投影头：训练用的空间不等于评估用的空间
+### 5.3 投影头：训练用的空间不等于评估用的空间
 
 投影头通常是一个小的非线性 MLP，把编码器输出 $h$ 映射到对比损失所在的空间 $z$。它的存在让编码器不必把“增强不变性”全部写进 $h$：一些对增强敏感、但对下游分类无用的信息可以留在 $z$ 里被丢掉。因此标准做法是**训练时用 $z$，评估时用 $h$**<Cite n={1} />。
 
 投影头的宽度与深度也有影响，但通常不是最敏感的旋钮。相比之下，增强组合、温度与负样本构造往往更决定最终效果。
 
-### 动量与 stop-gradient：没有负样本也能避免坍缩
+### 5.4 动量与 stop-gradient：没有负样本也能避免坍缩
 
 BYOL 展示了另一条路线：不用负样本，只用一个**在线网络**和一个**目标网络**。在线网络输出预测，目标网络输出被预测的表示；目标网络的参数是在线网络参数的 EMA，并且目标分支**不接收梯度**（stop-gradient）。训练目标是让预测接近目标表示<Cite n={4} />。
 
@@ -138,7 +138,7 @@ BYOL 展示了另一条路线：不用负样本，只用一个**在线网络**�
 
 从表征几何看，好的对比表征可以拆成两个性质：**alignment**（正样本对足够接近）与 **uniformity**（表示在球面上尽量均匀铺开，不挤在一小块）<Cite n={7} />。这两个指标也常被用来诊断坍缩与过度聚集。
 
-## 评估：linear probe、kNN 与 fine-tune
+## 六、评估：linear probe、kNN 与 fine-tune
 
 对比学习通常不直接输出标签，评估时要决定编码器冻结还是解冻：
 
@@ -155,7 +155,7 @@ BYOL 展示了另一条路线：不用负样本，只用一个**在线网络**�
 - **负样本多不等于一定更好**。更多负样本会放大假负样本问题；如果负样本池里混入同类别样本，损失会把语义相近的表示强行推开。
 - **增强越强不等于一定更好**。增强强度超过语义保持的边界，正样本对就不再共享语义，不变性目标本身被破坏。
 
-## 和自编码器、MAE、JEPA 的关系
+## 七、和自编码器、MAE、JEPA 的关系
 
 同样是“无标签”，不同方法选择的学习信号并不相同：
 
@@ -170,7 +170,7 @@ MAE 随机遮住约 75% 的 patch，只让编码器处理可见 patch，再用�
 
 一句话概括：**对比学习关心“谁和谁像”，自编码器关心“能不能还原”，MAE 关心“被遮住的部分长什么样”，JEPA 关心“被遮住的部分应该表示成什么”。** 它们不是互相替代的关系，而是在“学什么”和“在哪里学”上做了不同取舍。
 
-## 常见问题 FAQ
+## 八、常见问题 FAQ
 
 **Q：对比学习一定要大 batch 吗？**
 不一定。大 batch 只是获得更多负样本的一种方式。MoCo 用队列、memory bank 或梯度缓存都能在较小 batch 下增加负样本；关键是负样本的数量与质量，而不是 batch 本身。

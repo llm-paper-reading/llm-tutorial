@@ -59,7 +59,7 @@ $$
 <figure className="my-6">
   <img src="./fig3-architecture.svg" alt="MOMENT 架构：输入序列切成 patch，随机用 [MASK] 替换部分 patch，经 Transformer 编码器和轻量重建头还原整条序列；右侧为单个 Transformer block 的 Norm、多头注意力和 MLP 结构" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800 w-full" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">MOMENT 的预训练流程：patch 化、随机 mask、Transformer 编码、轻量重建头；预测任务把重建头换成 forecasting head，其余任务保留重建头</span>
+    <span className="figure-caption-main">图 1：MOMENT 的预训练流程：patch 化、随机 mask、Transformer 编码、轻量重建头；预测任务把重建头换成 forecasting head，其余任务保留重建头</span>
     <span className="figure-caption-source">图源：Goswami et al., <em>MOMENT: A Family of Open Time-series Foundation Models</em>, Figure 3（arXiv:2402.03885）</span>
   </figcaption>
 </figure>
@@ -113,7 +113,7 @@ MOMENT 不要求每个任务都端到端重训，而是提供三种使用方式<
 <figure className="my-6">
   <img src="./fig4-representation.png" alt="MOMENT 在合成正弦波上的表示：五个面板分别展示 trend、amplitude、frequency、baseline shift、phase 的变化，颜色表示对应参数，说明编码器能捕捉这些时序特征" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">合成正弦波实验：MOMENT 的表示能区分 trend、amplitude、frequency、baseline shift 与 phase</span>
+    <span className="figure-caption-main">图 2：合成正弦波实验：MOMENT 的表示能区分 trend、amplitude、frequency、baseline shift 与 phase</span>
     <span className="figure-caption-source">图源：Goswami et al., <em>MOMENT: A Family of Open Time-series Foundation Models</em>, Figure 4（arXiv:2402.03885）</span>
   </figcaption>
 </figure>
@@ -121,7 +121,7 @@ MOMENT 不要求每个任务都端到端重训，而是提供三种使用方式<
 <figure className="my-6">
   <img src="./fig5-classification.png" alt="MOMENT 在 Crop、ElectricDevices、ECG5000 三个 UCR 数据集上的 PCA/t-SNE 表示，不同颜色代表不同类别，未做数据集特定微调也能看到类别分离" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">UCR 分类数据的表示可视化：即使没有标签微调，MOMENT 的表示也呈现出按类别分离的结构</span>
+    <span className="figure-caption-main">图 3：UCR 分类数据的表示可视化：即使没有标签微调，MOMENT 的表示也呈现出按类别分离的结构</span>
     <span className="figure-caption-source">图源：Goswami et al., <em>MOMENT: A Family of Open Time-series Foundation Models</em>, Figure 5（arXiv:2402.03885）</span>
   </figcaption>
 </figure>
@@ -131,7 +131,7 @@ MOMENT 不要求每个任务都端到端重训，而是提供三种使用方式<
 <figure className="my-6">
   <img src="./fig6-scaling.svg" alt="MOMENT 训练损失随处理 patch 数的变化：更大的 125M/385M 模型比 40M 收敛到更低损失；随机初始化的 Small 模型比用 Flan-T5 初始化的同规模模型收敛到更低损失" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：模型越大，预训练损失越低；右：随机初始化的 MOMENT-Small 最终优于用 Flan-T5 权重初始化的同规模模型</span>
+    <span className="figure-caption-main">图 4：左：模型越大，预训练损失越低；右：随机初始化的 MOMENT-Small 最终优于用 Flan-T5 权重初始化的同规模模型</span>
     <span className="figure-caption-source">图源：Goswami et al., <em>MOMENT: A Family of Open Time-series Foundation Models</em>, Figure 6（arXiv:2402.03885；附录 Figure 12 为同图）</span>
   </figcaption>
 </figure>

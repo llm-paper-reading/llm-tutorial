@@ -16,7 +16,7 @@ H-JEPA 的做法是把这份工作拆给不同层级：每一层都是动作条�
 <figure className="my-6">
   <img src="./fig-1-overview.svg" alt="H-JEPA 的分层规划与成功率-计算量曲线：左侧三层结构分别以 20、10、5 个环境步为预测跨度，顶层朝目标规划，其预测状态逐级作为下层子目标；右侧在 Visual AntMaze 上，三层 H-JEPA 的成功率随规划计算量上升最快，二层次之，平坦 LeWM 最低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">H-JEPA 的分层规划与成功率-计算量曲线：左侧三层结构分别以 20、10、5 个环境步为预测跨度，顶层朝目标规划，其预测状态逐级作为下层子目标；右侧在 Visual AntMaze 上，三层 H-JEPA 的成功率随规划计算量上升最快，二层次之，平坦 LeWM 最低</span>
+    <span className="figure-caption-main">图 1：H-JEPA 的分层规划与成功率-计算量曲线：左侧三层结构分别以 20、10、5 个环境步为预测跨度，顶层朝目标规划，其预测状态逐级作为下层子目标；右侧在 Visual AntMaze 上，三层 H-JEPA 的成功率随规划计算量上升最快，二层次之，平坦 LeWM 最低</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 1</span>
   </figcaption>
 </figure>
@@ -89,7 +89,7 @@ $$
 <figure className="my-6">
   <img src="./fig-2-training.svg" alt="H-JEPA 的层级构建与逐层训练：左侧在 stride 为 2、window 为 1 时，第 2 层对第 1 层每隔一个状态做逐点编码，并聚合中间的动作嵌入；右侧每一层用自己的预测器预测下一潜状态，并用 SIGReg 正则化编码状态，总损失为预测损失加正则项" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">H-JEPA 的层级构建与逐层训练：左侧在 stride 为 2、window 为 1 时，第 2 层对第 1 层每隔一个状态做逐点编码，并聚合中间的动作嵌入；右侧每一层用自己的预测器预测下一潜状态，并用 SIGReg 正则化编码状态，总损失为预测损失加正则项</span>
+    <span className="figure-caption-main">图 2：H-JEPA 的层级构建与逐层训练：左侧在 stride 为 2、window 为 1 时，第 2 层对第 1 层每隔一个状态做逐点编码，并聚合中间的动作嵌入；右侧每一层用自己的预测器预测下一潜状态，并用 SIGReg 正则化编码状态，总损失为预测损失加正则项</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 2</span>
   </figcaption>
 </figure>
@@ -148,7 +148,7 @@ $$
 <figure className="my-6">
   <img src="./fig-6-results.svg" alt="四个模拟环境上的规划结果：上排为成功率随 planner TFLOPs 的变化，三层 H-JEPA 在 FourRoom、AntMaze 与 Cube 上把 Pareto 前沿推向左上；下排为成功率随层级数的变化，AntMaze 上三层 H-JEPA 明显高于共享潜空间的 HWM，Push-T 则在三层后下降" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">四个模拟环境上的规划结果：上排为成功率随 planner TFLOPs 的变化，三层 H-JEPA 在 FourRoom、AntMaze 与 Cube 上把 Pareto 前沿推向左上；下排为成功率随层级数的变化，AntMaze 上三层 H-JEPA 明显高于共享潜空间的 HWM，Push-T 则在三层后下降</span>
+    <span className="figure-caption-main">图 3：四个模拟环境上的规划结果：上排为成功率随 planner TFLOPs 的变化，三层 H-JEPA 在 FourRoom、AntMaze 与 Cube 上把 Pareto 前沿推向左上；下排为成功率随层级数的变化，AntMaze 上三层 H-JEPA 明显高于共享潜空间的 HWM，Push-T 则在三层后下降</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 6</span>
   </figcaption>
 </figure>
@@ -195,7 +195,7 @@ Push-T 是例外：两层 H-JEPA 在每个预算下都不低于 LeWM，但三层
 <figure className="my-6">
   <img src="./fig-4-abstraction.svg" alt="层级越深，快变实体越难恢复而慢变实体保持可恢复：左侧 Visual AntMaze 中蚂蚁的身体状态 NMSE 从第 1 层到第 4 层明显上升，而位置始终接近 0；中间 FourRoom 中 distractor 位置误差上升、ego 位置保持接近 0；右侧为三个层级的像素解码，蚂蚁腿姿逐渐模糊、distractor 逐渐消失，但 agent 仍可见" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">层级越深，快变实体越难恢复而慢变实体保持可恢复：左侧 Visual AntMaze 中蚂蚁的身体状态 NMSE 从第 1 层到第 4 层明显上升，而位置始终接近 0；中间 FourRoom 中 distractor 位置误差上升、ego 位置保持接近 0；右侧为三个层级的像素解码，蚂蚁腿姿逐渐模糊、distractor 逐渐消失，但 agent 仍可见</span>
+    <span className="figure-caption-main">图 4：层级越深，快变实体越难恢复而慢变实体保持可恢复：左侧 Visual AntMaze 中蚂蚁的身体状态 NMSE 从第 1 层到第 4 层明显上升，而位置始终接近 0；中间 FourRoom 中 distractor 位置误差上升、ego 位置保持接近 0；右侧为三个层级的像素解码，蚂蚁腿姿逐渐模糊、distractor 逐渐消失，但 agent 仍可见</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 4</span>
   </figcaption>
 </figure>
@@ -235,7 +235,7 @@ $$
 <figure className="my-6">
   <img src="./fig-9-droid.svg" alt="DROID 上的逆动力学与分层收益：左上为固定场景的 OGBench Cube，左下为场景、光照、相机与物体都变化的 DROID；右上柱状图显示无逆动力学时慢特征崩塌、保真度为 0，加入后单层 LeWM 达到 34，两层 HWM 为 35，两层 H-JEPA 为 40；右下曲线显示 H-JEPA 在更低规划计算下取得更高保真度" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DROID 上的逆动力学与分层收益：左上为固定场景的 OGBench Cube，左下为场景、光照、相机与物体都变化的 DROID；右上柱状图显示无逆动力学时慢特征崩塌、保真度为 0，加入后单层 LeWM 达到 34，两层 HWM 为 35，两层 H-JEPA 为 40；右下曲线显示 H-JEPA 在更低规划计算下取得更高保真度</span>
+    <span className="figure-caption-main">图 5：DROID 上的逆动力学与分层收益：左上为固定场景的 OGBench Cube，左下为场景、光照、相机与物体都变化的 DROID；右上柱状图显示无逆动力学时慢特征崩塌、保真度为 0，加入后单层 LeWM 达到 34，两层 HWM 为 35，两层 H-JEPA 为 40；右下曲线显示 H-JEPA 在更低规划计算下取得更高保真度</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>H-JEPA: End-to-End Learning of Hierarchical World Models for Visual Planning</em>（arXiv:2610.06805）Figure 9</span>
   </figcaption>
 </figure>

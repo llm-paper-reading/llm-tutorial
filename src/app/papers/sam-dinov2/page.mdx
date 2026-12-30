@@ -19,7 +19,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-overview.svg" alt="SA 项目的三个组成部分：(a) 可提示分割任务，输入图像与点、框、mask 或文本提示，输出有效 mask；(b) SAM 模型，由 image encoder、prompt encoder 与轻量 mask decoder 组成；(c) 数据引擎与 SA-1B 数据集，包含 11M 图像与 1.1B masks" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SA 项目的三个组成部分：(a) 可提示分割任务，输入图像与点、框、mask 或文本提示，输出有效 mask；(b) SAM 模型，由 image encoder、prompt encoder 与轻量 mask decoder 组成；(c) 数据引擎与 SA-1B 数据集，包含 11M 图像与 1.1B masks</span>
+    <span className="figure-caption-main">图 1：SA 项目的三个组成部分：(a) 可提示分割任务，输入图像与点、框、mask 或文本提示，输出有效 mask；(b) SAM 模型，由 image encoder、prompt encoder 与轻量 mask decoder 组成；(c) 数据引擎与 SA-1B 数据集，包含 11M 图像与 1.1B masks</span>
     <span className="figure-caption-source">图源：Kirillov et al., <em>Segment Anything</em>（arXiv:2304.02643）Figure 1</span>
   </figcaption>
 </figure>
@@ -62,7 +62,7 @@ SAM 的结构由三部分组成：image encoder、prompt encoder、mask decoder<
 <figure className="my-6">
   <img src="./fig-4-architecture.svg" alt="SAM 架构：重量级 image encoder 对图像编码一次，输出图像嵌入；prompt encoder 编码点、框、mask 与文本提示；轻量 mask decoder 通过双向交叉注意力融合图像与提示，输出多个 mask 及各自的置信度" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">SAM 架构：重量级 image encoder 对图像编码一次，输出图像嵌入；prompt encoder 编码点、框、mask 与文本提示；轻量 mask decoder 通过双向交叉注意力融合图像与提示，输出多个 mask 及各自的置信度</span>
+    <span className="figure-caption-main">图 2：SAM 架构：重量级 image encoder 对图像编码一次，输出图像嵌入；prompt encoder 编码点、框、mask 与文本提示；轻量 mask decoder 通过双向交叉注意力融合图像与提示，输出多个 mask 及各自的置信度</span>
     <span className="figure-caption-source">图源：Kirillov et al., <em>Segment Anything</em>（arXiv:2304.02643）Figure 4</span>
   </figcaption>
 </figure>
@@ -266,7 +266,7 @@ DINOv2 提供 ViT-S/B/L/g 四种规模，patch size 统一为 14，最大的 **V
 <figure className="my-6">
   <img src="./fig-2-scaling.svg" alt="DINOv2 随参数规模扩展的表现：在 ImageNet 分类、分割、单目深度、分类、细粒度分类、实例检索、ImageNet-A 与视频理解等 8 个基准上，DINOv2 的冻结特征随 FLOPs 增加而提升，并在多数任务上达到或超过弱监督基线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DINOv2 随参数规模扩展的表现：在 ImageNet 分类、分割、单目深度、分类、细粒度分类、实例检索、ImageNet-A 与视频理解等 8 个基准上，DINOv2 的冻结特征随 FLOPs 增加而提升，并在多数任务上达到或超过弱监督基线</span>
+    <span className="figure-caption-main">图 3：DINOv2 随参数规模扩展的表现：在 ImageNet 分类、分割、单目深度、分类、细粒度分类、实例检索、ImageNet-A 与视频理解等 8 个基准上，DINOv2 的冻结特征随 FLOPs 增加而提升，并在多数任务上达到或超过弱监督基线</span>
     <span className="figure-caption-source">图源：Oquab et al., <em>DINOv2: Learning Robust Visual Features without Supervision</em>（arXiv:2304.07193）Figure 2</span>
   </figcaption>
 </figure>
@@ -315,7 +315,7 @@ DINOv2 不只在分类上强。论文在 12 个基准上评估，包括<Cite n={
 <figure className="my-6">
   <img src="./fig-1-pca.png" alt="DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系</span>
+    <span className="figure-caption-main">图 4：DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系</span>
     <span className="figure-caption-source">图源：Oquab et al., <em>DINOv2: Learning Robust Visual Features without Supervision</em>（arXiv:2304.07193）Figure 1</span>
   </figcaption>
 </figure>
@@ -389,7 +389,7 @@ SAM 的文本提示使用 CLIP 文本编码器<Cite n={[1,7]} />，这本身就�
 
 SAM 证明了**任务可以被重新定义**：把分割变成可提示任务，就能用统一模型覆盖大量下游场景。DINOv2 证明了**特征可以被独立训练**：不依赖任何任务标签，也能得到接近弱监督模型的通用表示。两条路线合在一起，构成了视觉基础模型的两个基本方向。
 
-## 十一、小结
+## 小结
 
 - **SAM 是可提示分割模型**：image encoder（ViT-H/16）+ prompt encoder + 轻量 mask decoder，一次编码、多次提示，decoder 约 50ms 输出多个 mask<Cite n={1} />；
 - **SA-1B 是数据工程的核心**：11M 图像、1.1B masks，99.1% 自动生成，平均每图约 100 个 mask，质量接近人工标注<Cite n={1} />；

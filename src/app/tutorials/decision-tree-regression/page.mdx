@@ -1,0 +1,484 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("decision-tree-regression");
+
+<SearchMeta section="tutorials" slug="decision-tree-regression" />
+
+# 📉 决策树回归
+
+分类树输出「哪一类」，回归树输出「一个数」。但回归树并不是把点连成一条平滑曲线，而是把输入空间切成若干区间，**每个区间给一个常数**——画出来是一条阶梯<Cite n={[1,2]} />。理解这一点，就能理解它为什么容易过拟合、为什么不能外推，以及为什么它仍然是随机森林和梯度提升的基学习器。
+
+这一页以 scikit-learn 的官方示例为骨架：先看一维正弦曲线的拟合，再看一棵深度为 2 的树具体切在哪里，最后看「一个输入、两个输出」的多输出回归<Cite n={1} />。
+
+## 一、先看图：预测是一条阶梯
+
+<figure className="my-6">
+  <img src="./fig-1-1d-depth.png" alt="一维回归示例：橙色点是带噪声的正弦训练样本，蓝色阶梯线是 max_depth=2 的回归树预测，绿色阶梯线是 max_depth=5 的预测；深度越大阶梯越细，也越容易追随噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：一维回归示例：橙点为带噪声的训练样本，蓝线为 max_depth=2 的预测，绿线为 max_depth=5 的预测。深度越大，阶梯越细，也越容易把噪声当成结构。</span>
+    <span className="figure-caption-source">图源：本站根据 scikit-learn developers, <em>Decision Tree Regression</em>（scikit-learn stable examples）的示例代码复现，对应原示例 Figure 1；BSD-3-Clause 许可。</span>
+  </figcaption>
+</figure>
+
+这张图里有三组信息：
+
+- **橙色点**是训练样本。横轴是唯一特征 `data`，纵轴是要预测的连续目标值 `target`；数据大致沿一条正弦曲线分布，并带有噪声<Cite n={1} />。
+- **蓝色阶梯**是 `max_depth=2` 的回归树。它只在少数几个位置切分，每个区间输出同一个常数，所以线条是水平段加竖直跳变。
+- **绿色阶梯**是 `max_depth=5` 的回归树。切分更密，阶梯更细，能更贴近训练点，但也开始追随噪声。
+
+scikit-learn 的示例想说明的正是这件事：`max_depth` 控制树的复杂度，设得太大，树会学到训练数据里过细的细节，也就是**过拟合**<Cite n={1} />。示例页也提醒，实际使用时要通过交叉验证确认树没有过拟合<Cite n={1} />。
+
+> 💡 关键不是「树画得不平滑」，而是「每个叶子只能输出一个常数」。阶梯的每一段，对应树的一个叶子；阶梯的每一次跳变，对应一个切分阈值。
+
+## 二、回归树到底在优化什么
+
+把输入空间切成 $M$ 个互不重叠的区域 $R_1,\dots,R_M$，回归树的预测可以写成<Cite n={2} />：
+
+$$
+\hat f(x)=\sum_{m=1}^{M} c_m\,\mathbf 1[x\in R_m],
+\qquad
+c_m=\frac{1}{|R_m|}\sum_{i:\,x_i\in R_m} y_i
+$$
+
+也就是说，**叶子输出该区域训练样本目标值的均值**。这不是随意规定：在平方误差下，常数 $c$ 的最优解就是均值。对
+
+$$
+\sum_{i:\,x_i\in R}(y_i-c)^2
+$$
+
+求导并令其为零，得到 $c=\bar y$<Cite n={2} />。
+
+建树时，每个节点要选一个特征 $j$ 和一个阈值 $t$，把当前样本分成左右两部分，并让两边的平方误差之和最小<Cite n={2} />：
+
+$$
+\min_{j,t}\left[
+\sum_{i\in R_L(j,t)}(y_i-\bar y_L)^2+
+\sum_{i\in R_R(j,t)}(y_i-\bar y_R)^2
+\right]
+$$
+
+它与「最大化方差下降」是等价的。把父节点的平方误差记为 $\mathrm{SSE}(R)$，一次切分带来的下降是：
+
+$$
+\Delta=\mathrm{SSE}(R)-\mathrm{SSE}(R_L)-\mathrm{SSE}(R_R)
+$$
+
+树用**贪心**的方式选当前最优的这一刀，然后对左右子集递归重复，直到达到停止条件<Cite n={2} />。这就是 CART（Classification and Regression Trees）的思路：二叉树、每次只对一个特征做阈值切分；scikit-learn 使用的是 CART 的优化实现<Cite n={[2,5]} />。
+
+`DecisionTreeRegressor` 的 `criterion` 不只有平方误差<Cite n={3} />：
+
+| criterion | 叶子输出 | 适用场景 |
+|---|---|---|
+| `squared_error`（默认） | 均值 | 普通连续目标，对应 L2 损失 |
+| `absolute_error` | 中位数 | 目标有离群点、希望更稳健，对应 L1 损失 |
+| `poisson` | 均值 | 计数或频率型目标，要求目标非负 |
+
+其中 `absolute_error` 用中位数，是因为 L1 损失的最优常数是中位数；代价是拟合通常比平方误差慢<Cite n={[2,3]} />。
+
+## 三、把 if-else 写出来：深度 2 与深度 5
+
+光看阶梯还不够直观。把同一份数据分别用 `max_depth=2` 与 `max_depth=5` 训练，会得到两棵规模差很大的树。先看规模对比：
+
+| 规模 | `max_depth=2` | `max_depth=5` |
+|---|---|---|
+| 叶子数 | 4 | 24 |
+| 内部节点 | 3 | 23 |
+| 总结点数 | 7 | 47 |
+| if-else 最大嵌套 | 2 层 | 5 层 |
+
+深度为 $d$ 的二叉树**最多**有 $2^d$ 个叶子。`max_depth=2` 最多 4 个叶子，本例正好长满；`max_depth=5` 理论上最多 32 个，但在这份 80 个样本的数据上实际只长到 24 个叶子——有些节点样本太少、或再切也不能显著降低误差，就提前停止了。深度限制的是上限，不是保证达到的叶子数。
+
+两棵树的前两层切分完全一样：根节点 3.1328、左子树 0.5139、右子树 3.8502。深度 5 并没有推翻原来的结构，而是在已有区间里继续往下细分。下面用标签页切换查看两棵树、规则与代码；规模对比表始终留在上方，切换时不用来回找数字。
+
+这里的 `depth` 采用树结构的标准定义：**根节点为 0，每向下一层加 1**。NIST DADS 把它写成递归形式：`depth(root)=0`，`depth(node)=1+depth(parent)`<Cite n={6} />；MIT 6.006 把它描述为节点到根的路径长度，并把树高定义为子树中的最大深度<Cite n={7} />；CLRS 的二叉搜索树章节也采用同一约定<Cite n={9} />。因此叶子节点同样有深度：`max_depth=2` 的树，四个叶子都在 `depth=2`，`tree_.max_depth` 取根到最远叶子的距离<Cite n={3} />。Spark MLlib 的文档把这一点写得更直白：depth 0 是 1 个叶子，depth 1 是 1 个内部节点 + 2 个叶子<Cite n={8} />。
+
+不要把 `depth` 和 `height` 混淆：叶子的 `height` 是 0，但 `depth` 不是 0；`depth` 从根往下数，`height` 从叶子往上数。如果把根所在层记作第 1 层，同一棵树的叶子会显示为第 3 层——那是 `level` 的编号方式，本文统一使用 `depth`（根为 0）。
+
+<CodeTabs labels={["max_depth=2（4 个叶子）", "max_depth=5（24 个叶子）"]}>
+
+<div>
+
+<figure className="my-6">
+  <img src="./fig-2-depth2-tree.svg" alt="max_depth=2 的回归树结构：根节点按 x 是否小于等于 3.1328 切分，左子树按 0.5139 再切，右子树按 3.8502 再切；四个叶子分别输出 0.0524、0.7138、-0.4519、-0.8686" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：max_depth=2 的回归树：三个阈值把一维输入切成四段，每个叶子输出该段训练样本 target 的均值。</span>
+    <span className="figure-caption-source">图源：本站根据 scikit-learn <em>Decision Tree Regression</em> 示例数据与 CART 规则复现（random_state=1，max_depth=2）。</span>
+  </figcaption>
+</figure>
+
+对应的规则可以直接写成 if-else。下面的代码会从学到的树里递归打印出这段规则；运行后会先打印一段汇总头（`max_depth`、叶子数、节点数、最大深度），再输出规则和阈值：
+
+```text
+============================================================
+ 决策树规则  |  max_depth=2
+ 叶子 4  ·  节点 7  ·  最大深度 2
+============================================================
+
+if data <= 3.1328:  # depth=0
+    if data <= 0.5139:  # depth=1
+        yhat = 0.0524  # depth=2, 11 个样本
+    else:
+        yhat = 0.7138  # depth=2, 40 个样本
+else:
+    if data <= 3.8502:  # depth=1
+        yhat = -0.4519  # depth=2, 14 个样本
+    else:
+        yhat = -0.8686  # depth=2, 15 个样本
+
+内部节点阈值
+  node   条件
+    0    data <= 3.1328
+    1    data <= 0.5139
+    4    data <= 3.8502
+```
+
+四个叶子对应的区间与预测值如下：
+
+| 区间 | 叶子预测 | 训练样本数 |
+|---|---|---|
+| $x\le 0.5139$ | 0.0524 | 11 |
+| $0.5139<x\le 3.1328$ | 0.7138 | 40 |
+| $3.1328<x\le 3.8502$ | −0.4519 | 14 |
+| $x>3.8502$ | −0.8686 | 15 |
+
+这些阈值不是「精心挑选」的连续数，而是相邻训练样本 $x$ 值之间的中点附近。树只关心样本的**排序**，不关心特征的绝对尺度；所以把 $x$ 乘以 10 或做单调变换，切分结构不会改变。
+
+下面这段代码可以复现上面的规则、阈值与叶子值：
+
+<CodeRunner
+  packages={["scikit-learn"]}
+  defaultCode={`
+import numpy as np
+from sklearn.tree import DecisionTreeRegressor
+
+rng = np.random.RandomState(1)
+X = np.sort(5 * rng.rand(80, 1), axis=0)
+y = np.sin(X).ravel()
+y[::5] += 3 * (0.5 - rng.rand(16))
+
+def print_rules(tree, node=0, depth=0, feature="data"):
+    indent = "    " * depth
+    left, right = tree.children_left[node], tree.children_right[node]
+    if left == -1:
+        value = tree.value[node].ravel()[0]
+        print(f"{indent}yhat = {value:.4f}  # depth={depth}, {tree.n_node_samples[node]} 个样本")
+        return
+    print(f"{indent}if {feature} <= {tree.threshold[node]:.4f}:  # depth={depth}")
+    print_rules(tree, left, depth + 1, feature)
+    print(f"{indent}else:")
+    print_rules(tree, right, depth + 1, feature)
+
+def print_header(model):
+    print("=" * 60)
+    print(f" 决策树规则  |  max_depth={model.tree_.max_depth}")
+    print(f" 叶子 {model.get_n_leaves()}  ·  节点 {model.tree_.node_count}  ·  最大深度 {model.tree_.max_depth}")
+    print("=" * 60)
+    print()
+
+def print_thresholds(model, feature="data"):
+    print("内部节点阈值")
+    print("  node   条件")
+    for node in range(model.tree_.node_count):
+        if model.tree_.children_left[node] != -1:
+            print(f"  {node:>3}    {feature} <= {model.tree_.threshold[node]:.4f}")
+
+regr = DecisionTreeRegressor(max_depth=2, random_state=0).fit(X, y)
+print_header(regr)
+print_rules(regr.tree_)
+print()
+print_thresholds(regr)
+`} />
+
+`export_text` 是 scikit-learn 自带的规则打印函数，可读性更好，但会把阈值四舍五入到两位小数；上面的 `print_rules` 直接读 `tree_` 的原始字段，保留了四位小数。`regr.tree_.value` 里存的是每个节点的输出值，叶子上的值就是该区间样本的均值<Cite n={3} />。运行代码时会先打印一段汇总头（`max_depth`、叶子数、节点数、最大深度），再输出规则和阈值；每条 `if` 与叶子行都用 `depth=` 标出当前节点深度（根节点为 0），方便与树图逐层对照。
+
+`tree_.threshold` 对叶子节点会填哨兵值 `-2`（`TREE_UNDEFINED`），所以这里用 `children_left != -1` 只取内部节点的真实阈值<Cite n={10} />。判断一个节点是不是叶子应该看 `children_left == -1`，不要看 `threshold` 的正负；`tree_.feature` 在叶子上同样被设为 `-2`。表里的 `node` 是 `tree_` 数组的节点编号，不是深度；深度已经写在规则的 `depth=` 里。
+
+</div>
+
+<div>
+
+<figure className="my-6">
+  <img src="./fig-3-depth5-tree.svg" alt="max_depth=5 的完整回归树：根节点在最左侧，按 3.1328 切分；向右逐层展开，最终形成 23 个内部节点与 24 个叶子；每个叶子标注预测值与训练样本数" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 3：max_depth=5 的完整回归树：从左到右按层展开，共 23 个内部节点、24 个叶子。叶子中的数字是预测值，n 是该叶子的训练样本数；可<a href="./fig-3-depth5-tree.svg" target="_blank" rel="noreferrer" className="underline">在新标签页打开原图</a>。</span>
+    <span className="figure-caption-source">图源：本站根据 scikit-learn <em>Decision Tree Regression</em> 示例数据与 CART 规则复现（random_state=1，max_depth=5）。</span>
+  </figcaption>
+</figure>
+
+读这棵树时重点看两件事：
+
+1. **前两层与深度 2 完全一致**：根 3.1328、左 0.5139、右 3.8502。深度增加是在原有区间里继续切，而不是重新学一套完全不同的划分。
+2. **叶子开始变「碎」**：24 个叶子里，不少叶子的 `n` 只有 1 到 2。例如 `x≤0.0460` 左侧的叶子只包含 1 个样本、预测 −1.1493；`x>4.5903` 的叶子也只有 1 个样本、预测 −0.2083。这些叶子更像是在记住个别训练点，而不是描述趋势——这就是深度 5 过拟合的具体样子。
+
+对应的代码只要把 `max_depth` 改成 5，再用同样的 `print_rules` 打印完整规则：
+
+<CodeRunner
+  packages={["scikit-learn"]}
+  defaultCode={`
+import numpy as np
+from sklearn.tree import DecisionTreeRegressor
+
+rng = np.random.RandomState(1)
+X = np.sort(5 * rng.rand(80, 1), axis=0)
+y = np.sin(X).ravel()
+y[::5] += 3 * (0.5 - rng.rand(16))
+
+def print_rules(tree, node=0, depth=0, feature="data"):
+    indent = "    " * depth
+    left, right = tree.children_left[node], tree.children_right[node]
+    if left == -1:
+        value = tree.value[node].ravel()[0]
+        print(f"{indent}yhat = {value:.4f}  # depth={depth}, {tree.n_node_samples[node]} 个样本")
+        return
+    print(f"{indent}if {feature} <= {tree.threshold[node]:.4f}:  # depth={depth}")
+    print_rules(tree, left, depth + 1, feature)
+    print(f"{indent}else:")
+    print_rules(tree, right, depth + 1, feature)
+
+regr5 = DecisionTreeRegressor(max_depth=5, random_state=0).fit(X, y)
+print("=" * 60)
+print(f" 决策树规则  |  max_depth={regr5.tree_.max_depth}")
+print(f" 叶子 {regr5.get_n_leaves()}  ·  节点 {regr5.tree_.node_count}  ·  最大深度 {regr5.tree_.max_depth}")
+print("=" * 60)
+print()
+print_rules(regr5.tree_)
+`} />
+
+`print_rules` 会为每个内部节点打印一条 `if` / `else`，为每个叶子打印一行预测值；深度 5 的树有 23 个内部节点和 24 个叶子，因此规则约 70 行。代码会先在开头打印一段汇总头（叶子数、节点数、最大深度），再输出完整规则；前几层如下（省略号表示后面还有 20 个叶子）：
+
+```text
+============================================================
+ 决策树规则  |  max_depth=5
+ 叶子 24  ·  节点 47  ·  最大深度 5
+============================================================
+
+if data <= 3.1328:  # depth=0
+    if data <= 0.5139:  # depth=1
+        if data <= 0.0460:  # depth=2
+            yhat = -1.1493  # depth=3, 1 个样本
+        else:
+            if data <= 0.5017:  # depth=3
+                if data <= 0.2583:  # depth=4
+                    yhat = 0.0789  # depth=5, 5 个样本
+                else:
+                    yhat = 0.3985  # depth=5, 4 个样本
+            else:
+                yhat = -0.2632  # depth=4, 1 个样本
+    else:
+        ...
+else:
+    ...
+```
+
+</div>
+
+</CodeTabs>
+
+对比深度 2 的 4 条规则，深度 5 的规则不仅更长，而且很多分支只覆盖一两个样本。规则数量的膨胀，正是树从「描述趋势」滑向「记住训练点」的过程。
+
+### 3.1 用 `plot_tree` 直接画树
+
+上面的树图是本站为可读性重绘的 SVG。scikit-learn 还提供了 `plot_tree`，直接把 `tree_` 画成 matplotlib 图，适合在 notebook 里快速查看。下面用同一棵 `max_depth=2` 的树演示；改 `max_depth=5` 也能画，只是 24 个叶子会把图撑得很宽。
+
+<CodeRunner
+  packages={["scikit-learn", "matplotlib"]}
+  defaultCode={`
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.tree import DecisionTreeRegressor, plot_tree
+
+rng = np.random.RandomState(1)
+X = np.sort(5 * rng.rand(80, 1), axis=0)
+y = np.sin(X).ravel()
+y[::5] += 3 * (0.5 - rng.rand(16))
+
+regr = DecisionTreeRegressor(max_depth=2, random_state=0).fit(X, y)
+
+plt.figure(figsize=(10, 5))
+plot_tree(
+    regr,
+    feature_names=["data"],
+    filled=True,
+    rounded=True,
+    impurity=False,
+    precision=4,
+    fontsize=11,
+)
+plt.title("DecisionTreeRegressor (max_depth=2)")
+plt.show()
+`} />
+
+运行后会得到一张带节点框的树图：内部节点显示切分条件与样本数，叶子显示预测值。`filled=True` 按输出值给节点上色，`rounded=True` 让框变圆角，`impurity=False` 隐藏 MSE；想保留不纯度就删掉这一项。要把图保存到文件，可以在 `plt.show()` 前加 `plt.savefig("tree.png", dpi=150, bbox_inches="tight")`。浏览器里的 `plt.show()` 可能提示「FigureCanvasAgg is non-interactive」——这是 worker 使用 AGG 离屏后端的正常提示，图片仍会被捕获并显示。
+
+## 四、深度、叶子与过拟合
+
+回到第一张图：为什么 `max_depth=5` 的绿线看起来「更准」，却不一定是更好的模型？
+
+因为训练集上的平方误差会随着树变深**单调不增**：每次多切一刀，至少可以选择不切，所以训练拟合只会更好或不变。但泛化误差不是。深度 5 在这份数据上长到 24 个叶子，80 个训练点平均每个叶子只有 3 个多样本；叶子均值开始描述「这几个点碰巧是多少」，而不是背后的正弦趋势，噪声就被学了进去<Cite n={1} />。
+
+控制过拟合的常用手段，按干预时机可以分成两类<Cite n={[2,3]} />：
+
+| 参数 | 作用 | 直觉 |
+|---|---|---|
+| `max_depth` | 限制树的最大深度 | 直接给复杂度设上限 |
+| `min_samples_leaf` | 每个叶子至少保留多少样本 | 防止叶子只剩一两个点，回归中尤其有用 |
+| `min_samples_split` | 内部节点至少多少样本才允许再切 | 样本太少的节点不再细分 |
+| `min_impurity_decrease` | 切分带来的不纯度下降达到阈值才切 | 收益太小的切分直接放弃 |
+| `ccp_alpha` | 最小代价复杂度剪枝的强度 | 先长一棵大树，再按代价剪枝 |
+
+其中 `min_samples_leaf` 值得单独强调：它保证每个叶子有足够样本，避免回归树长出「低方差但过拟合」的叶子；scikit-learn 文档建议可以从 `min_samples_leaf=5` 开始尝试<Cite n={2} />。`ccp_alpha` 对应后剪枝：先让树长大，再用代价复杂度把贡献不足的子树剪掉；`ccp_alpha=0` 表示不剪枝<Cite n={[2,3]} />。
+
+实际调参不要只看训练误差。下面这段代码用留出集对比不同深度的训练与测试 MSE：
+
+<CodeRunner
+  packages={["scikit-learn"]}
+  defaultCode={`
+import numpy as np
+from sklearn.tree import DecisionTreeRegressor
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import mean_squared_error
+
+rng = np.random.RandomState(1)
+X = np.sort(5 * rng.rand(80, 1), axis=0)
+y = np.sin(X).ravel()
+y[::5] += 3 * (0.5 - rng.rand(16))
+
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.3, random_state=0)
+
+print("深度 | 训练 MSE | 测试 MSE")
+print("-----|----------|---------")
+for d in [1, 2, 3, 5, 8, None]:
+    reg = DecisionTreeRegressor(max_depth=d, random_state=0).fit(Xtr, ytr)
+    tr = mean_squared_error(ytr, reg.predict(Xtr))
+    te = mean_squared_error(yte, reg.predict(Xte))
+    print(f"{str(d):>4} | {tr:8.3f} | {te:8.3f}")
+`} />
+
+你会看到训练 MSE 一路下降，而测试 MSE 往往在某个深度之后回升。那个拐点附近，才是复杂度与泛化之间的合理取舍；更稳妥的做法是用交叉验证而不是单次留出<Cite n={[1,2]} />。
+
+## 五、多输出回归：一棵树同时预测两个数
+
+scikit-learn 示例的第二部分换了任务：输入仍然是一维的 $x$，但要同时预测两个相关的目标——$\pi\sin(x)$ 与 $\pi\cos(x)$，并加入噪声。把预测画到「target 1–target 2」平面上，训练数据大致围成一个圆<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-4-multi-output.png" alt="多输出回归示例：黄色点是带噪声的圆形训练数据，浅蓝、红、深蓝三组点分别是 max_depth=2、5、8 的回归树在二维输出平面上的预测；深度越大越贴近训练数据，也越容易追随噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 4：多输出回归：黄色为训练数据，浅蓝、红、深蓝分别为 max_depth=2、5、8 的预测。深度越大，输出点越贴合训练数据，也越容易把噪声当成结构。</span>
+    <span className="figure-caption-source">图源：本站根据 scikit-learn developers, <em>Decision Tree Regression</em>（scikit-learn stable examples）的示例代码复现，对应原示例 Figure 2；BSD-3-Clause 许可。</span>
+  </figcaption>
+</figure>
+
+读这张图要注意三点：
+
+1. **输入是一个标量，输出是二维向量**。模型不是在二维输入空间里切分，而是在一维 $x$ 上切分，每个叶子输出一个二维均值向量<Cite n={2} />。
+2. **深度 2 最多只有 4 个叶子**，所以最多只能输出 4 个不同的二维点；它把圆近似成由 4 个点构成的粗多边形。
+3. 深度 5 和 8 的叶子更多，输出点更密；但深度 8 开始追随噪声，预测点会围着训练点抖动，而不是更接近真实的圆<Cite n={1} />。
+
+多输出树的实现只需要改两处：叶子里存 $n$ 个输出值，切分准则改成对所有输出取平均的不纯度下降<Cite n={2} />。与「为每个输出各训一棵树」相比，单棵多输出树的训练时间更短；当多个输出相关时，共享切分还可能提升泛化<Cite n={2} />。
+
+代价是**切分必须共享**。如果两个输出需要完全不同的分区，一棵树会被迫折中；这时独立模型仍然值得比较。scikit-learn 文档也明确把「输出不相关时，独立建模」列为简单可行的基线<Cite n={2} />。
+
+## 六、回归树和线性回归怎么选
+
+| 维度 | 回归树 | 线性回归 |
+|---|---|---|
+| 函数形状 | 分段常数，阶梯状 | 全局线性（加特征后可非线性） |
+| 非线性关系 | 通过切分自动捕捉 | 需要手动构造交互项或非线性特征 |
+| 外推 | 训练范围外退化为边界叶子的常数 | 沿拟合直线/平面外推 |
+| 特征缩放 | 不敏感，单调变换不改变切分 | 通常需要标准化 |
+| 可解释性 | 规则清晰，但树深后规则很多 | 系数方向与大小直观 |
+| 方差 | 单棵树通常较高 | 模型设定正确时较低 |
+
+回归树最容易被忽略的局限是**不能外推**：训练集只覆盖 $[0,5]$，那么 $x=10$ 会落进最右侧叶子，预测仍是该叶子的常数。它不会像线性回归那样沿趋势继续上升或下降。这也是为什么对平滑的全局趋势，单棵树往往只是一个粗糙的近似；随机森林通过组合许多树来降低方差<Cite n={4} />，梯度提升则用多棵小树逐步修正残差（见[集成学习](/tutorials/ensemble-learning)）。
+
+另一个局限是切分永远**与坐标轴平行**：每次只对一个特征设阈值，斜线边界需要很多级阶梯去逼近。特征之间强交互、边界倾斜时，树需要更深的层数，也就更容易过拟合。
+
+## 七、工程实践清单
+
+- **先浅后深**：先用 `max_depth=3` 把树画出来，确认切分是否符合业务直觉，再逐步加深<Cite n={2} />。
+- **先管叶子**：从 `min_samples_leaf=5` 起步，再结合交叉验证调整 `max_depth`、`min_samples_split` 与 `min_impurity_decrease`<Cite n={2} />。
+- **需要后剪枝时**：用 `ccp_alpha` 做最小代价复杂度剪枝；它和预剪枝参数可以一起调<Cite n={[2,3]} />。
+- **高维稀疏数据**：特征很多时树容易过拟合，可先做降维或特征选择；稀疏矩阵在 `fit` 前转成 CSC、`predict` 前转成 CSR 会更快<Cite n={2} />。
+- **看特征重要性要小心**：`feature_importances_` 基于不纯度下降，对取值很多的高基数特征可能产生误导；更稳妥的是用 `permutation_importance` 做置换重要性<Cite n={3} />。
+- **需要单调关系时**：`monotonic_cst` 可以给特征加单调约束，但它不支持多输出回归<Cite n={3} />。
+
+## 八、常见问题 FAQ
+
+**Q：回归树的叶子到底输出什么？**
+
+默认 `squared_error` 下输出该叶子训练样本目标值的**均值**；换成 `absolute_error` 则输出**中位数**；`poisson` 也使用均值，但优化的是 Poisson deviance<Cite n={[2,3]} />。
+
+**Q：为什么预测是阶梯，而不是平滑曲线？**
+
+因为每个叶子只存一个常数。输入在同一个叶子的区间内变化时，预测不变；跨过阈值进入另一个叶子，预测才跳变。树的表达能力来自「切多少段」，不是「段内怎么弯」。
+
+**Q：`max_depth` 越大越好吗？**
+
+不是。训练误差会随深度增加而下降，但泛化误差可能先降后升。深度 5 在示例中已经明显追随噪声<Cite n={1} />。应该用交叉验证选深度，而不是看训练集分数。
+
+**Q：回归树需要特征标准化吗？**
+
+通常不需要。切分只比较「特征值是否大于阈值」，对特征做单调变换不会改变样本的排序与切分结果。它和 KNN、带正则的线性模型对尺度的敏感程度不同。
+
+**Q：回归树能做外推吗？**
+
+不能。训练范围之外的输入会落进最左或最右的叶子，预测保持该叶子的常数。要外推趋势，应该用能表达趋势的模型，或先对目标做变换、把趋势建模交给其他部分。
+
+**Q：多输出回归是一棵树还是多棵树？**
+
+scikit-learn 的 `DecisionTreeRegressor` 在 `y` 是二维数组时训练**一棵**多输出树：叶子存多个输出值，切分时对所有输出取平均的不纯度下降<Cite n={2} />。它和「每个输出各训一棵树」是两种不同策略。
+
+**Q：分类树和回归树的区别是什么？**
+
+结构相同，都是递归二分；区别在准则与叶子输出。分类树用 Gini / entropy，叶子输出类别或类别概率；回归树用 MSE / MAE / Poisson deviance，叶子输出均值或中位数<Cite n={[2,3]} />。
+
+**Q：为什么阈值是 3.1328 这种「奇怪」的数？**
+
+连续特征的候选切分点通常取排序后相邻不同取值的中点，所以阈值会落在两个训练样本之间，而不是整数或业务上取整的点。树只关心「切在谁和谁之间」，具体数值本身没有语义。
+
+## 九、动手作业
+
+1. **画训练/测试曲线**：把上面的留出集实验改成 5 折交叉验证，画出 `max_depth=1..12` 的验证 MSE 曲线，找出拐点。
+2. **换损失函数**：把 `criterion` 改成 `absolute_error`，对比同一棵树的叶子预测与对离群点的敏感度；再解释为什么叶子变成中位数。
+3. **控制叶子大小**：固定 `max_depth=6`，把 `min_samples_leaf` 设为 1、5、20，观察阶梯从「碎」到「平滑」的变化。
+4. **多输出对比**：在圆环数据上，比较一棵多输出树与两棵独立回归树的测试误差；思考什么时候共享切分有利、什么时候有害。
+5. **推导题**：证明平方误差下最优的叶子常数是均值，并说明 L1 损失下为什么变成中位数。
+
+## 十、延伸阅读
+
+- **站内教程**：[决策树](/tutorials/decision-tree) —— 分类树版本，讲信息增益、基尼不纯度与决策边界。
+- **站内教程**：[决策树剪枝](/tutorials/decision-tree-pruning) —— 预剪枝与后剪枝：用代价复杂度 `ccp_alpha` 控制树的大小。
+- **站内教程**：[集成学习](/tutorials/ensemble-learning) —— 随机森林与梯度提升如何把许多棵回归树组合起来。
+- **站内教程**：[过拟合与正则化](/tutorials/overfitting-regularization) —— 从偏差–方差角度理解深树为什么过拟合。
+- **站内教程**：[交叉验证](/tutorials/cross-validation) —— 用验证集而不是训练集选 `max_depth`。
+- **站内精读**：[XGBoost](/papers/xgboost) —— 看工业级梯度提升如何用二阶信息与正则化改进树的学习。
+- **官方示例**：scikit-learn, [Decision Tree Regression](https://scikit-learn.org/stable/auto_examples/tree/plot_tree_regression.html)。
+- **官方文档**：scikit-learn, [Decision Trees](https://scikit-learn.org/stable/modules/tree.html)。
+
+## 小结
+
+| 要点 | 说明 |
+|---|---|
+| 预测形式 | 分段常数：每个叶子输出一个数，整条曲线是阶梯 |
+| 默认准则 | `squared_error`，叶子输出均值；等价于最大化方差下降 |
+| 建树方式 | CART 贪心递归二分：每次选一个特征与阈值，切完对左右子集重复 |
+| 复杂度 | 深度 $d$ 最多 $2^d$ 个叶子；深度越大越容易过拟合 |
+| 多输出 | 一棵树共享切分，叶子存输出向量，准则对所有输出取平均 |
+| 主要局限 | 不能外推、边界与坐标轴平行、单棵树方差高 |
+
+> 🎯 一句话：**回归树用「切区间 + 取均值」把回归问题变成一张 if-else 表；它的强度来自分段拟合，它的风险也来自分得太细。**
+
+## 参考资料
+
+<References>
+1. scikit-learn developers. *Decision Tree Regression*（scikit-learn stable examples）. [scikit-learn.org/stable/auto_examples/tree/plot_tree_regression.html](https://scikit-learn.org/stable/auto_examples/tree/plot_tree_regression.html). —— 一维与多输出回归示例、`max_depth` 对拟合的影响、图 1 与图 2 的原始出处。
+2. scikit-learn developers. *1.10. Decision Trees*（User Guide）. [scikit-learn.org/stable/modules/tree.html](https://scikit-learn.org/stable/modules/tree.html). —— 回归准则、叶子均值/中位数、多输出机制、CART、复杂度与剪枝、实践建议。
+3. scikit-learn developers. *sklearn.tree.DecisionTreeRegressor*（API reference）. [scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeRegressor.html](https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeRegressor.html). —— `criterion`、`max_depth`、`min_samples_leaf`、`min_impurity_decrease`、`ccp_alpha`、`monotonic_cst` 与 `feature_importances_` 的说明。
+4. Breiman, L. (2001). *Random Forests*. Machine Learning, 45, 5–32. [doi.org/10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324). —— 用多棵树的组合降低单棵树方差，支撑本文对集成方法的定位。
+5. Breiman, L., Friedman, J. H., Olshen, R. A., Stone, C. J. (1984). *Classification and Regression Trees*. Wadsworth. —— CART 的原始著作，支撑本文对 CART 名称与二分回归树的说明。
+6. Black, P. E. *depth*. Dictionary of Algorithms and Data Structures, NIST. [nist.gov/dads/HTML/depth.html](https://www.nist.gov/dads/HTML/depth.html). —— 节点深度的形式化定义：根节点深度为 0，节点深度等于父节点深度加 1。
+7. MIT OpenCourseWare. *6.006 Introduction to Algorithms, Spring 2020, Lecture 6: Binary Trees, Part 1*. [ocw.mit.edu/.../mit6_006s20_lec6](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec6/). —— 把节点深度定义为到根的路径长度，把节点高度定义为子树中的最大深度。
+8. Apache Spark. *pyspark.ml.classification.DecisionTreeClassifier — maxDepth*. [spark.apache.org/.../DecisionTreeClassifier.html](https://spark.apache.org/docs/latest/api/python/reference/api/pyspark.ml.classification.DecisionTreeClassifier.html). —— 明确给出 depth 0 为 1 个叶子、depth 1 为 1 个内部节点加 2 个叶子的例子。
+9. Cormen, T. H., Leiserson, C. E., Rivest, R. L., Stein, C. (2022). *Introduction to Algorithms*（4th ed.）. MIT Press, Chapter 12.1. [mitpress.mit.edu/9780262046305](https://mitpress.mit.edu/9780262046305/introduction-to-algorithms/). —— 二叉搜索树章节采用的节点深度定义：根到节点的简单路径边数。
+10. scikit-learn developers. *sklearn/tree/_tree.pyx*（source）. [github.com/scikit-learn/scikit-learn/blob/main/sklearn/tree/_tree.pyx](https://github.com/scikit-learn/scikit-learn/blob/main/sklearn/tree/_tree.pyx). —— 定义 `TREE_LEAF = -1`、`TREE_UNDEFINED = -2`；叶子节点的 `feature` 与 `threshold` 都设为 `-2`，用于标记「没有切分」。
+</References>

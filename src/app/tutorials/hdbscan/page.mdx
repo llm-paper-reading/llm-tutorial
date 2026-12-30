@@ -10,7 +10,7 @@ export const metadata = tutorialMetadata("hdbscan");
 
 现实数据往往不是均匀的：一个密集的小簇可能点间距只有 0.2，一个稀疏的大簇点间距却有 1.0。此时无论 ε 取 0.3 还是 1.0，都只能照顾其中一种密度。**HDBSCAN（Hierarchical DBSCAN）** 的做法是把 DBSCAN 从“一个 ε”扩展成“所有 ε”：先按密度构建一棵层次树，再用稳定性（stability）从树里选出最终簇。它不需要 ε，通常只需要设置 `min_cluster_size`<Cite n={[1,2,3]} />。
 
-## 全局 eps 为什么不够用
+## 一、全局 eps 为什么不够用
 
 DBSCAN 的密度定义依赖两个全局参数：ε 决定“多远算邻居”，`MinPts` 决定“多少个邻居才算密集”。这两个参数一旦固定，就隐含假设**所有簇的密度大致相同**<Cite n={[4,7]} />。
 
@@ -22,7 +22,7 @@ DBSCAN 的密度定义依赖两个全局参数：ε 决定“多远算邻居”�
 
 换句话说，DBSCAN 要求你先回答“密度是多少”，而 HDBSCAN 把这个问题交给数据本身：它在不同密度层级上分别观察，再比较哪些簇在多个层级上都稳定存在<Cite n={[1,2]} />。
 
-## 核心距离与互达距离
+## 二、核心距离与互达距离
 
 HDBSCAN 不直接使用原始距离，而是先把每个点周围的密度考虑进来。给定 `min_samples = k`，点 $x_p$ 的<strong>核心距离（core distance）</strong>定义为它到第 $k$ 个近邻的距离，计数时包含点自身<Cite n={[1,4]} />：
 
@@ -43,12 +43,12 @@ $$
 <figure className="my-6">
   <img src="./hdbscan-pipeline.svg" alt="HDBSCAN 三步流程示意：左图是密集小簇、稀疏大簇和噪声；中图在互达距离图上构建最小生成树，虚线圆表示两点的核心距离；右图是简化的 condensed tree，用分支的长度和粗细表示簇的密度范围与大小" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">HDBSCAN 的三步流程示意：① 密度差异很大的原始数据；② 用互达距离把稀疏点推远后构建最小生成树，虚线圆表示两点的核心距离；③ 简化的 condensed tree，分支的 λ 范围与粗细共同决定稳定性</span>
+    <span className="figure-caption-main">图 1：HDBSCAN 的三步流程示意：① 密度差异很大的原始数据；② 用互达距离把稀疏点推远后构建最小生成树，虚线圆表示两点的核心距离；③ 简化的 condensed tree，分支的 λ 范围与粗细共同决定稳定性</span>
     <span className="figure-caption-source">图源：本站绘制，依据 Campello et al. (2013) 的算法流程，非论文原图</span>
   </figcaption>
 </figure>
 
-## 最小生成树：一次建树，等价于所有 eps
+## 三、最小生成树：一次建树，等价于所有 eps
 
 把每个点看作顶点、每对点之间连一条权重为 $d_m$ 的边，就得到**互达距离图** $G_{ms}$<Cite n={4} />。
 
@@ -56,7 +56,7 @@ $$
 
 这一步也解释了 HDBSCAN 名字里的“层次”：它不是先定一个密度阈值再聚类，而是先把所有密度层级组织成一棵树。
 
-## 单链接树与 condensed tree
+## 四、单链接树与 condensed tree
 
 把 MST 的边按权重**从小到大**处理，就得到一棵**单链接（single linkage）层次树**：每条边合并两个连通分量，合并距离就是节点高度。令 $\lambda=1/d$（$d$ 为距离），距离越小 λ 越大；于是从根往下走，λ 增大，簇不断分裂<Cite n={[1,2]} />。
 
@@ -64,7 +64,7 @@ $$
 
 condensed tree 的横轴是 λ，纵轴是簇的大小。一个簇从诞生到分裂（或消失）的这段 λ 区间，就是它的生命周期；生命周期内分支越粗（点越多）、越长（λ 范围越宽），这个簇就越“值得”被保留。
 
-## 稳定性：用面积选簇
+## 五、稳定性：用面积选簇
 
 对簇 $C$，<strong>稳定性（stability）</strong>定义为它在生命周期内覆盖的密度面积<Cite n={1} />：
 
@@ -76,7 +76,7 @@ $$
 
 <strong>EOM（Excess of Mass）</strong>从根节点自底向上比较：如果父簇的稳定性大于所有子簇稳定性之和，就保留父簇并丢掉子簇；否则保留子簇<Cite n={[1,6]} />。这样选出的簇不需要人工指定 ε，而是在层次树里找“面积最大”的稳定分支。与“在某个 λ 切一刀”相比，EOM 允许不同簇在不同密度层级上被选中，这正是它能处理密度差异的原因<Cite n={[1,2]} />。
 
-## 两个关键参数
+## 六、两个关键参数
 
 | 参数 | 作用 | 默认值 / 建议 |
 |---|---|---|
@@ -91,7 +91,7 @@ $$
 
 需要注意，`scikit-learn` 和独立的 `hdbscan` 包都把点自身算进 `min_samples`；两者的默认值也都跟随 `min_cluster_size`。但它们的实现与参数命名并不完全一致，跨库对比时要对齐参数与版本<Cite n={[3,6]} />。
 
-## 亲手调 min_cluster_size 与 min_samples
+## 七、亲手调 min_cluster_size 与 min_samples
 
 下面的演示使用“密集小簇 + 稀疏大簇 + 均匀噪声”的固定二维数据。拖动两个滑块，观察簇、噪声和稳定性条如何变化：
 
@@ -107,7 +107,7 @@ $$
 
 演示内部是本站简化的 HDBSCAN 流程（互达距离 → MST → 压缩树 → EOM），保留了主要机制，但不追求与 `scikit-learn` 逐点一致；稳定性条显示的是相对值。
 
-## 用 scikit-learn 实现
+## 八、用 scikit-learn 实现
 
 `scikit-learn` 从 1.3 版本开始把 `HDBSCAN` 加入核心 API<Cite n={3} />。它的用法和普通聚类器一致，`fit_predict` 直接返回标签：
 
@@ -136,7 +136,7 @@ print("噪声点的概率全为 0:", bool(np.all(hdb.probabilities_[labels == -1
 
 这里的数据刻意做成“密集小簇 + 稀疏大簇”：密集簇的标准差是 0.25，稀疏簇是 1.4。`labels_ == -1` 表示噪声，其余整数是簇编号；`probabilities_` 是成员强度，噪声点固定为 0<Cite n={3} />。注意它表示“持续成为该簇成员的程度”，并不是校准后的概率。
 
-## 从 HDBSCAN 得到 DBSCAN*
+## 九、从 HDBSCAN 得到 DBSCAN*
 
 同一个数据集交给 DBSCAN，会看到全局 ε 的两难。下面的代码扫描三个 ε，再用 `HDBSCAN.dbscan_clustering` 在指定互达距离上切树：
 
@@ -172,7 +172,7 @@ DBSCAN 在 ε=0.5 时只找到 1 个簇并把稀疏簇大半判成噪声；ε=0.
 
 `dbscan_clustering(cut_distance, min_cluster_size)` 是在互达距离阈值上切 condensed tree，等价于该阈值下的 DBSCAN\*；它适合把 HDBSCAN 的结果和某个 ε 下的 DBSCAN 对照，而不是用来替代完整的 HDBSCAN 选簇<Cite n={3} />。
 
-## probabilities_ 与 cluster_persistence_
+## 十、probabilities_ 与 cluster_persistence_
 
 `probabilities_` 可以帮我们找出“勉强挂在簇边缘”的点：
 
@@ -216,7 +216,7 @@ for i in weak:
 
 `cluster_persistence_` 的取值在 0 到 1 之间：1.0 表示簇在整个距离尺度上都很稳定，0.0 表示非常短暂；它适合比较不同簇的相对连贯性<Cite n={[5,6]} />。如果你需要直接检查 condensed tree 或单链接树，应使用独立的 `hdbscan` 包<Cite n={[5,6]} />。
 
-## 和 DBSCAN、OPTICS 对比
+## 十一、和 DBSCAN、OPTICS 对比
 
 | | DBSCAN | OPTICS | HDBSCAN |
 |---|---|---|---|
@@ -231,13 +231,13 @@ for i in weak:
 
 一句话选型：**密度均匀、想要两个参数和简单实现 → DBSCAN；想保留所有 ε 下的结构 → OPTICS；密度差异大、只想设一个最小簇规模 → HDBSCAN**。
 
-## 复杂度与内存
+## 十二、复杂度与内存
 
 HDBSCAN 的主要开销在互达距离图和 MST。朴素实现要处理 $O(n^2)$ 条边；低维数据配合 KD-tree、Ball-tree 等空间索引时，近邻查询和 MST 构建可以更快，但最坏情况仍可能退化<Cite n={4} />。
 
 `scikit-learn` 的实现改编自独立的 `hdbscan` 包，支持 `algorithm="auto"`、`"brute"`、`"kd_tree"`、`"ball_tree"` 等选项；稀疏输入或树不支持的度量会退回 `"brute"`<Cite n={3} />。如果数据量很大，内存往往比时间更早成为瓶颈，此时可以优先考虑 OPTICS 或先做降维/采样<Cite n={4} />。
 
-## 调参与评估建议
+## 十三、调参与评估建议
 
 1. **先标准化特征**。HDBSCAN 仍然依赖距离，量纲大的特征会主导核心距离。
 2. **从业务含义定 `min_cluster_size`**。它等价于“多小的群体不值得单独成簇”；不知道时从 5–20 开始试。
@@ -245,14 +245,14 @@ HDBSCAN 的主要开销在互达距离图和 MST。朴素实现要处理 $O(n^2)
 4. **用 `cluster_selection_epsilon` 合并近邻簇**。当两个簇在业务上应视为一个、但被树分得过细时，可以设一个距离下限<Cite n={3} />。
 5. **看噪声比例、`probabilities_` 分布和簇稳定性**，不要只看簇数；有真实标签时再用 ARI / NMI 做外部评估。
 
-## 典型应用
+## 十四、典型应用
 
 - **地理空间热点**：POI、GPS 轨迹、犯罪热点等密度差异很大的点数据，HDBSCAN 不需要为每个城市单独调 ε<Cite n={[1,2]} />。
 - **异常检测**：直接把 `labels_ == -1` 的点作为异常候选，`probabilities_` 还能给出“有多边缘”<Cite n={3} />。
 - **点云与图像分割**：三维点云、像素颜色空间的密度聚类，簇形状不规则且密度不均。
 - **用户行为分群**：允许“不属于任何群体”的用户存在，也允许大群体和小群体共存<Cite n={[1,2]} />。
 
-## 常见问题 FAQ
+## 十五、常见问题 FAQ
 
 **Q：为什么所有点都变成了噪声？**
 
@@ -278,7 +278,7 @@ DBSCAN 在一个固定的 ε 上判断密度连通；HDBSCAN 在所有 ε 上构
 
 `scikit-learn` 的内置实现只暴露 `labels_`、`probabilities_`、`centroids_`、`medoids_` 等属性；`cluster_persistence_`、`condensed_tree_`、`minimum_spanning_tree_` 来自独立的 `hdbscan` 包<Cite n={[3,5,6]} />。两者算法同源，但 API 表面不同。
 
-## 动手作业
+## 十六、动手作业
 
 1. **扫 `min_cluster_size`**：把第一个例子的 `min_cluster_size` 改成 5、8、15、30，记录簇数、噪声数和每簇点数。
 2. **对比 DBSCAN**：用同一组数据，把 `eps` 从 0.4 扫到 1.6，画出“簇数—噪声数”曲线，找出 DBSCAN 无法同时满足两种密度的区间。
@@ -295,7 +295,7 @@ DBSCAN 在一个固定的 ε 上判断密度连通；HDBSCAN 在所有 ε 上构
 
 > 💡 下一篇可以接着看 [Mean Shift](/tutorials/mean-shift)：HDBSCAN 从密度层级里选簇，Mean Shift 则让点沿着核密度梯度爬到最近的峰。
 
-## 延伸阅读
+## 十七、延伸阅读
 
 - **站内教程**：[DBSCAN 密度聚类](/tutorials/dbscan-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[K-means 聚类](/tutorials/kmeans-clustering)、[PCA 降维](/tutorials/pca-dimensionality-reduction)、[距离度量](/tutorials/distance-metrics)。
 - **原始论文**：Campello, Moulavi & Sander (2013) —— HDBSCAN 的核心距离、互达距离、层次构建、稳定性与 EOM。

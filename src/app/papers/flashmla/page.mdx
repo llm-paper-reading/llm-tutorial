@@ -1,0 +1,115 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# FlashMLA：DeepSeek 的 MLA Attention Kernel 与 Sparse Attention
+
+FlashMLA 不是一篇学术论文，而是 DeepSeek 在 2025 年 2 月开源周发布、并持续更新的 **MLA / Sparse Attention kernel 库**<Cite n={1} />。它最早面向 Hopper GPU：用 BF16、paged KV cache 和针对变长序列优化的 MLA decode kernel，在 H800 上达到 **3000 GB/s（memory-bound）** 与 **580 TFLOPS（compute-bound）**<Cite n={[1,6]} />。随后它演进为支撑 DeepSeek-V3.2 稀疏注意力（DSA）和 DeepSeek-V4.1 推理的 attention kernel 集合，包含 FP8/FP4 KV cache、稀疏 prefill/decode、norm+RoPE+attention+RoPE+cast 融合 kernel，并扩展到华为 Ascend 950 NPU<Cite n={1} />。
+
+> 📌 前置：SMEM / 寄存器 / TMA / DSM 等硬件概念见 [GPU 基础](/tutorials/gpu-basics/)；MLA 的结构见 [DeepSeek-V3](/papers/deepseek-v3)；attention kernel 的 IO 优化基础见 [FlashAttention](/papers/flash-attention)；Hopper 上的 async / FP8 设计见 [FlashAttention-3](/papers/flash-attention-3)。
+
+## 一、MLA Decoding 为什么是 Compute-Bound
+
+直觉上 decode 阶段的 attention 应该是 memory-bound：每次只处理少量 query，却要读很长的 KV cache。但 FlashMLA 的 deep-dive 给出了一个不同的判断<Cite n={2} />。
+
+设 query head 数为 $h_q$，每个请求的 query token 数为 $s_q$（不使用 MTP / 投机解码时为 1），KV token 数为 $s_k$，K/V 的 head dim 为 $d_k, d_v$。MLA decode 的 FLOPs 约为<Cite n={2} />：
+
+$$
+2 h_q s_q s_k (d_k + d_v)
+$$
+
+而 memory access 在 KV cache 很长时约为 $2 s_k d_k$ 字节（BF16），所以算术强度约为<Cite n={2} />：
+
+$$
+\frac{\text{FLOPs}}{\text{Bytes}} \approx h_q s_q \cdot \frac{d_k+d_v}{d_k} \approx 2 h_q s_q
+$$
+
+H800 SXM5 的峰值带宽约 3.35 TB/s，考虑降频后的实际算力约 865 TFLOPS；当 $h_q s_q \ge \frac{1}{2}\cdot\frac{865}{3.35} = 128$ 时，kernel 就进入 **compute-bound**<Cite n={2} />。DeepSeek 的 decoding 实例不使用 tensor parallel，所以 $h_q = 128$、$s_q = 1$，恰好是 compute-bound——**MLA decode 的瓶颈不是 HBM 读取，而是 Tensor Core 和 CUDA Core 能否持续工作**<Cite n={2} />。
+
+这也解释了 FlashMLA 的设计目标：**让 Tensor Core 的矩阵乘、CUDA Core 的 softmax/缩放和 TMA 的数据搬运尽量重叠**。
+
+## 二、Seesaw 调度：一个输出矩阵，两个 Warpgroup
+
+FlashAttention-3 在 Hopper 上用 pingpong 调度让两个 warpgroup 交替做 GEMM 和 softmax<Cite n={[2,5]} />。但 FlashMLA 发现这套方案不能直接套在 MLA decode 上<Cite n={2} />：
+
+- MLA 的输出矩阵 $64 \times 512$ 在 WGMMA 约束下必须放在寄存器里；
+- 一个 $64 \times 512$ 输出需要 **32,768 个 32-bit 寄存器**；
+- 每个 SM 只有 65,536 个寄存器，放不下两份完整输出矩阵。
+
+FlashMLA 的解法是 **seesaw 调度**：把输出矩阵竖直拆成 $O_L$ 和 $O_R$（各 $64\times256$），两个 warpgroup 各持一半；K/V 也按行拆成两半，每次同时处理两个 KV block $K_0, K_1$ 和对应的 $V_{0L}, V_{0R}, V_{1L}, V_{1R}$。调度顺序交替地在两个 warpgroup 上执行 $qK^\top$、softmax、缩放和分块 $PV$ 更新，使 CUDA Core 与 Tensor Core 重叠<Cite n={2} />。
+
+<figure className="my-6">
+  <img src="./fig-1-seesaw-schedule.svg" alt="FlashMLA seesaw 调度示意：Warpgroup 0 持有 O_L，Warpgroup 1 持有 O_R，两个 warpgroup 交替执行 p0=qK0、p1=qK1、softmax、缩放与半块 V 的矩阵乘，使 CUDA Core 与 Tensor Core 重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：FlashMLA 的 seesaw 调度：输出矩阵拆成 O_L / O_R 分给两个 warpgroup，交错执行 K0/K1 的矩阵乘、softmax、缩放与半块 V 的更新。</span>
+    <span className="figure-caption-source">图源：根据 DeepSeek-AI《A Deep-Dive Into the New Flash MLA Kernel》（2025-04-22）中的调度说明重绘，为便于理解做了简化。</span>
+  </figcaption>
+</figure>
+
+除 seesaw 调度外，官方 deep-dive 还列出几项工程优化<Cite n={2} />：
+
+- **细粒度 TMA-GeMM pipelining**：一个 $64 \times 576$ 的 K block 拆成 9 次 TMA copy（每次 $64\times64$），第一个 copy 完成即可启动第一段 GEMM，隐藏内存延迟；
+- **Cache hint**：TMA copy 使用 `EVICT_FIRST`，提升 L2 cache 命中；
+- **Programmatic Dependent Launch（PDL）**：让 `splitkv_mla` 与 `combine` kernel 重叠；
+- **Tile scheduler**：把请求和 block 分配给 SM，保持负载均衡。
+
+官方报告，这一版在 H800 SXM5 上达到 **660 TFLOPS**（较之前的 580 TFLOPS 提升），约 **80% Tensor Core 利用率**，memory-bound 场景仍有约 3 TB/s 带宽<Cite n={2} />。
+
+## 三、从 Dense MLA 到 FP8 Sparse Attention
+
+2025 年 9 月，DeepSeek-V3.2 把上下文从 64K 提高到 128K，同时引入稀疏注意力（DSA）和 FP8 KV cache<Cite n={[1,3,6]} />。单个 128K 请求的 KV cache 约为 **8.72 GiB**（$576\times2\times62\times128\times1024$），容易 OOM 或限制 batch<Cite n={3} />。
+
+### 3.1 FP8 KV cache 格式
+
+DeepSeek-V3.2 对每个 token KV cache 的前 512 个元素做 tile-level 量化（tile 大小 $1\times128$）：得到 512 个 `float8_e4m3` 值和 4 个 `float32` scale；剩余 64 个 RoPE 元素保持 BF16（对精度敏感）<Cite n={3} />。因此每个 token 的 KV cache 占 **656 字节**：512 个 FP8 + 4 个 FP32 scale + 64 个 BF16<Cite n={3} />。
+
+但这也带来新的瓶颈：**反量化（dequantization）**。H800 不能直接把 `float8_e4m3` cast 到 BF16，需要经过 FP8→half→float32→BF16 再乘 scale；按官方 cycle 估算，每个 token 的反量化约需 **50 cycles**，而同一 token 的 MMA 只需约 **34 cycles**，kernel 反而变成 **dequantization-bound**<Cite n={3} />。
+
+### 3.2 Crossover + 分布式 Shared Memory
+
+MLA 的 decode 类似 MQA：同一个 query token 的 128 个 query head 共享同一个 key head。如果一个 CTA 只处理 64 个 query head，那么两个 CTA 实际上在重复反量化同一份 KV<Cite n={3} />。
+
+FlashMLA 的做法叫 **crossover**：以 2 个 CTA 组成一个 cluster，每个 CTA 只加载并反量化一半 KV，然后通过 Hopper 的 **Distributed Shared Memory（DSM）** 和 `st.async` 把反量化结果写到另一个 CTA 的 shared memory，用 cluster transaction barrier 同步<Cite n={3} />。这样每个 CTA 只需反量化一半 KV，就能拿到完整 K/V 做 MMA。
+
+官方报告：启用 crossover 后，稀疏 FP8 decode kernel 在 H800 上从 **250 TFLOPS** 提升到 **410 TFLOPS**；当 topk 从 2048 提高到 32768 时最高可达 **460 TFLOPS**<Cite n={3} />。
+
+## 四、2026：V4.1、FP8/FP4 KV 与融合 Kernel
+
+截至 2026 年 12 月，FlashMLA 仓库已经进一步演进<Cite n={1} />：
+
+- **DeepSeek-V4.1 attention kernels**：支持 prefill 与 decoding，KV cache 支持 FP8 或 FP4；包含一个 **fused norm+RoPE+attention+RoPE+cast** kernel，把 Q-norm（仅 V4 使用）、Q-RoPE、core attention、O-RoPE（共轭）与 cast 到 FP8 融进一个 kernel，减少小 kernel 启动开销<Cite n={1} />；
+- **性能**：官方 README 报告，fused kernel 在 B200（CUDA 13.3）上 prefill 最高 **1460 TFLOPS**、decode 最高 **950 TFLOPS**；在 Ascend 950DT NPU 上为 **406 / 350 TFLOPS**<Cite n={1} />；
+- **Ascend NPU 支持**：2026 年 9 月发布 Ascend 950 的稀疏 prefill/decode kernel，prefill 最高 **410 TFLOPS（95% 峰值）**、decode 最高 **360 TFLOPS（83% 峰值）**，并提供技术报告<Cite n={[1,4]} />；
+- **2026.09.30 破坏性变更**：移除了 Hopper 架构与早期模型（DeepSeek V3 / V3.2 / V4.0）支持，并修改 FP8/FP4 KV cache 格式；旧模型需切回旧 commit<Cite n={1} />；
+- **2026.11.26**：Ascend 950 上的 fused norm+RoPE+attention+RoPE+cast kernel 及稀疏 prefill/decode 进一步优化，prefill 最高 **425 TFLOPS（98.5% 峰值）**，decode **372 TFLOPS（86.1% 峰值）**<Cite n={1} />。
+
+## 五、怎么读 FlashMLA
+
+FlashMLA 是一份**持续更新的工程报告 / 开源项目**，不是固定版本的论文。阅读时要注意：
+
+1. **看版本和硬件**：Hopper、SM100/SM103、Ascend 950 的性能和接口差异很大；2026.09 之后还有破坏性变更<Cite n={1} />；
+2. **区分 dense / sparse、prefill / decode**：不同 kernel 的 FLOPs 与瓶颈不同，不能把 prefill 的峰值当 decode 速度<Cite n={1} />；
+3. **看 KV cache 格式**：BF16、FP8、FP4 的精度、显存和反量化开销不同；FP8 稀疏 kernel 的核心难点是反量化，而不是简单的 MMA<Cite n={[1,3]} />；
+4. **看硬件原语**：seesaw 调度、TMA pipelining、DSM crossover、PDL 等技术都依赖 Hopper/Blackwell 特性<Cite n={[1,2,3]} />。
+
+它的价值不只在于性能数字，更在于展示了 **LLM 专用 attention kernel 如何围绕模型结构（MLA / DSA）、KV 格式（FP8/FP4）和硬件原语（TMA / WGMMA / DSM）做协同设计**。
+
+## 小结
+
+- FlashMLA 是 DeepSeek 的 MLA / Sparse Attention kernel 库，不是论文；它从 Hopper dense MLA 的 seesaw 调度起步，演进到 FP8 稀疏 decode、V4.1 的 FP8/FP4 KV cache 与融合 kernel，并支持 Ascend NPU<Cite n={1} />。
+- MLA decode 在 $h_q=128$、无 TP 时是 compute-bound；seesaw 调度通过拆分 $O_L/O_R$，在只有一份输出矩阵寄存器的约束下实现 Tensor Core / CUDA Core 重叠<Cite n={2} />。
+- FP8 稀疏 decode 的瓶颈是反量化；crossover + 分布式 shared memory 让两个 CTA 共享反量化后的 KV，把稀疏 kernel 从 250 提升到 410 TFLOPS<Cite n={3} />。
+
+## 参考资料
+
+<References>
+1. DeepSeek-AI. *FlashMLA: Efficient MLA Decoding Kernels*（README 与仓库，2025–2026 更新）. [github.com/deepseek-ai/FlashMLA](https://github.com/deepseek-ai/FlashMLA). —— 官方仓库：当前支持的 V4.1 / FP8 / FP4 / Ascend kernel、性能数据与 2026 年更新说明。
+2. Jiashi Li, Shengyu Liu, Yuanhang Sun (2025). *A Deep-Dive Into the New Flash MLA Kernel*. [FlashMLA docs](https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20250422-new-kernel-deep-dive.md). —— seesaw 调度、细粒度 TMA pipelining、cache hint、PDL 与 tile scheduler。
+3. DeepSeek-AI (2025). *A Deep Dive Into the Flash MLA FP8 Decoding Kernel on Hopper*. [FlashMLA docs](https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20250929-hopper-fp8-sparse-deep-dive.md). —— FP8 KV cache 格式、反量化 cycle 分析、crossover 与 DSM。
+4. DeepSeek-AI (2026). *Ascend Prefill Deep Dive*. [FlashMLA docs](https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive.md). —— Ascend 950 NPU 上的稀疏 prefill kernel 设计。
+5. Jay Shah, Ganesh Bikshandi, Ying Zhang, et al. (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv: [2407.08608](https://arxiv.org/abs/2407.08608). —— FlashMLA 对比的 Hopper attention 调度与硬件背景，站内精读见 [FlashAttention-3](/papers/flash-attention-3)。
+6. DeepSeek-AI. *DeepSeek-V3.2-Exp*（稀疏注意力 DSA 与 FP8 KV cache 背景）. [GitHub](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp). —— DeepSeek-V3.2 稀疏注意力模型仓库。
+</References>

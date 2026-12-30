@@ -20,7 +20,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-selection.png" alt="选择机制对比示意：上方为 LTI 的 SSM（S4），参数固定、可等价为卷积，无法区分输入内容；下方为选择性的 SSM（S6），参数（Δ、B、C）依赖输入，可按当前 token 决定状态的记住或遗忘，但失去卷积形式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">选择机制对比示意：上方为 LTI 的 SSM（S4），参数固定、可等价为卷积，无法区分输入内容；下方为选择性的 SSM（S6），参数（Δ、B、C）依赖输入，可按当前 token 决定状态的记住或遗忘，但失去卷积形式</span>
+    <span className="figure-caption-main">图 1：选择机制对比示意：上方为 LTI 的 SSM（S4），参数固定、可等价为卷积，无法区分输入内容；下方为选择性的 SSM（S6），参数（Δ、B、C）依赖输入，可按当前 token 决定状态的记住或遗忘，但失去卷积形式</span>
     <span className="figure-caption-source">图源：Gu & Dao, <em>Mamba: Linear-Time Sequence Modeling with Selective State Spaces</em>（arXiv:2312.00752）Figure 1</span>
   </figcaption>
 </figure>
@@ -43,7 +43,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-2-scan.png" alt="选择性扫描的硬件感知算法示意：核内将序列分块，扩展状态不在 HBM 物化，而是在 SRAM 内逐块重算与递推（并行扫描），扫描与重算融合，避免 GPU 存储层级间的 IO 瓶颈" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">选择性扫描的硬件感知算法示意：核内将序列分块，扩展状态不在 HBM 物化，而是在 SRAM 内逐块重算与递推（并行扫描），扫描与重算融合，避免 GPU 存储层级间的 IO 瓶颈</span>
+    <span className="figure-caption-main">图 2：选择性扫描的硬件感知算法示意：核内将序列分块，扩展状态不在 HBM 物化，而是在 SRAM 内逐块重算与递推（并行扫描），扫描与重算融合，避免 GPU 存储层级间的 IO 瓶颈</span>
     <span className="figure-caption-source">图源：Gu & Dao, <em>Mamba: Linear-Time Sequence Modeling with Selective State Spaces</em>（arXiv:2312.00752）Figure 2（算法示意）</span>
   </figcaption>
 </figure>
@@ -57,7 +57,7 @@ Mamba 把此前 SSM 架构（H3 的门控结构）与 Transformer 的 MLP 块**�
 <figure className="my-6">
   <img src="./fig-3-block.png" alt="Mamba 块架构：由 H3 块（门控 SSM）与 MLP 块合并简化而来，流水线为线性投影扩展、深度卷积、SiLU 激活、选择性 SSM，再经门控与投影输出；无注意力、无独立 MLP，整个网络由该同构块堆叠而成" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Mamba 块架构：由 H3 块（门控 SSM）与 MLP 块合并简化而来，流水线为线性投影扩展、深度卷积、SiLU 激活、选择性 SSM，再经门控与投影输出；无注意力、无独立 MLP，整个网络由该同构块堆叠而成</span>
+    <span className="figure-caption-main">图 3：Mamba 块架构：由 H3 块（门控 SSM）与 MLP 块合并简化而来，流水线为线性投影扩展、深度卷积、SiLU 激活、选择性 SSM，再经门控与投影输出；无注意力、无独立 MLP，整个网络由该同构块堆叠而成</span>
     <span className="figure-caption-source">图源：Gu & Dao, <em>Mamba: Linear-Time Sequence Modeling with Selective State Spaces</em>（arXiv:2312.00752）Figure 3</span>
   </figcaption>
 </figure>

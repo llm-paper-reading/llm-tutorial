@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 640" role="img" aria-labelledby="title desc">
+  <title id="title">DeepGEMM kernel library map</title>
+  <desc id="desc">DeepGEMM 模块地图：DeepJIT 运行时编译；核心 kernel 包含 Dense FP8/FP4/BF16 GEMM、MoE grouped/masked GEMM、Mega MoE、MQA logits；以及 SM90/SM100 scaling factor 布局。</desc>
+  <rect width="1180" height="640" fill="#ffffff"/>
+  <text x="30" y="42" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#111827">DeepGEMM kernel library map</text>
+  <text x="30" y="67" font-family="Inter, Arial, sans-serif" font-size="13" fill="#6b7280">A compact tensor-core kernel library with runtime JIT and layouts tuned for modern LLM inference and training.</text>
+
+  <!-- Center -->
+  <rect x="430" y="104" width="320" height="96" rx="18" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+  <text x="590" y="142" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="25" font-weight="800" fill="#1d4ed8">DeepGEMM</text>
+  <text x="590" y="166" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#1e40af">clean CUDA + CuTe concepts + JIT</text>
+  <text x="590" y="185" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#3b82f6">no CUDA compile at install</text>
+
+  <!-- Left: DeepJIT -->
+  <rect x="80" y="104" width="260" height="96" rx="16" fill="#fefce8" stroke="#fde68a"/>
+  <text x="210" y="136" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#854d0e">DeepJIT</text>
+  <text x="210" y="160" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#713f12">runtime compile &amp; cache</text>
+  <text x="210" y="179" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#713f12">PTX / SASS inspection</text>
+  <path d="M340 152 H424" stroke="#a16207" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <text x="382" y="143" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="11" fill="#854d0e">compile</text>
+
+  <!-- Right: Scaling factors -->
+  <rect x="820" y="104" width="280" height="96" rx="16" fill="#f0fdf4" stroke="#86efac"/>
+  <text x="960" y="132" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#166534">Scaling factors</text>
+  <text x="960" y="155" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#166534">SM90: FP32 · SM100: packed UE8M0</text>
+  <text x="960" y="175" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#166534">MN-major, TMA-aligned · power-of-2</text>
+  <path d="M760 152 H814" stroke="#16a34a" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <text x="787" y="143" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="11" fill="#166534">layout</text>
+
+  <!-- Four kernels -->
+  <rect x="60" y="286" width="255" height="150" rx="16" fill="#faf5ff" stroke="#d8b4fe"/>
+  <text x="187" y="318" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#6b21a8">Dense GEMM</text>
+  <text x="187" y="343" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#6b21a8">FP8 / FP4 / BF16</text>
+  <text x="187" y="365" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7e22ce">SM90: NT only</text>
+  <text x="187" y="385" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7e22ce">SM100: NT / TN / NN / TT</text>
+  <text x="187" y="407" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#7e22ce">bias, stochastic rounding</text>
+
+  <rect x="335" y="286" width="255" height="150" rx="16" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="462" y="318" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#9a3412">MoE Grouped GEMM</text>
+  <text x="462" y="343" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#9a3412">contiguous M-axis grouping</text>
+  <text x="462" y="365" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#c2410c">masked layout for decoding</text>
+  <text x="462" y="385" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#c2410c">CUDA Graph friendly</text>
+  <text x="462" y="407" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#c2410c">DeepEP low-latency path</text>
+
+  <rect x="610" y="286" width="255" height="150" rx="16" fill="#eff6ff" stroke="#93c5fd"/>
+  <text x="737" y="318" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1e40af">Mega MoE</text>
+  <text x="737" y="343" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#1e40af">fused MoE + communication</text>
+  <text x="737" y="365" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#1d4ed8">FP8 inputs, FP8/FP4 weights</text>
+  <text x="737" y="385" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#1d4ed8">overlapped communication</text>
+  <text x="737" y="407" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#1d4ed8">symm buffer / PDL</text>
+
+  <rect x="885" y="286" width="235" height="150" rx="16" fill="#ecfdf5" stroke="#6ee7b7"/>
+  <text x="1002" y="318" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#065f46">MQA logits</text>
+  <text x="1002" y="343" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="13" fill="#065f46">lightning indexer scoring</text>
+  <text x="1002" y="365" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#047857">non-paged: prefill</text>
+  <text x="1002" y="385" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#047857">paged: decoding</text>
+  <text x="1002" y="407" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="12" fill="#047857">weighted ReLU logits</text>
+
+  <!-- connectors center to cards -->
+  <g stroke="#94a3b8" stroke-width="2" fill="none">
+    <path d="M500 200 V250 H187 V280"/>
+    <path d="M555 200 V250 H462 V280"/>
+    <path d="M625 200 V250 H737 V280"/>
+    <path d="M680 200 V250 H1002 V280"/>
+  </g>
+
+  <!-- bottom summary -->
+  <rect x="60" y="474" width="1060" height="92" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="84" y="504" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#0f172a">Why it matters</text>
+  <text x="84" y="528" font-family="Inter, Arial, sans-serif" font-size="12" fill="#475569">• One reusable kernel path for dense GEMM, MoE grouped GEMM, sparse-attention indexer scoring and Mega MoE.</text>
+  <text x="84" y="548" font-family="Inter, Arial, sans-serif" font-size="12" fill="#475569">• Runtime JIT keeps the source small while selecting shapes/architectures; official README reports up to 1550 TFLOPS on H800.</text>
+
+  <text x="30" y="610" font-family="Inter, Arial, sans-serif" font-size="11" fill="#9ca3af">Source: DeepSeek-AI, DeepGEMM README and docs (2025–2026); this schematic is a simplified redraw for explanation.</text>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+</svg>

@@ -24,7 +24,7 @@ NLP 和 CV 已经证明，一个在大规模数据上预训练的主干加上轻
 <figure className="my-6">
   <img src="./fig-1-overview.svg" alt="七类时序任务的雷达图对比：GPT2-backbone 在最外圈，在长程预测、补全、分类、异常检测、少样本与零样本等轴上整体优于 TimesNet、PatchTST、DLinear 等基线；短期预测与最强基线接近" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">同一个冻结 GPT2 主干在七类时序任务上的综合表现：每个轴是一个任务，越靠外越好。GPT2-backbone（红色最外圈）说明无需为每类任务更换架构，也能同时覆盖预测、补全、分类与异常检测</span>
+    <span className="figure-caption-main">图 1：同一个冻结 GPT2 主干在七类时序任务上的综合表现：每个轴是一个任务，越靠外越好。GPT2-backbone（红色最外圈）说明无需为每类任务更换架构，也能同时覆盖预测、补全、分类与异常检测</span>
     <span className="figure-caption-source">图源：Zhou et al., <em>One Fits All: Power General Time Series Analysis by Pretrained LM</em>（arXiv:2302.11939）Figure 1</span>
   </figcaption>
 </figure>
@@ -44,7 +44,7 @@ NLP 和 CV 已经证明，一个在大规模数据上预训练的主干加上轻
 <figure className="my-6">
   <img src="./fig-2-architecture.svg" alt="Frozen Pretrained Transformer 结构：时序经过实例归一化、patching 与输入嵌入后进入 GPT2 残差块；右侧放大单个残差块，自注意力与 FFN 带雪花标记表示冻结，Add & Layer Norm 带火焰标记表示微调；位置嵌入与输出层也参与微调" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Frozen Pretrained Transformer（FPT）的结构：虚线框圈出预训练参数区，其中 Transformer 块的自注意力与 FFN 冻结，位置嵌入与 LayerNorm 参与微调；输入嵌入与任务输出层需要重新训练。雪花表示冻结，火焰表示微调</span>
+    <span className="figure-caption-main">图 2：Frozen Pretrained Transformer（FPT）的结构：虚线框圈出预训练参数区，其中 Transformer 块的自注意力与 FFN 冻结，位置嵌入与 LayerNorm 参与微调；输入嵌入与任务输出层需要重新训练。雪花表示冻结，火焰表示微调</span>
     <span className="figure-caption-source">图源：Zhou et al., <em>One Fits All</em>（arXiv:2302.11939）Figure 2</span>
   </figcaption>
 </figure>
@@ -60,7 +60,7 @@ NLP 和 CV 已经证明，一个在大规模数据上预训练的主干加上轻
 <figure className="my-6">
   <img src="./fig-4-pca.png" alt="替换预训练权重比例的实验：随预训练权重比例与层数增加，深层 token 相似度升高、预测误差先降后升；用 PCA 替换注意力后相似度分布与预训练模型一致；不同随机比例下各层相似度直方图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">替换实验：把预训练权重按比例换成随机初始化后，性能与层内 token 相似度同步变化；(b) 用 PCA 直接替换注意力，相似度分布仍与预训练模型一致，说明两者在做类似的主成分投影</span>
+    <span className="figure-caption-main">图 3：替换实验：把预训练权重按比例换成随机初始化后，性能与层内 token 相似度同步变化；(b) 用 PCA 直接替换注意力，相似度分布仍与预训练模型一致，说明两者在做类似的主成分投影</span>
     <span className="figure-caption-source">图源：Zhou et al., <em>One Fits All</em>（arXiv:2302.11939）Figure 4</span>
   </figcaption>
 </figure>

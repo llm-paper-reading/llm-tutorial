@@ -1,0 +1,447 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("gpu-basics");
+
+<SearchMeta section="tutorials" slug="gpu-basics" />
+
+# ⚙️ GPU 基础：内存层级、执行模型与 Roofline
+
+读 [FlashAttention](/papers/flash-attention)、[FlashAttention-3](/papers/flash-attention-3/)、[FlashMLA](/papers/flashmla/) 或 [TileLang](/papers/tilelang/) 时，经常会遇到 HBM、SRAM、SM、warp、TMA、WGMMA、Roofline 这些词。它们不是某篇论文独有的技巧，而是 GPU 编程的共同前置知识。
+
+这篇教程先构建一个最小够用的 GPU 心智模型：**GPU 怎么组织线程、数据放在哪、什么算得快、怎么判断一个 kernel 是 memory-bound 还是 compute-bound**。读完后再看具体的 attention / GEMM / compiler 论文，会轻松很多。
+
+> 📌 配套阅读：[LLM 推理速度 benchmark](/posts/llm-speed-benchmark) 里讨论吞吐和硬件时，也会反复用到这里的带宽、算力和 Roofline 概念。
+
+## 一、GPU 架构总览：从 GH100 到 SM
+
+GPU 的硬件层级是 **GPC → TPC → SM**：一个 GPC 最多包含 9 个 TPC，一个 TPC 包含 2 个 SM<Cite n={9} />。
+
+- **GPC**（GPU Processing Cluster）：最多包含 9 个 TPC；
+- **TPC**（Texture Processing Cluster）：包含 2 个 SM；
+- **SM**：GPU 的基本计算单元。
+
+因此按完整配置计算：
+
+$$
+1\ \text{GPC} = 9\ \text{TPC} = 9 \times 2 = 18\ \text{SM}
+$$
+
+$$
+\text{完整 GH100} = 8\ \text{GPC} = 8 \times 9\ \text{TPC} = 8 \times 9 \times 2 = 144\ \text{SM}
+$$
+
+H100 SXM5 为了良率会屏蔽一部分 TPC / SM，实际启用 8 GPC / 66 TPC / 132 SM；H100 PCIe 则是 57 TPC / 114 SM<Cite n={9} />。
+
+具体数字<Cite n={9} />：
+
+| 配置 | GH100 完整实现 | H100 SXM5 | H100 PCIe |
+|---|---:|---:|---:|
+| GPC | 8 | 8 | 7 或 8 |
+| TPC | 72 | 66 | 57 |
+| SM | 144 | 132 | 114 |
+| 每 SM FP32 CUDA Core | 128 | 128 | 128 |
+| 每 SM Tensor Core | 4 | 4 | 4 |
+| HBM | 6 stacks HBM3 / HBM2e | 80 GB HBM3，5 stacks | 80 GB HBM2e，5 stacks |
+| L2 Cache | 60 MB | 50 MB | 50 MB |
+
+<figure className="my-6">
+  <img src="./gh100-full-gpu-annotated.svg" alt="GH100 完整 GPU 的 block diagram 标注版：红框标出左上 1 个 GPC；蓝框在该 GPC 中标出 1 个非最左侧的 TPC（包含 2 个 SM）；黄框在同一 GPC 的另一个 TPC 中标出 1 个 SM；三个圈选区域互不重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：GH100 完整 GPU：红框 = 1 个 GPC（9 TPC）；蓝框 = 该 GPC 中非最左侧的 1 个 TPC（2 SM）；黄框 = 同一 GPC 中另一个 TPC 里的 1 个 SM；三个圈选区域互不重叠。8 GPC × 9 TPC × 2 SM = 144 SM。H100 SXM5 实际启用 132 个 SM。</span>
+    <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />；本站添加区域标注。</span>
+  </figcaption>
+</figure>
+
+下面是根据官方架构图整理的**简化示意图**，把 H100 SXM5 封装里的 GH100 Die → 8 个 GPC → 1 个 GPC 的 9 个 TPC × 2 个 SM → 单个 SM 的主要单元放在一起看：
+
+<figure className="my-6">
+  <img src="./gh100-gpc-tpc-sm.png" alt="GH100 层级关系简化图：H100 SXM5 模块中的 GH100 Die 包含 8 个 GPC，完整 GH100 共 144 个 SM；1 个 GPC 包含 9 个 TPC，每个 TPC 包含 2 个 SM，共 18 个 SM；单个 SM 内部简化展示 CUDA Cores、第四代 Tensor Cores、Warp Scheduler、Register File、Shared Memory / L1 和 TMA" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：简化图：8 GPC × 9 TPC/GPC × 2 SM/TPC = 144 SM；1 个 GPC = 18 SM，1 个 TPC = 2 SM。右侧 SM 为简化示意，实际还包含 SFU、L1 instruction cache、LD/ST units、4 个 warp scheduler / processing block 等。</span>
+    <span className="figure-caption-source">图源：根据 NVIDIA Hopper Architecture In-Depth 相关架构图整理的简化图；H100 SXM5 实际启用 132 个 SM<Cite n={9} />。</span>
+  </figcaption>
+</figure>
+
+
+### 1.1 GPU 供应链：H100 不只是 GPU 芯片
+
+H100 的价值不只来自 GH100 GPU 核心：AI 算力还依赖 HBM、先进封装、载板、供电、散热与高速互联等整条供应链<Cite n={11} />。下面是根据公开社区/媒体拆解整理的供应链概览（二手资料，不是 NVIDIA 官方 BOM；同一组件可能有多家供应商，且随产品代际变化）<Cite n={11} />：
+
+| 核心组件 | 作用 | 代表供应商 / 代工 |
+|---|---|---|
+| **GPU 核心（GH100）** | 计算中枢，决定算力与架构 | 台积电（TSMC 4N 工艺） |
+| **HBM 高带宽显存** | 提供高带宽的数据吞吐 | SK 海力士、三星、美光 |
+| **先进封装（CoWoS）** | 实现 GPU 与 HBM 的高速、高密度互联 | 台积电（CoWoS）、日月光 |
+| **PCB 主板 / 载板** | 承载高速信号传输与复杂电源分配 | 欣兴、Ibiden、新光电气 |
+| **供电模组（VRM）** | 为 GPU 核心提供稳定供电 | MPS、英飞凌、瑞萨 |
+| **散热器 / 冷板 / 导热材料** | 解决高功耗与高热密度 | 奇鋐（AVC）、双鸿、信越、汉高、霍尼韦尔 |
+| **PCIe / NVLink 接口** | 提供高速数据传输通道 | 安费诺（Amphenol）、TE、Molex |
+
+> 读表注意：这是产业链概览，不是严格 BOM；同一环节可能有多个供应商，具体型号、代际和供应比例会变化。GPU 设计只是入口，HBM、先进封装、供电与散热任何一环受限，都会影响 AI 算力的最终交付<Cite n={11} />。
+
+## 二、执行模型：Threads, Warps, Blocks, Grids
+
+CPU 擅长低延迟的串行任务，有复杂的分支预测、乱序执行和大缓存；GPU 则是**吞吐处理器**：用大量并行线程隐藏内存访问和指令执行的延迟<Cite n={1} />。
+
+CUDA 的执行层级可以这样记：
+
+| 层级 | 含义 | 和性能的关系 |
+|---|---|---|
+| **Grid** | 一次 kernel launch 的所有线程块 | 决定总并行规模 |
+| **CTA / Thread Block** | 调度到某个 SM 上的一组线程；CTA 内的线程可以共享 shared memory | CTA 太大/太小都会影响占用率；shared memory 在这里共享 |
+| **Warp** | 32 个线程组成的执行单位；同一 warp 的线程执行同一条指令（SIMT） | 分支发散（divergence）会让部分线程闲置 |
+| **Warpgroup** | 4 个 warp，共 128 个线程 | Hopper 的 WGMMA 以 warpgroup 为粒度 |
+| **Thread** | 最小执行单元 | 有私有寄存器；寄存器用量影响能同时驻留多少 warp |
+| **SM** | Streaming Multiprocessor，GPU 的基本计算单元 | 内含 CUDA Core、Tensor Core、shared memory、register file 等 |
+
+
+## 三、SM 内部、Warp 调度与 Occupancy
+
+一个 **SM（Streaming Multiprocessor）** 是 NVIDIA GPU 的主要计算单元：它接收线程块（Thread Block / CTA），调度其中的 warp，并用片上计算与存储资源执行指令<Cite n={9} />。
+
+一个 SM 通常包含：
+
+- CUDA Core 等算术执行单元；
+- Tensor Core 矩阵计算单元；
+- 多个 **warp scheduler**：每个周期从 ready warp 中选择一个发射指令；
+- 一个 register file、shared memory 和 L1 cache<Cite n={9} />。
+
+H100 的 SM 有 4 个 processing block（也称 SM sub-partition），每个 processing block 有独立的 scheduler、register file 和执行单元，4 个 block 共享 L1 / shared memory<Cite n={9} />。注意 **processing block 不是 thread block**：前者是 SM 内部的固定硬件划分，后者是软件启动时选择的线程组；一个 thread block 被分配到某个 SM 后，其 warp 会分布到 SM 的 processing block 上<Cite n={9} />。
+
+**Occupancy（占用率）** 是这里的重要概念：一个 SM 能同时驻留多少 warp，取决于线程数、寄存器用量和 shared memory 用量。占用率高不一定更快，但占用率太低时，GPU 很难隐藏 HBM 的长延迟<Cite n={1} />。
+
+下图是 NVIDIA H100 的 SM 结构示意：一个 SM 内有多个 warp scheduler、register file、Tensor Core、CUDA Core、SFU、TMA 单元，以及底部的 L1 / shared memory<Cite n={9} />。可以看到寄存器文件和共享内存都位于 SM 内部——数据要先靠近计算单元，才能被 Tensor Core 高效复用；这正是 tiling、shared memory 布局和寄存器管理的意义。
+
+<figure className="my-6">
+  <img src="./h100-sm.png" alt="NVIDIA H100 SM 结构图：SM 内有多个 warp scheduler / dispatch unit、register file、CUDA core、Tensor Core、SFU、TMA 单元，以及底部的 L1 数据缓存 / shared memory" className="mx-auto h-auto max-w-2xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 3：NVIDIA H100 的 SM 结构：warp scheduler、register file、Tensor Core / CUDA Core / SFU、TMA 以及 L1 / shared memory。</span>
+    <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>
+  </figcaption>
+</figure>
+
+
+**Warp 调度与延迟隐藏**：SM 可以同时驻留很多 warp。当某个 warp 等待内存读取或依赖时，scheduler 可以切换到其他 ready warp；寄存器与调度状态本来就在片上，不需要操作系统上下文切换<Cite n={9} />。
+
+**Occupancy** 可以写成：
+
+$$
+\text{Occupancy} = \frac{\text{Active Warps per SM}}{\text{Maximum Active Warps per SM}}
+$$
+
+一个 SM 能驻留多少 block / warp，受线程数、warp 数、每线程寄存器、每 block shared memory 等因素限制，通常有一个限制最先成为瓶颈<Cite n={9} />。占用率高能提供更多 ready warp 来隐藏延迟，但**不是越高越好**：有些 kernel 会故意用更多寄存器或 shared memory 换更高的数据复用；占用率低时，如果仍有足够 warp 掩盖延迟或 kernel 本身是 compute-bound，也可能跑得很好<Cite n={9} />。
+
+
+## 四、存储层级：Registers、SMEM/L1、L2 与 HBM
+
+GPU 的存储层级是理解 FlashAttention 等 kernel 的关键<Cite n={[1,5]} />：
+
+<figure className="my-6">
+  <img src="./memory-hierarchy.svg" alt="GPU 存储层级（以 H100 SXM5 为例）：Register File 每个 SM 约 256 KiB；L1 Data Cache / Shared Memory 每 SM 约 256 KiB 统一 SRAM（Shared Memory 最高 228 KiB、整卡约 31 TB/s）；L2 50 MiB、约 12 TB/s；HBM 80 GiB、约 3.35 TB/s。越往上容量越小、速度越快，越往下容量越大、带宽越低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 4：GPU 存储层级（H100 SXM5 示例）：从寄存器、Shared Memory、L2 到 HBM，容量逐层变大，带宽逐层降低。不同 GPU 数值不同，重点是数量级关系。</span>
+    <span className="figure-caption-source">图源：本站根据 FlashAttention-3（arXiv:2407.08608）Table 1 绘制<Cite n={5} />。</span>
+  </figcaption>
+</figure>
+
+NVIDIA 官方博客给出的 H100 SXM5 配置是：80 GB HBM3、50 MB L2、HBM3 带宽约 3 TB/s<Cite n={9} />；FlashAttention-3 表中给的是 3.35 TB/s，两者属于不同资料/测量口径，读数字时留意即可<Cite n={5} />。
+
+| 层级 | H100 SXM5 示例 | 谁管理 | 典型用途 |
+|---|---|---|---|
+| **HBM / GMEM** | 80 GiB，约 3.35 TB/s | 全局 | 权重、KV cache、激活、输出 |
+| **L2 Cache** | 50 MiB，约 12 TB/s | 硬件 | 缓存跨 SM 重复访问的数据 |
+| **L1 Data Cache / Shared Memory** | 每个 SM 256 KiB 统一 SRAM（SMEM 最高 228 KiB）；SMEM 整卡约 31 TB/s | L1 由硬件管理，SMEM 由程序员显式管理 | L1 缓存数据；SMEM 做 tiling、CTA 内线程共享数据 |
+| **Register File** | 每个 SM 约 256 KiB | 编译器 / 程序员 | 线程私有变量、累加器 |
+
+几个值得记住的点：
+
+- **HBM 大但慢**：模型权重和 KV cache 都放这里；decode 阶段每一步都要从 HBM 读权重，所以 LLM 推理常常是 memory-bound<Cite n={[1,5]} />。
+- **L2 是缓存**：跨 SM 共享，能减少重复 HBM 读取，但容量有限。
+- **L1 Data Cache 与 Shared Memory 共享同一块片上 SRAM**：在 H100 上，每个 SM 有 256 KiB 统一 SRAM，最高可把 228 KiB 配置为 Shared Memory，剩余部分作为 L1 Data Cache<Cite n={9} />。两者的区别是管理方式：L1 是硬件自动管理的缓存，Shared Memory 是程序员通过 CUDA / DSL 显式分配的片上内存<Cite n={[1,9]} />。SM 顶部还有独立的 L1 instruction cache，它缓存的是指令，不是数据。
+- **Shared Memory 是程序员管理的片上缓存**：tiling 的核心——把 K/V 或 GEMM 的 A/B tile 先搬进 SMEM，在片上反复复用<Cite n={4} />。
+- **寄存器最快但最紧张**：一个 SM 的寄存器放不下太多变量；寄存器用量太高会导致 occupancy 下降，甚至 spill（溢出到 local memory）<Cite n={1} />。
+- **访问模式很重要**：相邻线程访问连续地址（coalesced）更高效；shared memory 的 bank conflict 会拖慢访问<Cite n={1} />。
+
+### 4.1 Memory coalescing
+
+一个 warp 的 32 个线程执行同一条 load 指令时，GPU 会把它们的地址合并成若干固定大小的内存事务。现代 NVIDIA GPU 的 global memory load 以 32-byte sector 为服务单位<Cite n={10} />：
+
+- 相邻线程读相邻元素（例如 thread 0 读 bytes 0–3、thread 1 读 bytes 4–7）时，一个 warp 的 128-byte 请求可以落入 4 个连续 sector，完全 coalesced；
+- 如果每个线程跨很大 stride 读取，warp 仍只要 128 useful bytes，却可能触发 32 个 sector（1024 bytes）的读取，带宽利用率大幅下降<Cite n={10} />。
+
+所以优化 global memory 访问时，要让「同一 warp 的相邻线程访问连续地址」；必要时通过 shared memory 转置 / swizzle 改变访问顺序<Cite n={[1,10]} />。
+
+### 4.2 Shared memory bank conflict
+
+Shared memory 通常组织成 32 个 bank。同一 warp 内多个线程同时访问不同地址但落入同一个 bank 时，会发生 **bank conflict**，这些访问被串行化；同一地址可以被广播（broadcast），不算冲突<Cite n={10} />。常见缓解方法包括 padding、改变 layout 或用 swizzle 打散地址<Cite n={[1,10]} />。
+
+## 五、计算单元：CUDA Core、Tensor Core 与 SFU
+
+SM 内部有几类不同职责的计算单元：
+
+| 单元 | 擅长什么 | 在 Transformer 里对应什么 |
+|---|---|---|
+| **CUDA Core** | 标量 / 向量 FP32、INT、逻辑、逐元素运算 | 加法、缩放、mask、部分 softmax |
+| **Tensor Core** | 矩阵乘累加（MMA），支持 FP16 / BF16 / FP8 / FP4 等低精度 | $QK^\top$、$PV$、GEMM |
+| **Special Function Unit / SFU** | `exp`、`rsqrt` 等特殊函数 | softmax 的指数运算 |
+
+这里有一个非常关键的数量级差异：矩阵乘的吞吐远高于逐元素 / 特殊函数。以 H100 为例，FlashAttention-3 论文给出的 FP16 GEMM 峰值约 **989 TFLOPs**，而指数等 special function 只有约 **3.9 TFLOPs**<Cite n={5} />。所以即便是 attention 这种以矩阵乘为主的操作，softmax 的 `exp` 也可能成为瓶颈——这正是 FlashAttention-3 要用 warp specialization 和 pingpong 调度把 softmax 与 GEMM 重叠的原因<Cite n={5} />。
+
+低精度（FP8 / FP4）会让 Tensor Core 吞吐进一步提高，内存占用和带宽需求也会下降；代价是量化误差、离群值和 scaling factor 的处理<Cite n={[4,5]} />。
+
+### 5.1 Tensor Core 的 tile、精度与布局
+
+Tensor Core 指令可以看成在小型矩阵 tile 上做矩阵乘累加<Cite n={10} />：
+
+$$
+D = A \times B + C
+$$
+
+其中 $A$、$B$ 是输入 tile，$C$ 是累加器，$D$ 是输出。应用层的矩阵通常比硬件指令 tile 大得多，所以 kernel 需要把矩阵切成 tile，再把 tile 映射到 warp / warpgroup 的 MMA / WGMMA 指令<Cite n={[5,10]} />。
+
+几个实际约束：
+
+- **精度**：Hopper / Blackwell Tensor Core 支持 FP16 / BF16 / FP8 / FP4 等不同精度，但吞吐、累加精度和数值稳定性不同<Cite n={[5,9]} />；
+- **tile 形状与布局**：MMA / WGMMA 对 tile 形状、操作数布局、对齐有要求；不满足时需要 padding、重排或选择别的指令<Cite n={[3,10]} />；
+- **不会自动生效**：只把 dtype 改成 FP16 或 FP8，并不会自动用上 Tensor Core；kernel 必须通过相应的 MMA / WGMMA 指令、满足 shape / layout 约束，或者由编译器 / 库完成 lowering<Cite n={[10]} />。
+
+
+## 六、Roofline 模型：判断 Memory-Bound 还是 Compute-Bound
+
+只看 FLOPs 容易得出错误结论：一个算法 FLOPs 更少，不代表 wall-clock 更快。Roofline 模型用两个上限描述可达性能<Cite n={2} />：
+
+<figure className="my-6">
+  <img src="./roofline.svg" alt="Roofline 模型示意：横轴是算术强度 FLOPs/byte，纵轴是可达性能。左侧低算术强度区域受内存带宽限制，沿斜线上升；右侧高算术强度区域受算力峰值限制，变成水平线；两线交点是 ridge point。向量加法落在内存受限区，大 GEMM 落在计算受限区" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 5：Roofline 模型：算术强度低时被带宽限制，算术强度高时被峰值算力限制；两线交点是 ridge point。</span>
+    <span className="figure-caption-source">图源：本站根据 Williams et al., <em>Roofline</em>（CACM 2009）绘制<Cite n={2} />。</span>
+  </figcaption>
+</figure>
+
+定义：
+
+$$
+I = \frac{\text{FLOPs}}{\text{Bytes moved}}
+$$
+
+可达性能近似为：
+
+$$
+P \le \min\left(P_{\text{peak}},\ I \times B_{\text{peak}}\right)
+$$
+
+其中 $P_{\text{peak}}$ 是峰值算力，$B_{\text{peak}}$ 是峰值带宽。两条线的交点叫 **ridge point**：
+
+$$
+I_{\text{ridge}} = \frac{P_{\text{peak}}}{B_{\text{peak}}}
+$$
+
+以 H100 的 FP16 峰值（约 989 TFLOPs）和 HBM 带宽（约 3.35 TB/s）粗略估算，ridge point 在 **295 FLOPs/byte** 左右；实际显卡会因降频、kernel 效率等因素低于理论峰值<Cite n={[3,5]} />。
+
+- $I < I_{\text{ridge}}$：**memory-bound**，优化重点是减少 HBM 读写、提高数据复用；
+- $I > I_{\text{ridge}}$：**compute-bound**，优化重点是提高 Tensor Core 利用率、减少非矩阵乘操作。
+
+用代码算两个例子：
+
+<CodeRunner defaultCode={String.raw`
+def roofline(flops, bytes_moved, peak_tflops=989, peak_tbs=3.35):
+    intensity = flops / bytes_moved
+    ridge = peak_tflops / peak_tbs
+    bound = "compute-bound" if intensity > ridge else "memory-bound"
+    return intensity, ridge, bound
+
+# FP32 向量加法：每个元素 1 FLOP，读 x/y 写 z 共 12 bytes
+vector_add = roofline(1, 12)
+
+# 4096^3 GEMM：2*M*N*K FLOPs；读 A/B 写 C 约 3*M*N*4 bytes
+gemm = roofline(2 * 4096**3, 3 * 4096**2 * 4)
+
+print(f"向量加法: 算术强度={vector_add[0]:.2f}, ridge={vector_add[1]:.0f}, {vector_add[2]}")
+print(f"GEMM 4096^3: 算术强度={gemm[0]:.1f}, ridge={gemm[1]:.0f}, {gemm[2]}")
+`} />
+
+向量加法只有很少的 FLOPs，却要搬 12 字节，因此是 memory-bound；大的 GEMM 每个字节能支撑上千次运算，因此是 compute-bound。
+
+把 Roofline 用到 LLM：
+
+- **Prefill**：一次处理整段 prompt，很多 token 一起做 GEMM，往往更偏 compute-bound；
+- **Decode**：每步生成 1 个 token，但要从 HBM 读权重和 KV cache，通常更偏 memory-bound；
+- 这也解释了为什么投机解码、量化、KV cache 压缩和 FlashAttention 都致力于减少「每生成一个 token 需要移动的数据」。
+
+
+## 七、GPU Kernel 优化的常用手段
+
+把前面的存储层级和 Roofline 放在一起看，优化手段基本都在回答四个问题：**少搬数据、缩短数据路径、把计算和访存重叠、让硬件单元吃满**。
+
+| 手段 | 解决什么 | 典型代表 |
+|---|---|---|
+| **Tiling / blocking** | 把数据分块放进 SMEM 复用，减少 HBM 往返 | FlashAttention 把 Q/K/V 分块计算<Cite n={4} /> |
+| **Kernel fusion** | 把多个逐元素 / 矩阵操作合成一个 kernel，避免中间结果写回 HBM | attention 融合、LayerNorm + GEMM |
+| **重算（recomputation）** | 用更多 FLOPs 换更少 HBM 读写 | FlashAttention 反向不存 $N\times N$ 矩阵，在 SRAM 内重算<Cite n={4} /> |
+| **Coalesced / vectorized memory access** | 让相邻线程访存连续、用更宽的加载指令 | 加载 128-bit 向量、合并访存 |
+| **SMEM layout / swizzle** | 避免 bank conflict、提升 shared memory 利用率 | TileLang 的 layout annotation<Cite n={7} /> |
+| **异步拷贝 / 软件流水** | 让数据搬运与计算重叠，隐藏延迟 | TMA、`cp.async`、多级 pipeline<Cite n={5} /> |
+| **Warp specialization** | 一部分 warp 负责搬运，一部分负责计算 | FlashAttention-3 的 producer / consumer warpgroup<Cite n={5} /> |
+| **Persistent kernel / split-K / Stream-K** | 减少启动开销、均衡 SM 负载 | CUTLASS 的 GEMM 调度<Cite n={6} /> |
+| **低精度 + scaling** | 提升 Tensor Core 吞吐并降低带宽 | FP8 / FP4、块量化<Cite n={[4,5]} /> |
+| **CUDA Graph** | 减少 kernel launch 开销，适合大量小 kernel | LLM serving<Cite n={1} /> |
+
+这些手段经常一起出现，但**不能简单相乘**：tiling 让局部复用变好，fusion 减少 HBM 往返，warp specialization 重叠搬运和计算——它们共同作用在同一个 kernel 上，最终收益取决于瓶颈有没有真正被消除。
+
+
+## 八、Hopper / Blackwell 新原语
+
+阅读 FlashAttention-3、FlashMLA、DeepGEMM 时，会看到一些 Hopper / Blackwell 时代的硬件术语：
+
+| 术语 | 含义 | 在哪里见到 |
+|---|---|---|
+| **TMA** | Tensor Memory Accelerator，专用异步搬运单元，把 tile 从 HBM 搬到 SMEM，不占用 CUDA core | FA3、FlashMLA、TileLang<Cite n={[5,7]} /> |
+| **WGMMA** | warpgroup-wide matrix multiply，Hopper 的异步 Tensor Core 指令，可直接从 SMEM 读操作数 | FA3、FlashMLA<Cite n={5} /> |
+| **Threadblock Cluster** | 一组 CTA 组成 cluster，可协同调度 | FlashMLA crossover<Cite n={[5,7]} /> |
+| **DSM** | Distributed Shared Memory，cluster 内 CTA 可以访问其他 CTA 的 shared memory | FlashMLA 让两个 CTA 共享反量化后的 KV |
+| **setmaxnreg** | 在 warpgroup 之间动态重新分配寄存器 | FA3 让计算 warp 获得更多寄存器<Cite n={5} /> |
+| **PDL** | Programmatic Dependent Launch，让相邻 kernel 部分重叠 | FlashMLA 的 `splitkv` 与 `combine` 重叠 |
+| **FP8 / FP4 + block scaling** | 更低精度的 Tensor Core 计算 + 分块缩放 | FA3 FP8、DeepGEMM<Cite n={[4,5]} /> |
+
+### 8.1 Thread Block Cluster 与 Distributed Shared Memory
+
+Hopper 在 Grid 和 Thread Block 之间增加了一个可选层级：**Thread Block Cluster**<Cite n={9} />。同一 cluster 内的多个 CTA 可以协同执行，并且可以通过 **DSMEM（Distributed Shared Memory）** 直接对彼此 SM 的 shared memory 做 load / store / atomic 操作，而不必绕经 Global Memory<Cite n={9} />。
+
+它的意义是：
+
+- 单个 CTA 可用的 shared memory 有限，cluster 可以把多个 SM 的 shared memory 拼成一个更大的数据池；
+- 支持跨 SM 的异步拷贝，并用 shared-memory-based barrier 追踪完成；
+- 适合需要多个 CTA 协作处理一块数据的算子。
+
+下图对比了 A100 与 H100：A100 的 CTA 要经由 Global Memory 交换数据；H100 在 cluster 内直接通过 SM-to-SM network 访问对方的 SMEM<Cite n={9} />。FlashMLA 的 crossover 就是利用这个能力，让两个 CTA 共享反量化后的 KV。
+
+<figure className="my-6">
+  <img src="./hopper-cluster-dsm.jpg" alt="A100 与 H100 的 CTA 间数据交换对比：A100 的两个 Thread Block 通过 Global Memory 交换 SMEM 数据；H100 的两个 Thread Block 位于同一 Cluster 内，通过 SM to SM Network 直接访问对方的 SMEM" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 6：A100 与 H100 的 CTA 间数据交换：H100 的 Thread Block Cluster 内可以直接 SM-to-SM 访问对方的 shared memory，不必绕经 Global Memory。</span>
+    <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>
+  </figcaption>
+</figure>
+
+### 8.2 TMA：把地址生成和搬运交给专用硬件
+
+在 A100 时代，从 global memory 搬数据到 shared memory 通常由线程执行 `LDGSTS` 之类的指令，线程要自己计算地址<Cite n={9} />。Hopper 新增 **TMA（Tensor Memory Accelerator）**：
+
+- 用 **copy descriptor** 描述多维张量的维度、布局和 block 坐标；
+- 只需一个线程发起，异步地把一整块数据从 global memory 搬到 shared memory（或反向）；
+- 支持 1D–5D tensor，地址生成由 TMA 完成，减少线程参与和寄存器/指令开销；
+- 支持 cluster 内不同 thread block 之间的异步拷贝，并配合异步 transaction barrier 追踪完成<Cite n={9} />。
+
+下图对比 A100 的 LDGSTS 与 H100 的 TMA：前者由线程生成地址，后者由 TMA 单元生成地址，线程可以专注计算。
+
+<figure className="my-6">
+  <img src="./tma-vs-ldgsts.jpg" alt="A100 使用 LDGSTS 指令：由线程生成地址，数据从 Global Memory 搬到 SMEM；H100 使用 TMA 单元：由 TMA 生成地址，单线程发起异步搬运，数据与事务计数由 TMA 处理" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 7：A100 的 LDGSTS vs H100 的 TMA：TMA 用专用硬件生成地址并异步搬运，减少线程参与。</span>
+    <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>
+  </figcaption>
+</figure>
+
+### 8.3 FP8 与 Transformer Engine
+
+Hopper 的第四代 Tensor Core 新增了 FP8 支持，包含两种格式<Cite n={9} />：
+
+- **E5M2**：5 位指数、2 位尾数，动态范围更大；
+- **E4M3**：4 位指数、3 位尾数，精度更高。
+
+FP8 矩阵乘可以在 Tensor Core 中完成，累加器支持 FP32 / FP16，再经过 bias / activation / convert 得到输出。NVIDIA 的 **Transformer Engine** 会在每一层动态选择 FP8 或 16-bit 计算，并负责 FP8 与 16-bit 之间的 recast 和 scaling，试图在吞吐和数值稳定性之间取得平衡<Cite n={9} />。
+
+<figure className="my-6">
+  <img src="./fp8-precision.jpg" alt="FP8 精度格式与 Tensor Core 计算示意：左侧比较 FP32、FP16、BF16、FP8 E5M2 与 E4M3 的符号位、指数位和尾数位；右侧展示两个 FP8 matrix 相乘，累加到 FP32 或 FP16，再经 bias/activation/convert 得到输出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 8：FP8 的两种格式（E5M2 / E4M3）与 Tensor Core 中的累加路径；FP8 主要收益是更高 Tensor Core 吞吐和更低带宽需求。</span>
+    <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>
+  </figcaption>
+</figure>
+
+可以先记住一句话：**这些新原语的目的都是让「内存搬运」「CUDA core 计算」「Tensor Core 矩阵乘」三件事更异步、更少等待**。
+
+
+## 九、Profiling 与性能指标
+
+想判断一个 kernel 到底优化了什么，最终还是要看 profiling 指标。NVIDIA 的 **Nsight Compute** 等工具会提供<Cite n={8} />：
+
+- **Achieved occupancy**：SM 上实际活跃 warp 的比例；
+- **Memory throughput / achieved bandwidth**：实际用到 HBM、L2、SMEM 带宽的百分比；
+- **Tensor Core utilization**：Tensor Core 的利用率；
+- **Warp stall reasons**：warp 在等什么——memory dependency、barrier、math pipe、long scoreboard 等；
+- **Register / shared memory usage**：是否限制了 occupancy，是否有 register spill。
+
+读性能数字时注意：
+
+1. **理论峰值 ≠ 实际可达**：时钟降频、kernel 开销、占用率都会拉低实际吞吐；
+2. **区分 kernel 级与端到端**：一个 attention kernel 快 2×，不代表整条 serving 链路快 2×；
+3. **区分延迟与吞吐**：batch size、并发、ISL/OSL 都会改变瓶颈；
+4. **看精度和硬件**：FP8 和 FP16、H100 和 A100 的绝对数字不能直接比较<Cite n={[3,5]} />。
+
+
+## 十、Kernel 优化工具栈：从库到自定义 Kernel
+
+从工程选择看，可以按「抽象层级从高到低」理解 GPU kernel 优化工具栈<Cite n={10} />：
+
+| 层级 | 代表 | 适合什么 |
+|---|---|---|
+| **厂商库** | cuBLAS、cuDNN、CUTLASS 预置 GEMM / attention 模板 | 标准 GEMM、卷积、attention；优先复用并测量 |
+| **AI 编译器** | TVM、XLA、TorchInductor | 图级优化、自动融合、跨硬件代码生成 |
+| **Tile DSL** | Triton、TileLang、ThunderKittens、CuTe DSL | 需要自定义算子，但又希望比手写 CUDA 更易写、可调优 |
+| **自定义 CUDA kernel** | CUDA C++、PTX、CUTLASS 模板 | 新架构、新算法或极致性能，需要完全控制 layout / pipeline |
+| **推理引擎** | TensorRT-LLM、vLLM、SGLang | 把 kernel、量化、KV cache、批处理、调度组合成生产系统 |
+
+一个重要的现实是：**kernel 优化不等于每家公司都从零写 CUDA**。多数场景先看厂商库 / 编译器能不能解决；只有当算子是新结构、形状特殊、融合收益大，或者硬件特性没有被现成实现利用时，才值得写自定义 kernel<Cite n={10} />。即使写自定义 kernel，也要先确认瓶颈真的是 kernel 时间，而不是调度、KV cache 或通信。
+
+
+## 十一、常见问答
+
+**Q1：SM 更多的 GPU 一定更快吗？**
+不一定。并行度、HBM 带宽、寄存器 / SMEM 限制、时钟频率和 kernel 是否能产生足够多的 block 都会影响性能<Cite n={9} />。
+
+**Q2：占用率低一定是问题吗？**
+不一定。占用率低只有在 SM 缺少 ready warp、无法隐藏延迟时才是问题；有些 compute-bound 或强片上数据复用的 kernel 可以在中等占用率下跑得很好<Cite n={10} />。
+
+**Q3：把权重 / 激活改成 FP16 或 FP8，就会自动走 Tensor Core 吗？**
+不一定。还需要使用对应的 MMA / WGMMA 指令、满足 tile / layout 约束，并处理 scaling factor、累加精度等数值问题<Cite n={[5,10]} />。
+
+**Q4：已经有寄存器、L1、shared memory，为什么还需要这么多层？**
+寄存器最快但线程私有且容量小；shared memory 允许 CTA 内线程显式共享和复用；L1 是硬件自动管理的缓存；L2 跨 SM 共享；HBM 容量最大但最慢。性能瓶颈通常出现在「数据该放在哪一层、被谁复用」<Cite n={[1,10]} />。
+
+
+## 十二、阅读路线
+
+1. 先读本页，建立 HBM / L2 / SMEM / Register File、SM / warp、Roofline 的基本概念；
+2. 读 [GEMM 与 Tiling](/tutorials/gemm-tiling/)：看矩阵乘如何用 tiling 提高数据复用、Tensor Core / split-K / Stream-K；
+3. 读 [LLM 推理优化总览](/tutorials/llm-inference-optimization/)：把 kernel 放回 batching、KV cache、调度与并行的整体系统中；
+4. 读 [FlashAttention](/papers/flash-attention/)：看 IO-aware tiling、在线 softmax 和重算；
+5. 读 [FlashAttention-3](/papers/flash-attention-3/)：看 Hopper 的 TMA、WGMMA、warp specialization 和 FP8；
+6. 读 [FlashInfer](/papers/flashinfer/) 与 [FlashMLA](/papers/flashmla/)：看 attention engine 和 MLA kernel 如何把这些原语用到 serving；
+7. 读 [DeepGEMM](/papers/deepgemm/) 与 [TileLang](/papers/tilelang/)：看 GEMM、scaling factor、tile DSL 和自动布局；
+8. 最后读 [AI CUDA 算子优化与编译器优化](/posts/ai-cuda-compiler-optimization/) 把 kernel、编译器、推理系统串起来。
+
+
+## 小结
+
+- GPU 是**吞吐处理器**：靠大量线程/warp 隐藏延迟；执行层级是 GPC → TPC → SM → CTA → warp → thread。H100 SXM5 有 132 个 SM，每 SM 128 个 FP32 CUDA Core + 4 个 Tensor Core<Cite n={9} />。
+- 存储层级从 HBM → L2 → SMEM → Register File，容量逐层变小、带宽逐层变高；FlashAttention 类 kernel 的核心就是减少 HBM 访问、提高片上复用<Cite n={[4,5]} />。
+- Tensor Core 擅长矩阵乘，CUDA Core / SFU 处理逐元素和 `exp` 等操作；二者吞吐差数量级，所以 softmax 也可能成为 attention 瓶颈<Cite n={5} />。
+- Roofline 用算术强度判断 memory-bound 与 compute-bound；LLM 的 prefill 往往偏 compute-bound，decode 往往偏 memory-bound<Cite n={2} />。
+- TMA、WGMMA、DSM、PDL 等 Hopper / Blackwell 原语，本质上都是为了让数据搬运、CUDA core 计算和 Tensor Core 矩阵乘更异步、更重叠<Cite n={[5,7]} />。
+
+## 参考资料
+
+<References>
+1. NVIDIA. *CUDA C++ Programming Guide*. [docs.nvidia.com/cuda/cuda-c-programming-guide](https://docs.nvidia.com/cuda/cuda-c-programming-guide/). —— CUDA 执行模型、线程层级、内存层级、shared memory、occupancy、CUDA Graph 等基础。
+2. Samuel Williams, Andrew Waterman, David Patterson (2009). *Roofline: An Insightful Visual Performance Model for Multicore Architectures*. Communications of the ACM. [DOI](https://doi.org/10.1145/1498765.1498785). —— Roofline 模型、算术强度、memory-bound 与 compute-bound。
+3. NVIDIA. *NVIDIA H100 Tensor Core GPU Architecture*（White Paper）. [nvidia.com](https://www.nvidia.com/en-us/data-center/h100/). —— H100 的 SM、Tensor Core、TMA、WGMMA、FP8 等硬件特性。
+4. Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, Christopher Ré (2022). *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness*. NeurIPS 2022. arXiv: [2205.14135](https://arxiv.org/abs/2205.14135). —— IO-aware tiling、在线 softmax、重算，站内精读见 [FlashAttention](/papers/flash-attention/)。
+5. Jay Shah, Ganesh Bikshandi, Ying Zhang, et al. (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv: [2407.08608](https://arxiv.org/abs/2407.08608). —— Hopper 存储层级、TMA、WGMMA、warp specialization、pingpong 调度与 FP8，站内精读见 [FlashAttention-3](/papers/flash-attention-3/)。
+6. NVIDIA. *CUTLASS Documentation*. [docs.nvidia.com/cutlass](https://docs.nvidia.com/cutlass/). —— GEMM tiling、TMA、WGMMA、persistent kernel、Stream-K 等实现参考。
+7. Lei Wang, Yu Cheng, Yining Shi, et al. (2025). *TileLang: A Composable Tiled Programming Model for AI Systems*. arXiv: [2504.17577](https://arxiv.org/abs/2504.17577). —— tile dataflow、layout inference、pipeline、TMA/WGMMA 使用示例，站内精读见 [TileLang](/papers/tilelang/)。
+8. NVIDIA. *Nsight Compute Documentation*. [docs.nvidia.com/nsight-compute](https://docs.nvidia.com/nsight-compute/). —— kernel profiling 指标、occupancy、带宽、Tensor Core 利用率与 warp stall。
+9. NVIDIA. *NVIDIA Hopper Architecture In-Depth*. NVIDIA Technical Blog, 2022. [developer.nvidia.com](https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/). —— GH100 SM 结构、Thread Block Cluster、SM-to-SM network / DSM、TMA、FP8 等 Hopper 架构特性。
+10. Modular. *LLM Inference Handbook: GPU Architecture Fundamentals & Kernel Optimization*. [handbook.modular.com/inference-optimization](https://handbook.modular.com/inference-optimization/). —— GPU 执行模型、SM、内存层级、coalescing、Tensor Core 与 kernel 优化工具栈的结构参考。
+11. 出海财经（经什么值得买转载）. *一图看懂｜拆解 H100，真正贵的不只是芯片*. [post.smzdm.com/p/a70w72lg](https://post.smzdm.com/p/a70w72lg/). —— H100 核心组件拆解与供应链供应商表格（社区/媒体二手整理，仅作产业链概览）。
+</References>

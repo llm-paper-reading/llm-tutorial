@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("offline-rl");
 
 **离线强化学习（offline RL，又叫 batch RL）** 要回答的问题就是：能不能**只靠一份固定数据集、不再多交互一步**，就学出一个比当初采集数据的那条策略更好的策略？答案是能，但有一个致命的拦路虎——**分布偏移**<Cite n={7} />。
 
-## 设定：学习器不能交互
+## 一、设定：学习器不能交互
 
 离线 RL 的设定和之前的 on-policy / off-policy 都不同：
 
@@ -25,7 +25,7 @@ export const metadata = tutorialMetadata("offline-rl");
 
 > 💡 为什么要离线？三个典型场景：**医疗**（不能拿病人试错，但有海量病历）、**自动驾驶/机器人**（真机试错昂贵且危险，但有大量人类驾驶/旧策略日志）、**推荐系统**（线上 A/B 试错有成本，但有巨量用户点击日志）。共同点——**数据便宜、交互昂贵**。
 
-## 核心病灶：分布偏移与外推误差
+## 二、核心病灶：分布偏移与外推误差
 
 直觉上，offline RL 不就是把 [DQN](/tutorials/dqn) 的经验回放「关掉采集、只用旧数据」吗？可惜不行。问题出在 Q-learning 的 TD 目标上：
 
@@ -77,11 +77,11 @@ print("CQL   Q   :", np.round(Q2, 3))
 print(f"  argmax = a{int(np.argmax(Q2))} ✓  回到数据支持集内")
 `} />
 
-## 三大算法家族
+## 三、三大算法家族
 
 offline RL 的算法几乎都在对付上面那个 OOD 高估问题，按思路可分三类：
 
-### 1。 策略约束：别往数据没去过的地方走
+### 3.1 1。 策略约束：别往数据没去过的地方走
 
 最直接的思路——**让学出来的策略 $\pi$ 不要偏离行为策略 $\pi_\beta$ 太远**，这样 $\pi$ 评估的动作大多在数据里有覆盖，Q 估计就靠谱。代表是 **BCQ(Batch-Constrained Q-Learning)**[8]。
 
@@ -491,7 +491,7 @@ print("  -> EDAC 与 BEAR 都用 ensemble, 但 BEAR 的 ensemble 是被动分歧
 print("     EDAC 主动用 ES 正则推梯度分散, 小 N 即有大不确定性")
 `} title="EDAC: 集成多样性正则让 N 个 Q 分散, 小 N 也有大不确定性" />
 
-### 2。 保守主义：把 OOD 动作往下压
+### 3.2 2。 保守主义：把 OOD 动作往下压
 
 第二类不再限制策略，而是直接**修正 Q 函数**——让它对 OOD 动作**悲观**。代表是 **CQL(Conservative Q-Learning)**，在标准 TD 损失外加一个正则项<Cite n={9} />：
 
@@ -525,12 +525,12 @@ CQL 论文用 Atari 的离线数据做了系统验证——只给算法前 20% �
   <img src="./cql-pong.svg" alt="CQL 论文 Figure 1 左：Pong 游戏离线训练曲线，CQL（红）性能随训练步数上升，QR-DQN 与 REM 基线下降，展示离线数据上朴素 Q-learning 因分布偏移而退化" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <img src="./cql-breakout.svg" alt="CQL 论文 Figure 1 右：Breakout 游戏离线训练曲线，CQL 性能稳定上升并超过 QR-DQN 与 REM 基线，验证保守正则在固定数据集上的效果" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="sm:col-span-2 mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">CQL 论文 Figure 1 右：Breakout 游戏离线训练曲线，CQL 性能稳定上升并超过 QR-DQN 与 REM 基线，验证保守正则在固定数据集上的效果</span>
+    <span className="figure-caption-main">图 1：CQL 论文 Figure 1 右：Breakout 游戏离线训练曲线，CQL 性能稳定上升并超过 QR-DQN 与 REM 基线，验证保守正则在固定数据集上的效果</span>
     <span className="figure-caption-source">图源：Kumar et al., <em>Conservative Q-Learning for Offline Reinforcement Learning</em>(arXiv:2006.04779)Figure 1（Pong、Breakout 两列）</span>
   </figcaption>
 </figure>
 
-### 3。 隐式 Q-learning：干脆别问 OOD 动作
+### 3.3 3。 隐式 Q-learning：干脆别问 OOD 动作
 
 **IQL(Implicit Q-Learning,Kostrikov, Nair & Levine, 2022)**[10] 的思路最干净：**从头到尾不在 OOD 动作上求 Q**。它靠一个叫 **expectile（期望回归）**的统计量，把一个价值 $V(s)$ 往数据动作 Q 值的**上尾**推——近似 $\max_a Q(s,a)$，但只用数据里真实出现过的动作<Cite n={10} />。下面把 expectile 与 IQL 三件套完整展开。
 
@@ -793,11 +793,11 @@ print("   IQL「压根不查 OOD」(V 只从 support 学, a3 不进任何查询)
 
 > ⚠️ 三者都在「**别让 Q 在 OOD 上虚高**」上做文章，区别只是**约束动作选择**（BCQ 治标：Q 仍不可靠但不查它）、**惩罚 Q**（CQL 治本：把 Q 修对）、还是**绕开查询**（IQL：压根不查）。BCQ 治标所以对 Q 网络外推仍敏感、需 VAE 估准 $\pi_\beta$；CQL 治本但 $\alpha$ 难调、logsumexp 计算贵；IQL 绕开但依赖 expectile 近似 $\max$、$\tau$ 需选。IQL 因为实现简单、不用估行为策略、对超参不敏感、且**首个多步 DP + 零 OOD 查询**的方法，是当下最常用的 offline RL 基线之一。
 
-## 第四家族：TD3+BC 与优势加权 —— 最简单的强基线
+## 四、第四家族：TD3+BC 与优势加权 —— 最简单的强基线
 
 上面三大算法都把「约束 / 保守 / 绕开」做得很精细，实现与调参都不轻。社区很快发现：**很多时候一个极简组合就能逼近它们的上限**——把行为克隆（BC）当作软约束，直接接在一个标准的 off-policy actor-critic 上。这条线叫**优势加权 / 行为克隆正则**，代表作是 **TD3+BC**、**AWR** 和 **AWAC**。
 
-### TD3+BC：把 BC 当软约束
+### 4.1 TD3+BC：把 BC 当软约束
 
 TD3+BC(Fujimoto & Gu, 2021)[1] 在 TD3 的策略更新上加一项**行为克隆（BC）正则**，把策略往数据分布拉。它的策略更新是：
 
@@ -846,7 +846,7 @@ print("-> 归一化后两任务 lambda*Q 都落在 alpha=2.5 量级, BC 项与 Q
 print("   这就是 TD3+BC 能一个超参通吃 D4RL 的工程秘诀")
 `} title="TD3+BC lambda 归一化: 一个 alpha 通吃所有任务" />
 
-### AWR / AWAC：优势加权回归
+### 4.2 AWR / AWAC：优势加权回归
 
 更早的两条同源思路，与 TD3+BC 同属「在数据动作上约束策略」，但走的是**随机策略 + 指数优势加权**这条路：
 
@@ -857,11 +857,11 @@ print("   这就是 TD3+BC 能一个超参通吃 D4RL 的工程秘诀")
 
 > 📌 **TD3+BC 在 D4RL 上是个出名的强基线**——简单到「几行代码」，却经常打败复杂算法。它给后人的教训是：**离线 RL 的难点在「别飘出数据」，而不在「把保守机制设计得多花哨」**。一个朴素的 BC 正则往往就够了。
 
-## 第五家族：序列建模 —— 把 RL 变成监督学习
+## 五、第五家族：序列建模 —— 把 RL 变成监督学习
 
 前三类方法无论怎么改，都没脱离「贝尔曼方程 + 自举 + Q 函数」的框架。2021 年起一批工作提出了更激进的范式转换：**根本不做贝尔曼更新，把决策问题重构成序列生成，纯监督学习训练**。代表作是 **Decision Transformer**、**Trajectory Transformer** 和 **Diffusion Policy**。
 
-### Decision Transformer：回报条件序列建模
+### 5.1 Decision Transformer：回报条件序列建模
 
 Decision Transformer(DT,Chen et al., 2021)[4] 的洞察来自一个经验观察：**好的轨迹，回报高；坏的轨迹，回报低**。那么只要学一个条件模型 $p(a \mid \text{RtG}, s)$——给定「期望回报」和当前状态，预测该走什么动作——它自然就学会了「要高回报时该怎么走」<Cite n={4} />。
 
@@ -949,7 +949,7 @@ print("   RL 被'重构成'给定回报的条件序列生成 —— 纯监督学
 
 > 💡 **DT 不需要估计行为策略，也不查询 OOD 动作**——它根本不学 Q 函数，也就没有「max 查询 OOD」的问题。它能学多好，完全取决于数据集里有没有足够多的高回报轨迹让它「模仿」。
 
-### DT 的架构与训练：GPT 跑在 $(R,s,a)$ 三元组上
+### 5.2 DT 的架构与训练：GPT 跑在 $(R,s,a)$ 三元组上
 
 上面那个概率表玩具把 DT 的**条件生成**思想讲清楚了，但真实的 DT 用的是 **GPT 架构** [4]：把最近 $K$ 步的三元组喂进去，产 $3K$ 个 token（$R,s,a$ 各一种模态，每个时间步三个 token），每种模态有自己的线性嵌入层 + layer norm，视觉输入（Atari）用 CNN 替换线性层。一个细节与标准 Transformer 不同：**位置嵌入按时间步而非按 token**——一个时间步对应三个 token，它们共享同一个时间步位置。
 
@@ -959,7 +959,7 @@ $$z_i=\sum_{j\le i}\mathrm{softmax}(\{\langle q_i,k_{j'}\rangle\}_{j'\le i})_j\c
 
 训练目标极简：对 $s_t$ 位置的预测头预测 $a_t$——**离散动作用交叉熵，连续动作用 MSE**(`loss = mean((a_preds - a)**2)`)。作者发现**预测状态或 RtG 并不提升性能**，只预测动作就够了。推理时设一个高目标 RtG，自回归生成动作，执行后 $\hat R\leftarrow \hat R - r$ 递减，只保留末 $K$ 步作 context。
 
-### 为什么能绕开「致命三角」
+### 5.3 为什么能绕开「致命三角」
 
 DT 最有意思的地方不是架构，而是它**从根上绕开了 TD learning 的几个老大难问题** [4]:
 
@@ -1022,7 +1022,7 @@ print(f"  DT attention: step-1 action token attends directly to step-T reward to
 print(f"  This is why DT beats CQL on long-horizon sparse tasks (94.6% vs 13% on Key-to-Door).")
 `} />
 
-### 长程信用分配的实证：Key-to-Door
+### 5.4 长程信用分配的实证：Key-to-Door
 
 上面这个对比不只是理论。论文里有个直击要害的实验 **Key-to-Door** [4]：一个房间里有钥匙、有门，智能体必须先拿钥匙再开门才有奖励，**奖励只在最后开门那一刻给**（典型的长程稀疏奖励）。训练数据**全是随机游走**（没有任何专家轨迹），看谁能从这种低质量数据里学出「拿钥匙→开门」的连贯策略。
 
@@ -1033,7 +1033,7 @@ print(f"  This is why DT beats CQL on long-horizon sparse tasks (94.6% vs 13% on
 
 CQL 几乎学不动——因为它的 Q 值要靠 Bellman backup 从「开门」那一步一步一步传回「拿钥匙」那一步，中间几十步的随机游走全是干扰信号，Q 值传不到。而 DT 的 self-attention 让「开门拿奖励」这个信号**直接连到**轨迹早期的状态-动作 token，一步到位完成信用分配。这就是「无 bootstrapping + attention 直接信用分配」的实战价值<Cite n={4} />。
 
-### %BC、stitching 与一个未决争议
+### 5.5 %BC、stitching 与一个未决争议
 
 DT 到底是「聪明的模仿学习」还是「真有规划能力」？论文用 **Percentile Behavior Cloning（%BC）** 来回答这个问题：%BC 就是「只用数据集里回报最高的前 $x\%$ 轨迹做行为克隆」。结论分两种情况：
 
@@ -1044,7 +1044,7 @@ DT 到底是「聪明的模仿学习」还是「真有规划能力」？论文�
 
 另一个佐证 DT「不只是在模仿」的消融：**context 长度 $K$ 很重要**。$K=1$（只看当前一步）时性能大幅下降（Pong 从 106.1 掉到 2.5）——过去 context 帮模型识别「这条轨迹是哪种策略生成的」，从而在当前步做出与该策略一致的动作。
 
-### DT vs CQL/BCQ：范式对照
+### 5.6 DT vs CQL/BCQ：范式对照
 
 | | Decision Transformer | CQL / BCQ（TD 类） |
 |---|---|---|
@@ -1058,7 +1058,7 @@ DT 到底是「聪明的模仿学习」还是「真有规划能力」？论文�
 
 一句话：**DT 用「不碰 Bellman」换来了长程稀疏奖励上的碾压性优势，代价是 stitching 能力受限、强依赖数据集质量**。它不是 offline RL 的银弹，但开辟了「RL = 序列建模」这条全新的范式路线，后续的 Trajectory Transformer、Diffusion Policy 都沿着它走。
 
-### Trajectory Transformer 与 Diffusion Policy
+### 5.7 Trajectory Transformer 与 Diffusion Policy
 
 DT 把「生成动作」做成了逐 token 的自回归，但有两处留了遗憾：① 它**只建模 $p(a_t\mid s_t,R_t)$ 的条件分布**，不显式建模状态转移 $p(s_{t+1}\mid s_t,a_t)$ 和奖励 $p(r_t\mid s_t,a_t)$，因而无法在生成时「往前看几步挑更优轨迹」；② 它输出**单峰**动作分布（GPT 的高斯/GMM 头），遇到「同一状态下有多种合理动作」的多模态数据就会坍缩到均值。Trajectory Transformer 和 Diffusion Policy 各从一侧补这两块。
 
@@ -1195,7 +1195,7 @@ print("Diffusion  : DDPM 前向加噪+反向去噪生成动作序列, 天然多�
 
 序列建模这一派的吸引力在于：**完全绕开了 RL 的痛点**——没有价值函数、没有自举、没有 OOD 高估、没有目标网络、没有贝尔曼误差。代价是它**强依赖数据集质量**：DT 的上限就是数据里最好的那条轨迹，无法像 Q-learning 那样「拼接」出从未见过的更优片段（stitching）。这也是当下 offline RL 研究的一个核心争议：**序列建模 vs 价值方法，谁的上限更高？**
 
-## 序列建模的极致：Algorithm Distillation —— 学整个学习历史
+## 六、序列建模的极致：Algorithm Distillation —— 学整个学习历史
 
 DT/TT/Diffusion Policy 都是在**单条轨迹**上做序列建模：给定一段 $(R,s,a)$ 序列，预测下一个动作。它们学到的是一个**静态策略** $\pi(a\mid s)$——数据集里那条轨迹长什么样，学到的策略就停在什么水平。**数据集是收敛策略采的，学到的就是收敛策略；数据集是随机策略采的，学到的就是随机策略。** 序列建模在这里只是「换了个 loss 的行为克隆」。
 
@@ -1203,7 +1203,7 @@ DT/TT/Diffusion Policy 都是在**单条轨迹**上做序列建模：给定一�
 
 答案是惊人的：**它学到了 RL 算法本身**<Cite n={13} />。
 
-### 核心洞见：把「学习过程」当序列来建模
+### 6.1 核心洞见：把「学习过程」当序列来建模
 
 回想你是怎么训一个 RL 算法的：从随机初始化出发，反复与环境交互、更新参数，episode 1 的回报可能只有 5，episode 1000 的回报涨到 950。**这条「回报随训练步数递增」的曲线，本身就是一段序列**——只不过序列的「时间轴」不是 episode 内的步数，而是**跨 episode 的训练进度**。
 
@@ -1216,7 +1216,7 @@ AD 的做法：
 
 关键在第 4 步——**参数不变，但策略会随 in-context 历史变长而变好**。这正是「in-context reinforcement learning」：RL 算法被蒸馏进了 Transformer 的权重里，推理时通过 in-context 学习（像 GPT-3 few-shot 那样）在新任务上**当场学**，不需要任何梯度更新。
 
-### 为什么这不同于 DT、也不同于 meta-RL
+### 6.2 为什么这不同于 DT、也不同于 meta-RL
 
 AD 站在两个既有范式的交叉点上，但和两者都不同：
 
@@ -1226,7 +1226,7 @@ AD 站在两个既有范式的交叉点上，但和两者都不同：
 
 一句话：**DT 把策略变成了序列模型，meta-RL 把学习变成了参数更新，AD 把学习本身变成了序列建模**——它是「序列建模把 RL 变监督学习」这条路的终极形态，连「学习」这个动态过程都一起建模了。
 
-### 可运行演示：in-context 学习曲线
+### 6.3 可运行演示：in-context 学习曲线
 
 下面 CodeRunner 用一个 contextual bandit toy 演示 AD 的核心现象——**参数冻结，仅靠 in-context 历史变长，新 episode 回报递增**。
 
@@ -1309,7 +1309,7 @@ print("  => AD 蒸馏出 RL 算法本身: 不学一条策略, 学'如何从历�
 
 看 Part 2 的曲线：h=0（无历史）时回报 0.77，贴随机基线；h=4 涨到 1.27；h=8 涨到 1.48；h=12 到 1.54，已接近最优 1.5。**参数从头到尾没动过**，变的只是喂给模型的历史长度——这就是 in-context RL：模型从历史里「当场学会了」哪个臂好，而不是靠梯度更新。真实 AD 里那个「加权历史回报」的近似，就是 GPT 因果注意力在每个时间步对所有历史 $(o,a,r)$ 做的 softmax 加权聚合，Transformer 用梯度学会的正是「如何加权才能逼近 RL 算法的更新规则」。
 
-### 训练数据的微妙之处：为什么必须用「整个学习历史」
+### 6.4 训练数据的微妙之处：为什么必须用「整个学习历史」
 
 AD 最反直觉的设计点是：**训练数据不能只用收敛后的好策略**。如果你只拿源算法训完后的好策略采的数据训 Transformer，你得到的就是普通的行为克隆——一个静态的好策略，没有任何 in-context 学习能力。
 
@@ -1317,7 +1317,7 @@ AD 必须用**从差到好的完整梯度**：前几个 episode 是源算法还�
 
 这也解释了为什么 AD 能比源算法更数据高效：源算法是用梯度一步步把「改进规则」写进参数的，中间走了很多弯路；AD 直接监督学习地去拟合这条改进轨迹的每一步，等于把源算法的「学习算法」蒸馏成了一个前向函数，推理时一步前向就完成了源算法要很多步梯度才做完的改进。
 
-### 三范式对照：DT / AD / Meta-RL
+### 6.5 三范式对照：DT / AD / Meta-RL
 
 | 维度 | Decision Transformer | Algorithm Distillation | Meta-RL (MAML / RL²) |
 |---|---|---|---|
@@ -1329,23 +1329,23 @@ AD 必须用**从差到好的完整梯度**：前几个 episode 是源算法还�
 | **学到了什么** | 一个条件策略 | **RL 算法本身**（如何从历史改进） | 一个好的初始化/学习器 |
 | **上限** | 数据里最好的那条轨迹 | 源算法的训练历史（可超源算法数据效率） | 内层步数有限，易过拟合 |
 
-### 局限与意义
+### 6.6 局限与意义
 
 AD 不是银弹：它需要一个**足够长、足够多样**的源算法训练历史（论文里跨几十到几百个不同任务的环境套件，每个任务采完整学习曲线），数据收集成本不低；Transformer 的上下文窗口也限制了能塞进去的历史长度；且 in-context 学到的是源算法的**改进规则**，源算法本身的天花板仍是 AD 的天花板（蒸馏不能无中生有）。
 
 但它的概念意义远超实用价值：**它把「学习」这件事也变成了可监督学习的对象**。DT 证明了「策略 = 序列模型」，AD 证明了「学习算法 = 序列模型」——序列建模这条路，从建模单步动作，到建模整条轨迹，再到建模整个学习过程，一步一步把 RL 的核心动态都吃进去了。这是「把 RL 变监督学习」范式的逻辑终点，也和前沿大模型的 in-context learning 现象（同一个 Transformer 既能做语言 few-shot，又能做 RL few-shot）形成了深层呼应。详见参考资料 [13]。
 
-## 第六家族：模型基础的离线 RL —— 学个环境模型，再悲观地用它
+## 七、第六家族：模型基础的离线 RL —— 学个环境模型，再悲观地用它
 
 前面五大家族 + AD 有一个共同的隐含假设：**不学环境动力学模型**——直接在数据上拟合 Q 函数或策略，把转移 $P(s'\mid s,a)$ 当黑箱。这是 model-free offline RL。但离线 RL 还有一条完全不同的路线：**先从数据学一个动力学模型 $\hat P(s'\mid s,a)$（和奖励模型 $\hat r$），再用这个模型 rollout 生成「虚拟数据」来训策略**——这就是 **model-based offline RL**。
 
-### 为什么离线时更要学模型
+### 7.1 为什么离线时更要学模型
 
 在线 model-based RL（MuZero、Dreamer）学模型是为了**规划 / 想象**——用模型 rollout 生成训练数据，样本效率比 model-free 高得多。离线时学模型多了一个更要命的理由：**离线数据覆盖的区域有限，策略想走到数据没见过的地方时，model-free 方法只能干瞪眼（Q 在 OOD 外推），而 model-based 方法可以用学到的模型「外推」预测那些区域会发生什么**。
 
 但这里有个陷阱：模型外推到 support 外时**自己也是不可靠的**——它从没在那儿见过数据，预测的 $s'$ 可能错得离谱。如果策略利用模型误差去「钻空子」（找到模型错误地预测高回报的区域），就会学到现实中很差的策略。这正是 model-based offline RL 要解决的核心问题：**怎么用模型外推，又不被模型骗**。
 
-### MOPO：用模型不确定性惩罚奖励
+### 7.2 MOPO：用模型不确定性惩罚奖励
 
 Yu et al. 2020 [14] 的 **MOPO**（Model-based Offline Policy Optimization）给出了最直接的答案：**别相信模型不确定的地方**。
 
@@ -1360,13 +1360,13 @@ $$\tilde r(s,a) = r(s,a) - \lambda\,\sigma(s,a)$$
 
 然后用模型 rollout 生成虚拟数据，在这些虚拟数据上用**任意**标准 RL 算法（PPO、SAC 都行）训策略——只不过奖励用的是 $\tilde r$ 而非 $r$。效果：策略走到 support 外时 $\sigma$ 大、$\tilde r$ 被压低，策略就没动力往那走；留在 support 内 $\sigma$ 小、$\tilde r\approx r$，正常学。**$\lambda$ 控制悲观程度**：$\lambda\to0$ 退化为普通 model-based RL（会被模型骗），$\lambda$ 大则高度保守（可能不敢用模型外推任何地方）。MOPO 理论上最大化真实 MDP 回报的一个**下界**，刻画了「离开 support 的收益与风险」的权衡。
 
-### MOReL：学一个悲观 MDP
+### 7.3 MOReL：学一个悲观 MDP
 
 Kidambi et al. 2020 [15] 的 **MOReL**（Model-based Offline RL）走的是另一条路：**不惩罚奖励，而是构造一个悲观的动力学模型**。
 
 MOReL 也学一个 ensemble，但用它构造一个**悲观 MDP(P-MDP)**：在 support 外的区域，P-MDP 的转移被改成一个「不利的」转移（比如让 agent 掉进吸收态、或转移到一个低回报状态），等效于「模型不确定 → 假设最坏情况发生」。然后在这个 P-MDP 上学策略。关键性质：**对任意策略 $\pi$，它在 P-MDP 里的回报是它在真实环境里回报的下界**——$v^\pi_{\text{P-MDP}} \le v^\pi_{\text{real}}$。这意味着在 P-MDP 上学到的「最优」策略，在真实环境里至少不会比这差（下界保证），从而避免被模型误差骗。MOReL 理论上是 minimax optimal（对数因子内）的 offline RL 算法<Cite n={15} />。
 
-### 可运行演示：ensemble 不确定性如何把策略压回 support
+### 7.4 可运行演示：ensemble 不确定性如何把策略压回 support
 
 下面 CodeRunner 演示 MOPO 的核心机制。真实动力学 $s'=0.5s+1.2\sin s+0.3a$（非线性），离线数据只在 $s\in[0,1.5]$ 采（support $=[0,1.5]$）。训 6 个多项式特征的 bootstrap ensemble 模型，看 ensemble 分歧 $\sigma(s)$ 如何在 support 内小、support 外大，以及悲观奖励 $\tilde r=\mu-\lambda\sigma$ 如何把贪心的策略从 support 外压回 support 内。
 
@@ -1452,7 +1452,7 @@ print("  => 同一个 '悲观主义' 哲学: model-free 悲观 Q / model-based �
 
 看 Part 1：support 内（$s\le1.5$）ensemble 分歧 $\sigma\approx0.003$，support 外 $s=3.0$ 时 $\sigma=0.26$——分歧大 80 倍，模型在这区域完全不可信。Part 2 的悲观奖励把 $s=3.0$ 的回报从模型均值的 $-0.43$ 压到 $-2.51$（惩罚项 $\lambda\sigma=2.08$）。Part 3 是最直接的对比：无惩罚策略贪到 $s=1.70$（support 外，模型外推的假高回报），MOPO 策略被压回 $s=1.60$（support 内边界，模型可靠）。**ensemble 分歧就是「离 support 有多远」的度量，MOPO 把它变成奖励惩罚，等效于「别去模型没见过的地方」**。
 
-### 同一个哲学：model-free 悲观 Q,model-based 悲观模型
+### 7.5 同一个哲学：model-free 悲观 Q,model-based 悲观模型
 
 把 MOPO/MOReL 放回五大家族里看，会发现一个深刻的统一：**offline RL 的核心病是分布偏移（策略跑到数据 support 外），所有家族都在用不同方式实现「悲观主义」——假设最坏情况、把 support 外的价值压低**。
 
@@ -1466,17 +1466,17 @@ print("  => 同一个 '悲观主义' 哲学: model-free 悲观 Q / model-based �
 
 model-free 家族悲观的是 **Q 或策略**（在动作/状态空间上压），model-based 家族悲观的是 **环境模型本身**（在动力学预测上压）。同一个「别去数据没去过的地方」的哲学，前者从价值函数侧实现，后者从环境模型侧实现。model-based 的独特优势是**可以用模型 rollout 生成无限虚拟数据**（样本效率更高），代价是模型容量 + ensemble 训练的开销，以及模型偏差的风险（模型学错了，ensemble 也可能集体错）。
 
-### 与在线 model-based RL 的关系
+### 7.6 与在线 model-based RL 的关系
 
 MOPO/MOReL 和在线 model-based RL（Dreamer、PlaNET、MuZero）共享「学模型 + 用模型 rollout」的框架，区别只在**离线时必须加悲观主义**：在线时模型 rollout 错了可以真去环境验证修正，离线时没有这个机会，只能用 ensemble 不确定性当「模型可信度」代理，在不可信区域悲观。这也呼应了 [model-based-rl 篇](/tutorials/model-based-rl)的 world model 主线——离线 model-based 是 world model 思想在离线设定下的「带安全约束」版本。详见参考资料 [14](MOPO)、[15](MOReL)。
 
-## 离线策略评估（OPE）：用旧数据估新策略价值，且估得准
+## 八、离线策略评估（OPE）：用旧数据估新策略价值，且估得准
 
 前面五大家族回答的都是「**如何从 $\mathcal D$ 学一个更好的 $\pi$**」。但离线 RL 还有一个同样重要的对偶问题——**离线策略评估（Off-Policy Evaluation, OPE）**:**给定数据集 $\mathcal D$（由行为策略 $\pi_\beta$ 采得），不和环境交互，估出某个*新*目标策略 $\pi$ 的真实价值 $v^\pi$**。
 
 为什么这是离线 RL 的「另一半」？因为离线落地时，你不会训出一个策略就直接上线——你会训出**多个候选策略**（BCQ/CQL/IQL/DT 各一个、不同超参各一个），需要从中**挑 $v^\pi$ 最高的那个**去部署。可你又不能上线逐个跑（交互昂贵、有风险），于是只能在 $\mathcal D$ 上**离线估** $v^\pi$.**估不准 → 选错策略 → 上线翻车**：OPE 的误差直接传导为决策损失。医疗（哪个治疗方案更好？不能拿病人 A/B 测）、推荐（哪个排序模型 GMV 更高？不能全量上线）、自动驾驶（哪个规划策略更安全？不能实路试）——这些「交互昂贵」的离线场景，OPE 比学策略本身更关键。
 
-### 三个估计器：从朴素到双重稳健
+### 8.1 三个估计器：从朴素到双重稳健
 
 记数据集 $\mathcal D=\{(s_i,a_i,r_i)\}_{i=1}^n$，其中 $(s_i,a_i)\sim d^{\pi_\beta}$，$\rho_i=\frac{\pi(a_i\mid s_i)}{\pi_\beta(a_i\mid s_i)}$ 是**重要性权重**（目标策略采这个动作的概率除以行为策略采的概率）。目标是估 $v^\pi=\mathbb E_{\pi}[r]$。
 
@@ -1498,7 +1498,7 @@ $$\hat v^\pi_{\text{DR}}=\frac{1}{n}\sum_{i=1}^n\Big[\rho_i\big(r_i-\hat r(s_i,a
 
 读法：**模型基准项** $\sum_a\pi(a\mid s_i)\hat r(s_i,a)$（DM 那项）+ **IS 修正项** $\rho_i(r_i-\hat r(s_i,a_i))$（用真实奖励减模型预测的残差，再按 $\rho$ 重加权）。当 $\hat r\equiv 0$（没有模型）时，DR 退化为 IPS；当 $\rho\equiv 1$（无偏移）时，DR 退化为 DM。
 
-### 双重稳健性：模型对 *或* IS 对，就无偏
+### 8.2 双重稳健性：模型对 *或* IS 对，就无偏
 
 DR 得名于这个性质——**只要 $\hat r$ 或 $\rho$ 任意一个对，估计就无偏**：
 
@@ -1509,7 +1509,7 @@ DR 得名于这个性质——**只要 $\hat r$ 或 $\rho$ 任意一个对，估
 
 > 💡 **直觉**：$\rho_i(r_i-\hat r)$ 是在**残差**上做 IS，而残差 $r_i-\hat r(s_i,a_i)$ 的尺度通常比 $r_i$ 本身小得多（模型 $\hat r$ 吃掉了奖励的大部分信号），所以 IS 修正项的方差远小于 IPS 的 $\rho_i r_i$——**模型越好，残差越小，DR 方差越低**。这就是「模型 + IS」不仅保无偏、还能降方差的根源。
 
-### 动手看：IPS 方差爆炸 vs DR 双重稳健
+### 8.3 动手看：IPS 方差爆炸 vs DR 双重稳健
 
 先用一个可交互面板把三估计器的**偏差-方差-MSE** 一眼看全：拖「分布偏移」放大 $\rho$、拖「模型误差」让 $\hat r$ 偏离真值，观察谁的均方误差最低。柱子实心底段是偏差²、半透明上段是方差，二者之和即 MSE:
 
@@ -1579,7 +1579,7 @@ print(f"4. 纯模型差模型偏差 {naive2.mean()-v_pi_true:+.4f} (大) -> 没�
 - **换差模型**：IPS 不受影响（它根本不用模型,标准差仍 0.14）;DR 标准差升到 0.137（残差大 → IS 修正方差大）,**但偏差仍 ≈ 0**——IS 修正兜住了模型的错.纯模型法（naive）在差模型下偏差 -0.41,完全跑偏.
 - **WIS（自归一 IS）**：用 $\rho$ 归一权重 $\hat v^\pi_{\text{WIS}}=\frac{\sum\rho_i r_i}{\sum\rho_i}$,牺牲一点无偏（分母也随机）换大幅降方差（标准差 0.045）,是 IPS 的常用改良——但仍不如 DR(0.034),因为 WIS 没用模型信息.
 
-### MSE 分解与「何时该用 DR」
+### 8.4 MSE 分解与「何时该用 DR」
 
 估计器好坏看 **MSE = 偏差² + 方差**。Dudík et al. (2011)[12] 给出 DR 的 MSE 分解，核心结论：**只要奖励模型 $\hat r$ 中等好（残差比 $r$ 本身小），DR 的方差就严格小于 IPS**，且偏差为零——**所以实践中几乎总是用 DR 而非 IPS**。IPS 只在「没有任何可用的奖励模型」时才退而求其次，且要配 WIS 降方差<Cite n={12} />。
 
@@ -1649,17 +1649,17 @@ print("=> DR = 模型基准 + IS 残差修正, 模型越好残差越小方差越
 
 > 🎯 **一句话**：离线 RL = 「学策略」+「评策略」两半。学策略怕 Q 在 OOD 外推高估（五大家族治这个）；评策略怕 IS 在大偏移下方差爆炸（DR 治这个）。**DR = 模型基准 + IS 残差修正**，模型对或 IS 对任一成立即无偏（双重稳健），模型越好方差越低。医疗/推荐/自动驾驶这些「选错策略代价大、又不能上线试」的场景，OPE 是比学策略更靠前的关卡。
 
-## 从离线到在线：微调的最后一公里
+## 九、从离线到在线：微调的最后一公里
 
 前面五大家族讲的都是「如何从固定数据集学好一个策略」。但离线 RL 真正落地的剧本往往是：**先用大量历史数据离线训一个不错的策略，再上线做少量在线交互把它微调到最优**——因为数据便宜（日志现成）、交互昂贵（真机/线上有风险），「离线打底 + 在线精修」是最经济的组合。可问题是：**直接把离线训好的 actor-critic（SAC + 离线数据预训练，即 SACfD）扔进在线环境，常常不如从零开始训，甚至先崩一阵**。这一节讲清楚 naive online fine-tuning 为什么失败，以及 **AWAC**(Advantage-Weighted Actor-Critic,Nair et al., 2020)[3] 怎么用「隐式约束 + 优势加权回归」把这条路打通。
 
-### 朴素在线微调为什么失败：两个病
+### 9.1 朴素在线微调为什么失败：两个病
 
 **病一：bootstrap error accumulation（自举误差累积）**。actor-critic 的 critic 用 TD 学习，target 是 $r+\gamma\max_{a'}Q(s',a')$，这里的 $\max_{a'}$ 是在**全动作空间**上取的。当 actor 在在线微调中开始提议离线数据分布之外的动作（OOD actions）时，$Q(s',a')$ 在这些 OOD 动作上的估计是**无数据约束的外推**——函数逼近器（DNN）对没见过的输入可以输出任意值，而 $\max$ 操作**选择性相信偏高的那个**（最大化总是挑偶然偏大的估计）。更糟的是这个误差会自举累积：下一步的 target 又用 $\max$ 读 OOD 的 $Q$，把高估再喂回去。结果：SACfD 在线微调的初期性能 often 比 SAC-scratch 还差，因为 critic 被离线数据训出的 OOD 高估把 actor 带到了数据没覆盖的区域。
 
 **病二：explicit behavior modeling 的过度保守（显式行为建模退化）**。BEAR 这类离线 RL 为了约束 actor 不往 OOD 跑，显式拟合一个行为模型 $\hat\pi_\beta(a|s)$ 当软约束。这在纯离线阶段没问题，但**一旦开始在线微调就出毛病**：在线数据源源不断到来，它们落在离线数据没覆盖的新区域，$\hat\pi_\beta$ 在这些新区域上的密度估计接近 0（它从没在那儿见过数据），于是约束变得**过度保守**——actor 想往新数据支持的高优势动作走，却被 $\hat\pi_\beta\approx0$ 的 log-likelihood 死死拽回旧 support。行为模型一旦跟不上在线数据分布，微调就被锁死，SAC+BC 这类方法在线微调慢、BEAR 几乎不动就是这个原因。
 
-### AWAC：优势加权回归，不建模行为分布
+### 9.2 AWAC：优势加权回归，不建模行为分布
 
 AWAC 的核心洞察是：**约束 actor 不用显式建模 $\pi_\beta$，直接从 replay buffer 采 $(s,a)$ 做加权回归就行**——$(s,a)$ 本来就只可能是 $\pi_\beta$ 支持集里的动作（它就是 $\pi_\beta$ 采出来的），「在数据动作上回归」这件事天然把 actor 压在 support 上，根本不需要参数化的 $\hat\pi_\beta$。
 
@@ -1685,7 +1685,7 @@ $$
 
 > 💡 **前向 KL vs 反向 KL，为什么必须前向**：KL 投影方向有讲究。前向 KL $D_{\mathrm{KL}}(\pi^*\|\pi_\theta)$ 是 mean-seeking（要求 $\pi_\theta$ 覆盖 $\pi^*$ 所有 mass，从而 $\pi_\theta$ 必须在 $\pi_\beta$ 的 support 上有密度，不会塌缩到某个高优势动作），且它化简后**不需要知道 $\pi_\beta$ 的归一化常数**（因为 $\pi^*\propto\pi_\beta\exp(A/\lambda)$ 里的 $\pi_\beta$ 在前向 KL 的期望 $\mathbb E_{s,a\sim\beta}$ 下被消掉，见上式——$(s,a)\sim\beta$ 本身就是按 $\pi_\beta$ 采的）。反向 KL $D_{\mathrm{KL}}(\pi_\theta\|\pi^*)$ 是 mode-seeking（会塌缩到 $\pi^*$ 的单个峰），且化简时 $\pi^*$ 里的 $\pi_\beta$ 密度**逃不掉**，被迫显式估 $\pi_\beta$（像 ABM-MPO/BRAC 那样重引入行为模型）。所以前向 KL 不是任意选择，是「避开建模 $\pi_\beta$」的关键。
 
-### $\lambda$ 温度：保守与激进的旋钮
+### 9.3 $\lambda$ 温度：保守与激进的旋钮
 
 $\lambda$ 控制加权尖锐程度：
 
@@ -1694,7 +1694,7 @@ $\lambda$ 控制加权尖锐程度：
 
 理想情况下 $\lambda$ 应该由对偶梯度下降自动学（像 SAC 的 $\alpha$ 那样），但那需要估 $\pi_\beta$ 密度来算约束违反量——AWAC 故意不建模 $\pi_\beta$，所以实践中**固定 $\lambda$**（按任务调一个值），换来「无需行为模型」的简洁。这是 AWAC 的设计取舍：不追求理论最优的 $\lambda$，换工程上的简洁与在线微调鲁棒性。
 
-### 为什么能快速上线：TD critic + 隐式约束不退化
+### 9.4 为什么能快速上线：TD critic + 隐式约束不退化
 
 AWAC 之所以能从离线平滑过渡到在线微调，靠的是两个机制：
 
@@ -1703,7 +1703,7 @@ AWAC 之所以能从离线平滑过渡到在线微调，靠的是两个机制：
 
 这两个机制合起来，就是 AWAC 在 offline→online 切换时**没有性能 dip**（HalfCheetah 从离线直接平滑爬升），而 SAC+BC/BEAR 都有 initial drop 的原因<Cite n={3} />。
 
-### 可运行演示：naive 在线微调 vs AWAC
+### 9.5 可运行演示：naive 在线微调 vs AWAC
 
 下面这个 toy 把两个病和 AWAC 的解法都演出来：1-D 状态，离线 buffer 只覆盖低 $s$ 区（$s<0.5$），高 $s$ 区（奖励最大的地方）是 OOD。naive SACfD 的 critic 在 OOD 区有外推高估（模拟 DNN 的虚构 Q 峰），actor 被 $\max$ 带去追那个峰、撞进没见过的区域；AWAC 的 actor 只在 buffer 里的 $(s,a)$ 上做优势加权回归，根本不读 OOD 的 Q，自然不会被虚构峰骗到。
 
@@ -1776,7 +1776,7 @@ print("      在线数据进 buffer 后 support 自然扩张,微调稳步爬升�
 print("      (HalfCheetah: AWAC 离线->在线无性能 dip vs SAC+BC 显著 initial drop)")
 `} />
 
-### 与五大家族的在线兼容性对照
+### 9.6 与五大家族的在线兼容性对照
 
 把 AWAC 和前面五大家族放一起看「离线学好后能不能平滑上线微调」：
 
@@ -1790,7 +1790,7 @@ print("      (HalfCheetah: AWAC 离线->在线无性能 dip vs SAC+BC 显著 ini
 
 AWAC 之所以被放在「在线微调」这一节的中心，不是因为它离线性能最强（D4RL 上 TD3+BC/CQL 常更高），而是因为它的**隐式约束设计天然为在线微调而生**——不建模 $\pi_\beta$ 就没有行为模型退化，前向 KL 投影就让 actor 自动跟着 support 增长。这是 offline RL 从「在固定数据上刷分」走向「离线打底 + 在线精修」落地的关键一环。
 
-## 典型案例：离线 RL 用在哪
+## 十、典型案例：离线 RL 用在哪
 
 | 场景 | 数据来源 | 为什么必须离线 |
 |---|---|---|
@@ -1802,7 +1802,7 @@ AWAC 之所以被放在「在线微调」这一节的中心，不是因为它离
 
 > 📌 一个关键现实：**离线 RL 的上限受数据质量封顶**。如果行为策略 $\pi_\beta$ 从没采过好动作，任何算法都变不出来（策略约束类尤其如此）。所以离线 RL 常和**模仿学习**对比：数据是专家演示时，直接行为克隆（BC）往往就够强；数据是次优策略时，offline RL 才有「超越数据」的用武之地。
 
-## 常见问题 FAQ
+## 十一、常见问题 FAQ
 
 **Q：离线 RL 和 off-policy 有什么区别？不都是用旧数据吗？**
 off-policy（[DQN](/tutorials/dqn)）允许你**继续采新数据**塞进回放池，OOD 误差会被新样本慢慢纠正；offline RL **完全不能交互**，OOD 误差没人纠正，只能靠算法自己（保守/约束/绕开）兜住。可以说 offline RL = off-policy 的极端版，把「能不能交互」这条轴推到尽头。
@@ -1822,7 +1822,7 @@ $\alpha$ 太小 → 保守不够，退化成朴素 DQN 又高估；$\alpha$ 太�
 **Q：offline RL 和模仿学习（BC）什么关系？**
 数据是**专家演示**时，行为克隆（BC，纯监督学习 $\pi\approx\pi_\beta$）简单有效，offline RL 的优势不大。数据是**次优策略**的混合时，BC 只能学到次优，而 offline RL 有机会挑出数据里**最好的那部分行为**并放大——这才是它的价值。两者常组合：BC 初始化 + offline RL 微调。
 
-## 动手作业
+## 十二、动手作业
 
 1. **制造 OOD 灾难**：把第一个代码框的行为策略改成 `beh = [0, 1]`（连 a2 都不采），看朴素法现在错选哪个动作、CQL 还能不能救回来。
 2. **调保守强度**：把第一个代码框 CQL 的 `alpha = 0.5` 调到 `0.05` 和 `2.0`，观察 OOD 动作的 Q 如何从「几乎没压」到「被压成大负数」——体会 $\alpha$ 太大太小都不行。
@@ -1846,7 +1846,7 @@ $\alpha$ 太小 → 保守不够，退化成朴素 DQN 又高估；$\alpha$ 太�
 
 > 🎯 一句话记住：**离线 RL = 不能交互、只能用别人的日志学策略；拦路虎是 Q 在数据没覆盖的动作上外推高估；五大家族分别从「别选 OOD(BCQ)」「把 OOD 压低（CQL）」「干脆别问 OOD(IQL)」「BC 软约束拉回数据（TD3+BC）」「不做贝尔曼、纯序列生成（Decision Transformer）」五个角度破局。它是医疗、自动驾驶、推荐这些「数据便宜、交互昂贵」场景的 RL 落地形态，也是 off-policy 推到「零交互」极端的产物。**
 
-## 延伸阅读
+## 十三、延伸阅读
 
 - **站内论文笔记**：[GRPO 与 DeepSeek-R1](/papers/grpo-deepseek-r1) —— RLVR 的「可验证奖励」与离线 RL 的「数据约束」是同一枚硬币的两面：一个约束奖励来源，一个约束数据分布；R1 的多阶段 SFT+RL 流水线同样要面对「训练分布偏离」的挑战
 - **站内论文笔记**：[Kimi K2](/papers/kimi-k2) —— joint RL 的数据管线本质是「离线聚合 + 在线验证」：合成轨迹先离线筛、再在线 roll，与离线/在线 RL 的权衡同构

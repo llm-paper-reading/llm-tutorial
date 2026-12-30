@@ -4,7 +4,24 @@ const origin = process.env.DEV_ORIGIN ?? "http://localhost:3742";
 const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
 const limit = limitArg ? Number(limitArg.split("=")[1]) : Infinity;
 
-const sitemapResponse = await fetch(`${origin}/sitemap.xml`);
+async function fetchWithRetry(url, attempts = 6) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await fetch(url);
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts) throw error;
+      console.warn(
+        `[search] 请求失败（${error?.cause?.code ?? error?.message ?? error}），${attempt * 2}s 后重试 ${url}…`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+    }
+  }
+  throw lastError;
+}
+
+const sitemapResponse = await fetchWithRetry(`${origin}/sitemap.xml`);
 if (!sitemapResponse.ok) {
   console.error(
     `[search] 无法读取 ${origin}/sitemap.xml（HTTP ${sitemapResponse.status}），请先启动 dev server。`,
@@ -38,7 +55,7 @@ if (!index) {
 
 let indexed = 0;
 for (const pathname of paths) {
-  const response = await fetch(`${origin}${pathname}`);
+  const response = await fetchWithRetry(`${origin}${pathname}`);
   if (!response.ok) {
     console.warn(`[search] 跳过 ${pathname}（HTTP ${response.status}）`);
     continue;

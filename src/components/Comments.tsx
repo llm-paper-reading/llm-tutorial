@@ -88,6 +88,8 @@ export default function Comments() {
   }, [theme]);
 
   if (!commentsReady()) return null;
+  // 板块主页是导航/导读页，不挂评论区。
+  if (pathname.includes("/tutorials/sections/")) return null;
 
   return (
     <section className="mt-14 border-t border-zinc-200 pt-6 dark:border-zinc-800">

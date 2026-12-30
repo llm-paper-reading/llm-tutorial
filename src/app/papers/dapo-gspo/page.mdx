@@ -114,7 +114,7 @@ DAPO 作者在 naive GRPO 上先观察到了**熵塌缩**：策略熵随训练�
 <figure className="my-6">
   <img src="./fig-2-clip-higher.svg" alt="Clip-Higher 前后的训练对比：左图 AIME avg@32 随训练步数上升，带 Clip-Higher 的曲线更高；右图生成熵随训练变化，不带 Clip-Higher 的熵快速塌缩到接近 0，带 Clip-Higher 的熵维持在 0.4 左右并缓慢回升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Clip-Higher 前后的训练对比：左图 AIME avg@32 随训练步数上升，带 Clip-Higher 的曲线更高；右图生成熵随训练变化，不带 Clip-Higher 的熵快速塌缩到接近 0，带 Clip-Higher 的熵维持在 0.4 左右并缓慢回升</span>
+    <span className="figure-caption-main">图 1：Clip-Higher 前后的训练对比：左图 AIME avg@32 随训练步数上升，带 Clip-Higher 的曲线更高；右图生成熵随训练变化，不带 Clip-Higher 的熵快速塌缩到接近 0，带 Clip-Higher 的熵维持在 0.4 左右并缓慢回升</span>
     <span className="figure-caption-source">图源：ByteDance Seed et al., <em>DAPO: An Open-Source LLM Reinforcement Learning System at Scale</em>（arXiv:2503.14476）Figure 2</span>
   </figcaption>
 </figure>
@@ -188,7 +188,7 @@ DAPO 的主实验用 Qwen2.5-32B base 模型，在 AIME 2024 上评测。训练�
 <figure className="my-6">
   <img src="./fig-1-aime.svg" alt="DAPO 在 Qwen2.5-32B 上的 AIME 2024 训练曲线：随着训练步数增加，avg@32、pass@32、cons@32 三条曲线上升，最终 avg@32 达到约 50 分，并在约一半训练步数处超过 DeepSeek-R1-Zero-Qwen-32B 的 47 分参考线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DAPO 在 Qwen2.5-32B 上的 AIME 2024 训练曲线：随着训练步数增加，avg@32、pass@32、cons@32 三条曲线上升，最终 avg@32 达到约 50 分，并在约一半训练步数处超过 DeepSeek-R1-Zero-Qwen-32B 的 47 分参考线</span>
+    <span className="figure-caption-main">图 2：DAPO 在 Qwen2.5-32B 上的 AIME 2024 训练曲线：随着训练步数增加，avg@32、pass@32、cons@32 三条曲线上升，最终 avg@32 达到约 50 分，并在约一半训练步数处超过 DeepSeek-R1-Zero-Qwen-32B 的 47 分参考线</span>
     <span className="figure-caption-source">图源：ByteDance Seed et al., <em>DAPO: An Open-Source LLM Reinforcement Learning System at Scale</em>（arXiv:2503.14476）Figure 1</span>
   </figcaption>
 </figure>
@@ -365,7 +365,7 @@ GSPO 的实验从一个 Qwen3-30B-A3B-Base 微调得到的 cold-start 模型出�
 <figure className="my-6">
   <img src="./fig-3-gspo-curves.svg" alt="GSPO 与 GRPO 在 Qwen3-30B-A3B-Base 上的训练曲线对比：上图为训练奖励随训练算力的变化，GSPO 总体高于带 Routing Replay 的 GRPO；下三图分别为 AIME'24、LiveCodeBench 与 CodeForces，GSPO 在相同训练算力下达到更高分数" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GSPO 与 GRPO 在 Qwen3-30B-A3B-Base 上的训练曲线对比：上图为训练奖励随训练算力的变化，GSPO 总体高于带 Routing Replay 的 GRPO；下三图分别为 AIME'24、LiveCodeBench 与 CodeForces，GSPO 在相同训练算力下达到更高分数</span>
+    <span className="figure-caption-main">图 3：GSPO 与 GRPO 在 Qwen3-30B-A3B-Base 上的训练曲线对比：上图为训练奖励随训练算力的变化，GSPO 总体高于带 Routing Replay 的 GRPO；下三图分别为 AIME'24、LiveCodeBench 与 CodeForces，GSPO 在相同训练算力下达到更高分数</span>
     <span className="figure-caption-source">图源：Qwen Team, <em>Group Sequence Policy Optimization</em>（arXiv:2507.18071）Figure 1</span>
   </figcaption>
 </figure>
@@ -379,7 +379,7 @@ GSPO 与 GRPO 的另一个差异体现在**被裁剪 token 的比例**上。论�
 <figure className="my-6">
   <img src="./fig-4-clipping-fraction.svg" alt="GSPO 与 GRPO 的平均 token 裁剪比例：GSPO 约 0.15，GRPO 约 0.0013，前者比后者高约两个数量级" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GSPO 与 GRPO 的平均 token 裁剪比例：GSPO 约 0.15，GRPO 约 0.0013，前者比后者高约两个数量级</span>
+    <span className="figure-caption-main">图 4：GSPO 与 GRPO 的平均 token 裁剪比例：GSPO 约 0.15，GRPO 约 0.0013，前者比后者高约两个数量级</span>
     <span className="figure-caption-source">图源：Qwen Team, <em>Group Sequence Policy Optimization</em>（arXiv:2507.18071）Figure 2</span>
   </figcaption>
 </figure>

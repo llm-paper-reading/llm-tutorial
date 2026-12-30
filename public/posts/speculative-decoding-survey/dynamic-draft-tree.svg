@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="title desc">
+  <title id="title">动态草稿树：同一个验证预算，形状随上下文变化</title>
+  <desc id="desc">左侧高置信度上下文中，动态草稿树变成细长链，一次向前推进多个 token；右侧高歧义上下文中，树变矮变宽，优先验证多个顶层分支。EAGLE-2 通过 Expand 按路径概率展开、Rerank 全局排序截断 top-M。</desc>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="34" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="21" font-weight="700" fill="#111827">动态草稿树：同一个验证预算，形状随上下文变化</text>
+  <text x="500" y="58" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#6b7280">EAGLE-2 思路：Expand 按路径概率展开，Rerank 全局排序后保留 top-M</text>
+
+  <!-- Left panel -->
+  <rect x="35" y="88" width="440" height="330" rx="16" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="255" y="118" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="15" font-weight="700" fill="#166534">高置信度上下文 → 细长链</text>
+  <text x="255" y="140" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#6b7280">后一个 token 几乎确定，预算主要用来往深处猜</text>
+
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">
+    <rect x="180" y="165" width="150" height="34" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="255" y="187" fill="#166534">for · p=0.99</text>
+    <rect x="180" y="215" width="150" height="34" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="255" y="237" fill="#166534">i · p=0.98</text>
+    <rect x="180" y="265" width="150" height="34" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="255" y="287" fill="#166534">in · p=0.97</text>
+    <rect x="180" y="315" width="150" height="34" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="255" y="337" fill="#166534">range · p=0.95</text>
+    <rect x="180" y="365" width="150" height="34" rx="10" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+    <text x="255" y="387" fill="#166534">len · p=0.92</text>
+  </g>
+  <g stroke="#4ade80" stroke-width="2" fill="none">
+    <path d="M255 199 V215"/>
+    <path d="M255 249 V265"/>
+    <path d="M255 299 V315"/>
+    <path d="M255 349 V365"/>
+  </g>
+  <text x="255" y="408" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#166534">预算 M=6：可以一次验证并推进多个 token</text>
+
+  <!-- Right panel -->
+  <rect x="525" y="88" width="440" height="330" rx="16" fill="#fffaf5" stroke="#fed7aa"/>
+  <text x="745" y="118" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="15" font-weight="700" fill="#9a3412">高歧义上下文 → 矮宽树</text>
+  <text x="745" y="140" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#6b7280">第 1 个 token 就有多个合理分支，预算优先押注顶层</text>
+
+  <!-- root -->
+  <rect x="700" y="160" width="90" height="32" rx="16" fill="#ffedd5" stroke="#fb923c" stroke-width="2"/>
+  <text x="745" y="181" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#9a3412">Root</text>
+
+  <!-- edges root to level 1 -->
+  <g stroke="#fb923c" stroke-width="2" fill="none">
+    <path d="M720 192 L610 232"/>
+    <path d="M735 192 L700 232"/>
+    <path d="M755 192 L790 232"/>
+    <path d="M770 192 L880 232"/>
+  </g>
+
+  <!-- level 1 nodes -->
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" font-weight="700" text-anchor="middle">
+    <rect x="560" y="232" width="100" height="34" rx="10" fill="#ffedd5" stroke="#fb923c" stroke-width="2"/>
+    <text x="610" y="253" fill="#9a3412">A · 0.32</text>
+    <rect x="650" y="232" width="100" height="34" rx="10" fill="#ffedd5" stroke="#fb923c" stroke-width="2"/>
+    <text x="700" y="253" fill="#9a3412">B · 0.28</text>
+    <rect x="740" y="232" width="100" height="34" rx="10" fill="#ffedd5" stroke="#fb923c" stroke-width="2"/>
+    <text x="790" y="253" fill="#9a3412">C · 0.18</text>
+    <rect x="830" y="232" width="100" height="34" rx="10" fill="#ffedd5" stroke="#fb923c" stroke-width="2"/>
+    <text x="880" y="253" fill="#9a3412">D · 0.12</text>
+  </g>
+
+  <!-- level 2 nodes under A and B -->
+  <g stroke="#fdba74" stroke-width="2" fill="none">
+    <path d="M590 266 L570 304"/>
+    <path d="M630 266 L650 304"/>
+    <path d="M680 266 L710 304"/>
+    <path d="M720 266 L760 304"/>
+  </g>
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" font-weight="700" text-anchor="middle">
+    <rect x="530" y="304" width="80" height="30" rx="9" fill="#ffedd5" stroke="#fb923c"/>
+    <text x="570" y="323" fill="#9a3412">A1 · .20</text>
+    <rect x="615" y="304" width="60" height="30" rx="9" fill="#f3f4f6" stroke="#d1d5db" stroke-dasharray="4 3"/>
+    <text x="645" y="323" fill="#6b7280">×</text>
+    <rect x="680" y="304" width="70" height="30" rx="9" fill="#ffedd5" stroke="#fb923c"/>
+    <text x="715" y="323" fill="#9a3412">B1 · .16</text>
+    <rect x="755" y="304" width="30" height="30" rx="9" fill="#f3f4f6" stroke="#d1d5db"/>
+    <text x="770" y="323" fill="#6b7280">×</text>
+  </g>
+  <text x="745" y="365" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#9a3412">低概率分支被 Rerank 剪掉（×）</text>
+  <text x="745" y="390" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#9a3412">预算 M=6：4 个顶层 + 2 个二层候选（Root 不计入）</text>
+
+  <!-- bottom note -->
+  <rect x="35" y="440" width="930" height="38" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="500" y="464" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#334155">静态固定长度 / 固定树每一步形状相同；动态树按置信度决定往深 or 往宽，把验证预算花在高概率路径上。</text>
+  <text x="965" y="489" text-anchor="end" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#9ca3af">根据 EAGLE-2（arXiv:2406.16858）动态草稿树思路绘制</text>
+</svg>

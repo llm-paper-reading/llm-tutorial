@@ -50,7 +50,7 @@ $$
 <figure className="my-6">
   <img src="./fig-ppo-clip.svg" alt="PPO-Clip 目标的直觉：当优势为正时，概率比超过 1+ε 后继续增大不再获得收益；当优势为负时，概率比低于 1−ε 后继续减小不再获得收益，中间区间保留正常策略梯度" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">PPO-Clip 目标的直觉：当优势为正时，概率比超过 1+ε 后继续增大不再获得收益；当优势为负时，概率比低于 1−ε 后继续减小不再获得收益，中间区间保留正常策略梯度</span>
+    <span className="figure-caption-main">图 1：PPO-Clip 目标的直觉：当优势为正时，概率比超过 1+ε 后继续增大不再获得收益；当优势为负时，概率比低于 1−ε 后继续减小不再获得收益，中间区间保留正常策略梯度</span>
     <span className="figure-caption-source">图源：根据 Schulman et al., <em>Proximal Policy Optimization Algorithms</em>（arXiv:1707.06347）裁剪替代目标重绘</span>
   </figcaption>
 </figure>
@@ -142,7 +142,7 @@ PPO 论文本身没有官方代码库，但它的目标函数大概是强化学�
 | [SB3 `ppo.py`](https://github.com/DLR-RM/stable-baselines3/blob/master/sb3/ppo/ppo.py)（DLR-RM） | 通用 RL 库的标准实现，论文目标的最小完整形态 | 想看 PPO-Clip 直译、GAE 与 minibatch 复用如何在百行内组装的人 |
 | [TRL `ppo_trainer.py`](https://github.com/huggingface/trl/blob/v1.12.0/trl/experimental/ppo/ppo_trainer.py)（HuggingFace） | RLHF/LLM 场景的 PPO：序列生成 + 奖励模型 + KL 惩罚 | 想理解 RLHF 流水线里 PPO 被改成了什么样的人 |
 
-### 1. SB3 的 `policy_loss`：ratio 裁剪的代码形态
+### 6.1 SB3 的 `policy_loss`：ratio 裁剪的代码形态
 
 `PPO.train()` 里的策略损失是论文式 $L^{\text{CLIP}}=\min(r\hat A,\operatorname{clip}(r,1-\varepsilon,1+\varepsilon)\hat A)$ 的逐字翻译<Cite n={6} />——注意代码算的是**负**目标（最大化目标 = 最小化损失），所以 `min` 变成了 `-th.min(...)`：
 
@@ -176,7 +176,7 @@ for epoch in range(self.n_epochs):            # 论文配方：每批数据复�
 - **ratio 由对数概率差指数化**得到。LLM 场景动作空间是整个词表（数万维 softmax），直接存概率乘除会下溢，存 `log_prob` 再 `exp(diff)` 是通行做法——TRL 的写法相同；
 - **`clip_fraction` 的监控**（紧跟其后的一行日志代码）统计 $|r-1|>\varepsilon$ 的样本比例。实践里这个值长期接近 0 通常意味着学习率太小；长期偏高则说明策略每步都撞信赖域边界，$\varepsilon$ 或学习率需要调整。
 
-### 2. GAE 与 minibatch 复用：`compute_returns_and_advantage`
+### 6.2 GAE 与 minibatch 复用：`compute_returns_and_advantage`
 
 `train()` 之前的 rollout 阶段，SB3 把整批数据先算好优势（GAE，$\lambda=0.95$）再供多轮 epoch 取用<Cite n={[3,6]} />。优势估计在 `RolloutBuffer.compute_returns_and_advantage()` 里，从后往前一个循环：
 
@@ -201,7 +201,7 @@ self.returns = self.advantages + self.values
 
 `episode_starts` 的作用是跨 episode 边界时切断自举——第 $t+1$ 步是新 episode 的起点，则 $V(s_{t+1})$ 不该为第 $t$ 步的未来买单。算好的 `advantages` 与 `returns` 静静躺在 buffer 里，供外层 `for epoch in range(self.n_epochs)` 反复以随机 minibatch 消费——**「多 epoch 复用」与「ratio 裁剪」是一对**：前者要样本效率，后者保证复用不发散（第三节）。
 
-### 3. TRL PPOTrainer：LLM 场景的 PPO 长什么样
+### 6.3 TRL PPOTrainer：LLM 场景的 PPO 长什么样
 
 把 PPO 搬进 RLHF，输入从「状态向量」变成「prompt + 生成的 token 序列」，SB3 那套 buffer 不再适用。TRL 的 `PPOTrainer` 重写了整条流水线：每个 batch 采样 `query + response`，用参考模型算 token 级对数概率，用奖励模型给序列打分，再拆成 KL 惩罚奖励与 GAE 优势做 PPO 更新<Cite n={7} />。值得一提的是，TRL 已于 2026 年 9 月从 main 分支移除 PPOTrainer——RLHF 的 RL 阶段逐步让位给 [GRPO](/papers/grpo-deepseek-r1) 一系——本文代码节选自最后一个包含它的 v1.12.0。下面是它的「构造奖励」环节——LLM 版 PPO 最有特色的一步：
 
@@ -257,7 +257,7 @@ loss = pg_loss + args.vf_coef * vf_loss           # 价值损失同样用 clip �
 
 `torch.max(两支负目标)` 与 SB3 的 `-th.min(两支正目标)` 是同一个式子的两种写法。多出来的是 `masked_mean`：LLM 的 batch 由不等长序列 padding 而成，所有统计都必须在 `~padding_mask` 上做，否则补齐位置的零会稀释损失。加上价值损失的裁剪版（`clamp(vpred, old_v ± cliprange_value)`，取 max 对应论文未提的工程加固）——**七年前论文里的那行 $\min(r\hat A,\operatorname{clip}(r)\hat A)$，穿过 RLHF 的全部改造后原样存活**。
 
-### 源码链接
+### 6.4 源码链接
 
 - SB3：[sb3/ppo/ppo.py](https://github.com/DLR-RM/stable-baselines3/blob/master/sb3/ppo/ppo.py)（`PPO.train()`）与 [sb3/common/buffers.py](https://github.com/DLR-RM/stable-baselines3/blob/master/sb3/common/buffers.py)（`RolloutBuffer.compute_returns_and_advantage()`）
 - TRL：[trl/experimental/ppo/ppo_trainer.py](https://github.com/huggingface/trl/blob/v1.12.0/trl/experimental/ppo/ppo_trainer.py)（v1.12.0，`PPOTrainer.train()`；旧路径 `trl/trainer/ppo_trainer.py` 于 2026 年初迁至 experimental，2026 年 9 月起 PPOTrainer 已从 main 分支移除，此处链接定版在最后一个包含它的 tag）；value head 见 [trl/experimental/ppo/modeling_value_head.py](https://github.com/huggingface/trl/blob/v1.12.0/trl/experimental/ppo/modeling_value_head.py)

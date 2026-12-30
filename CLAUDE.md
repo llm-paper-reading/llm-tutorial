@@ -10,10 +10,33 @@
 ## 质量检查
 
 - 提交前运行 `npm run check`：依次执行 ESLint、`tsc --noEmit` 与内容检查。
-- 内容检查脚本为 `scripts/check-content.mjs`，覆盖：论文 `meta.ts` 必填字段、标签数量 / 重复 / 注册情况、`<Cite>` 与 `<References>` 的悬空编号、MDX 图片路径、站内链接目标。
+- 内容检查脚本为 `scripts/check-content.mjs`，覆盖：论文 `meta.ts` 必填字段、标签数量 / 重复 / 注册情况、论文 FAQ 文件与 `paperFAQBySlug` 注册、`<Cite>` 与 `<References>` 的悬空编号、MDX 图片路径、站内链接目标。
 - 文件大小检查：单张图片超过 1 MB 警告、超过 2 MB 报错；确有必要的超长截图可在脚本的 `imageSizeExceptions` 中登记上限与原因。单个 `page.mdx` 超过 150 KB 警告、超过 300 KB 报错，优先拆分或压缩。
 - CI 在 `.github/workflows/ci.yml` 中对 PR 执行 lint、typecheck、内容检查与完整构建；`deploy.yml` 仍只负责合并后的 Pages 部署。
 - ESLint 使用 `eslint-config-next` 的 flat config；React 19 的 `set-state-in-effect`、`immutability`、`refs` 规则暂列为 warning，新增代码不应再引入同类问题。
+
+## 标题编号规范
+
+教程、论文、博客统一使用**手写编号**，不依赖渲染期自动编号。
+
+- **二级标题**：`## 一、标题`。中文数字 + `、`，`、` 后不加空格；`## 小结`、`## 参考资料` 不编号。
+- **三级标题**：`### 2.1 标题`。使用「父级 h2 序号.序号」的阿拉伯数字，编号与标题之间空一格。
+- **四级标题**：默认不编号（`#### 标题`）；同一 h3 下确需并列编号时用 `#### 2.1.1 标题`。
+- **连续性**：h2 从「一、」开始，h3 在每个 h2 内从 `.1` 开始；插入或删除章节后，手动更新后续 h2 与对应 h3 编号，不能跳号、重号。
+- **不编号的标题**：`## 小结`、`## 参考资料` 固定不编号；代码块、引用块里的 `#` 不参与编号。
+- **导语/附录例外**：个别长文的导语、附录可以不编号，使用带 `id` 的 `<h2 id="...">…</h2>` 显式保留锚点，并从正文序号中排除；正文主章节仍从「一、」连续编号。
+- 编号直接写在 MDX 源文件里，正文与右侧 TOC 共用同一标题文本；不要只在 CSS 或客户端补编号。
+- 标题编号会进入 `id`，修改编号或标题文字后必须同步更新站内锚点链接（`](#...)` 与 `/tutorials/...#...` 等），提交前检查锚点是否命中目标标题。
+
+## 图编号规范
+
+教程、论文、博客统一使用**全文连续编号**，不依赖渲染期自动编号；每篇文章独立从 `图 1` 开始。
+
+- **编号顺序**：按图在正文中首次出现的顺序编号为 `图 1`、`图 2`、`图 3`……；每篇教程 / 论文 / 博客各自从 `图 1` 重新开始。
+- **图注格式**：图注位于图下方，`figure-caption-main` 的开头统一写 `图 N：`，例如 `图 1：FlashAttention 分块计算示意`；图源仍放在 `figure-caption-source` 中。
+- **正文引用**：正文引用统一写「如图 N 所示」「见图 N」；多个子图可用 `图 N(a)`、`图 N(b)`，不为主子图另分配主编号。
+- **手动维护**：编号直接写在 MDX 源文件中；插入、删除或移动图片后，必须手动更新同页后续图号及正文引用，不能跳号、重号。
+- **不自动编号**：不要在 CSS 或客户端用计数器自动补编号；图号与正文引用必须都能直接从 MDX 源文件读到。
 
 ## 教程与论文图片规范
 
@@ -40,8 +63,8 @@
    - 时序论文建议组合「时间序列 + 时序基础模型 / 概率预测 / 长时序预测 + 自监督学习 / 预训练 / 高效训练」；视觉与世界模型论文使用「视觉 / 视频 / 世界模型 / 机器人」等更具体的标签，不要只写「基础架构」。
    - 可参考论文平台的结构化关键词做候选：arXiv 主分类 / 交叉分类、OpenReview 的 keywords、ACM CCS / IEEE Index Terms、官方仓库 topics；但必须映射到本站 `KEYWORDS`，不直接照搬，也不把平台分类当作论文结论。
    - 调整后遍历 `src/app/papers/*/meta.ts` 做一致性检查：每篇至少 5 个、无重复、且全部能在 `KEYWORDS` 中找到对应条目。
-10. **可选 FAQ**：需要常见问题区块时新增 `src/app/papers/<slug>/faq.ts`，并在 `src/lib/paper-faq.ts` 中 import 后加入 `paperFAQBySlug` 映射。
-11. **验证与构建**：检查 MDX / KaTeX 可编译、`Cite` 编号与 `<References>` 一一对应、图片路径存在、`npx tsc --noEmit` 通过；按「构建与开发服务器」先停 dev server，再执行 `npm run build`，确认 `out/papers/<slug>/index.html`、图片产物与 Pagefind 页数正确，最后重启 dev server 并访问 `/papers/<slug>/` 确认返回 200。
+10. **写 FAQ（必要）**：每篇论文必须新增 `src/app/papers/<slug>/faq.ts`，至少包含 5 个问答，优先覆盖常见的面试追问、机制解释与易错点；并在 `src/lib/paper-faq.ts` 中 import 后加入 `paperFAQBySlug` 映射。缺少 `faq.ts`、问答数不足或未注册都会被内容检查拦截。
+11. **验证与构建**：检查 MDX / KaTeX 可编译、`Cite` 编号与 `<References>` 一一对应、图片路径存在、FAQ 已生成并注册、`npx tsc --noEmit` 通过；按「构建与开发服务器」先停 dev server，再执行 `npm run build`，确认 `out/papers/<slug>/index.html`、图片产物与 Pagefind 页数正确，最后重启 dev server 并访问 `/papers/<slug>/` 确认返回 200。
 
 ## 知识溯源与引用规范
 

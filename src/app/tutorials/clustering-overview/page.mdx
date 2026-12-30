@@ -19,14 +19,14 @@ export const metadata = tutorialMetadata("clustering-overview");
 <figure className="my-6">
   <img src="./clustering-taxonomy.svg" alt="聚类算法六大家族分类图：划分式、密度型、层次型、图与谱、概率模型、深度聚类，每个家族列出核心定义与代表算法" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">聚类算法的六大家族：按「簇是什么」划分，每个家族列出代表算法；同一个数据集换一种定义，就会得到不同的分组</span>
+    <span className="figure-caption-main">图 1：聚类算法的六大家族：按「簇是什么」划分，每个家族列出代表算法；同一个数据集换一种定义，就会得到不同的分组</span>
     <span className="figure-caption-source">图源：本站绘制，参考 Xu &amp; Wunsch（2005）、Jain（2010）等聚类综述</span>
   </figcaption>
 </figure>
 
-## 六个家族，六种「簇」的定义
+## 一、六个家族，六种「簇」的定义
 
-### 划分式：把数据切成 K 块
+### 1.1 划分式：把数据切成 K 块
 
 代表：**[K-means](/tutorials/kmeans-clustering)**、**[K-medoids / PAM](/tutorials/k-medoids)**、**[Fuzzy C-means](/tutorials/fuzzy-c-means)**、**MiniBatch K-means**。
 
@@ -36,7 +36,7 @@ export const metadata = tutorialMetadata("clustering-overview");
 - 注意：需要预设 K，对初始化和特征尺度敏感；
 - 站内精读：[K-means 聚类](/tutorials/kmeans-clustering)。
 
-### 密度型：把稠密区域连成簇
+### 1.2 密度型：把稠密区域连成簇
 
 代表：**DBSCAN**、**HDBSCAN**、**OPTICS**、**Mean Shift**、**DPC（密度峰值聚类）**。
 
@@ -46,7 +46,7 @@ export const metadata = tutorialMetadata("clustering-overview");
 - 注意：对密度尺度或参数敏感，高维下距离容易失效；
 - 站内精读：[DBSCAN](/tutorials/dbscan-clustering)、[HDBSCAN](/tutorials/hdbscan)、[Mean Shift](/tutorials/mean-shift)、[密度峰值聚类](/tutorials/dpc-clustering)。
 
-### 层次型：输出一棵树
+### 1.3 层次型：输出一棵树
 
 代表：**AGNES / DIANA**、**Ward**、**BIRCH**。
 
@@ -56,7 +56,7 @@ export const metadata = tutorialMetadata("clustering-overview");
 - 注意：$O(n^2)$ 内存，对 linkage 和噪声敏感；
 - 站内精读：[层次聚类](/tutorials/hierarchical-clustering)。
 
-### 图与谱：在相似度图上切分
+### 1.4 图与谱：在相似度图上切分
 
 代表：**谱聚类（Spectral Clustering）**、**Louvain**、**Leiden**、**标签传播**。
 
@@ -66,7 +66,7 @@ export const metadata = tutorialMetadata("clustering-overview");
 - 注意：谱聚类 $O(n^3)$、对相似度图参数敏感；社区发现假设的是图结构而非欧氏距离；
 - 站内精读：[谱聚类](/tutorials/spectral-clustering)。
 
-### 概率模型：用分布解释数据
+### 1.5 概率模型：用分布解释数据
 
 代表：**GMM**、**Bayesian GMM / Dirichlet 过程混合**、**LDA**、**NMF**。
 
@@ -76,7 +76,7 @@ GMM 假设数据由若干个高斯成分加权生成，责任度给出软分配�
 - 注意：需要预设成分数（或用贝叶斯方法）、对初始化敏感；
 - 站内精读：[GMM 与 EM 算法](/tutorials/gmm-em)。
 
-### 深度聚类：先学表征，再分组
+### 1.6 深度聚类：先学表征，再分组
 
 代表：**DEC**、**DeepCluster**、**SCAN**、**SwAV**。
 
@@ -86,7 +86,7 @@ GMM 假设数据由若干个高斯成分加权生成，责任度给出软分配�
 - 注意：需要数据和算力，聚类结果依赖表征质量；
 - 应放在表征学习、对比学习内容之后。
 
-## 其他值得知道的
+## 二、其他值得知道的
 
 - **[Affinity Propagation（AP）](/tutorials/affinity-propagation)**：在样本间传递「吸引 / 归属」消息，自动选出代表点（exemplar），不需要 K；内存 $O(n^2)$<Cite n={3} />。
 - **[BIRCH](/tutorials/birch)**：CF 树一遍扫描，适合内存受限的大数据；对球形簇更友好<Cite n={4} />。
@@ -94,7 +94,7 @@ GMM 假设数据由若干个高斯成分加权生成，责任度给出软分配�
 - **子空间聚类 / 双聚类**：CLIQUE、STING 等处理高维稀疏数据；biclustering 同时聚行和列，常用于基因表达矩阵。
 - **MiniBatch K-means**：严格说是 K-means 的加速版，但在大数据场景里经常是最先该试的基线。
 
-## 怎么选：场景 → 算法
+## 三、怎么选：场景 → 算法
 
 | 场景 | 首选 | 备选 |
 |---|---|---|
@@ -112,7 +112,7 @@ GMM 假设数据由若干个高斯成分加权生成，责任度给出软分配�
 
 <ClusterPicker />
 
-## 怎么评估
+## 四、怎么评估
 
 - **内部指标**：轮廓系数、Calinski-Harabasz、Davies-Bouldin。它们偏好紧凑、凸形的簇，对噪声和密度聚类不一定友好。
 - **密度聚类专用**：DBCV 同时考虑簇内密度和簇间低密度分隔。
@@ -121,7 +121,7 @@ GMM 假设数据由若干个高斯成分加权生成，责任度给出软分配�
 
 最重要的一条：**不同 harness、不同预处理、不同距离度量下的分数不能直接横向排名**。比较算法时，至少保证输入特征、标准化方式、距离度量和评估口径一致，并报告噪声比例。
 
-## 学习路径
+## 五、学习路径
 
 站内精读按「从中心到密度，再到层次、图与深度」组织：
 

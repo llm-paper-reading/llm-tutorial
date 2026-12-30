@@ -1,0 +1,264 @@
+import { frontierMetadata } from "@/lib/posts";
+
+export const metadata = frontierMetadata("llm-speed-benchmark");
+
+<SearchMeta section="posts" slug="llm-speed-benchmark" />
+
+
+# ⚡ LLM 推理速度 benchmark：卡、模型与优化策略
+
+同样一个 8B 模型，TensorRT-LLM 在 H100 上、128/2048 的输入/输出长度下能跑到 **21,413 输出 tokens/s**；换成 70B 要两张 H100，整机掉到 **5,893**；405B 要八张 H100，整机只剩 **4,517**<Cite n={1} />。
+
+但先别急着拿这些数字对比聊天窗口里的速度：它们是**整机在最大负载下的聚合输出吞吐**，不是单个用户看到的 tok/s。理解 LLM 推理 benchmark，第一步是把「吞吐」「延迟」「首 token 时间」分开。
+
+## 一、先定义指标：TTFT、TPOT、吞吐
+
+| 指标 | 含义 | 用户感受 |
+|---|---|---|
+| **TTFT**（time to first token） | 从发出请求到收到第一个 token 的时间，主要由 prefill 决定 | 聊天框多久开始出字 |
+| **TPOT / ITL**（time per output token） | 解码阶段每生成一个 token 的平均间隔 | 字蹦得快不快 |
+| **吞吐**（tokens/s） | 单位时间内整机生成的输出 token 数，通常在最大负载下测 | 一台机器能服务多少并发 |
+| **Goodput** | 在满足 TTFT / TPOT SLO 的前提下，系统还能提供多少吞吐 | 线上真正可用的容量 |
+
+单请求输出速度和整机吞吐不是一回事。粗略换算：
+
+$$
+\text{单请求 tok/s} \approx \frac{1000}{\text{TPOT(ms)}}
+$$
+
+TPOT 为 20 ms 时，单请求约 50 tok/s；TPOT 为 10 ms 时约 100 tok/s。而「2 万 tokens/s」是几百个请求同时在跑时的聚合值，不能理解成单个用户能拿到 2 万 tok/s。
+
+TTFT 和 TPOT 的拆分、以及它们与 prefill/decode 两阶段的关系，在 DistServe 里有很清楚的讨论<Cite n={6} />。
+
+## 二、先看能不能装下：显存与模型
+
+模型权重的显存下限可以粗略算成：
+
+$$
+\text{weights} \approx P \times \text{bytes per parameter}
+$$
+
+FP16 每参数 2 字节，FP8 1 字节，INT4 约 0.5 字节：
+
+| 模型 | FP16 | FP8 | INT4 |
+|---|---:|---:|---:|
+| 8B | 16 GB | 8 GB | 4 GB |
+| 70B | 140 GB | 70 GB | 35 GB |
+| 405B | 810 GB | 405 GB | 203 GB |
+| 671B MoE（如 DeepSeek-V3） | 1.34 TB | 671 GB | 336 GB |
+
+这只是**权重**。实际还要加上 KV cache、激活值和框架开销；上下文越长、batch 越大，KV cache 越夸张。选卡时至少留 20%–30% 余量，否则「权重刚好装下」会在第一个长请求上 OOM。
+
+| GPU | 显存 | 能装下的典型模型 | 说明 |
+|---|---:|---|---|
+| RTX 4090 | 24 GB | 8B FP16 / 14B INT4 | 单卡本地 8B 很合适；70B 不可行 |
+| L40S | 48 GB | 14B FP16 / 30B FP8 或 INT4 | 70B INT4 很紧，KV 余量小 |
+| A100 / H100 | 80 GB | 8B 很轻松；70B FP8 单卡紧 | 70B FP16 需要 2 张；70B 建议 TP2 |
+| H200 | 141 GB | 70B FP16 单卡紧；70B FP8 舒适 | 405B 单卡不可行 |
+| B200 | 180 GB | 70B FP16；405B FP4 需 4 张 | FP4 权重大约 203 GB，4 卡才留得出 KV 余量 |
+| 8×H100 / 8×H200 | 640 / 1128 GB | 405B FP8；671B MoE 需 H200 级或多机 | 还要看互联带宽与并行策略 |
+
+所以「什么卡跑什么模型」第一步不是看算力，而是看**显存是否装得下权重 + KV cache**。装得下也不等于跑得快，下一步才是吞吐。
+
+## 三、官方 throughput：H100、H200、B200
+
+下面这组数字来自 NVIDIA TensorRT-LLM 的官方性能表：最大负载、无 SLO 延迟约束，报告的是**整机总输出 tokens/s**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./throughput-h100-h200.png" alt="TensorRT-LLM 在 H100 与 H200 上的输出吞吐对比：Llama 3.1 8B、Llama 3.3 70B、Llama 3.1 405B 在 ISL/OSL 128/2048 下的整机 tokens/s，8B 约两万，70B 约六千到七千，405B 约四千五到四千七" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：TensorRT-LLM 在 H100 / H200 上的整机输出吞吐（ISL/OSL = 128/2048）。模型越大，吞吐下降明显；70B 与 405B 分别需要 TP2 与 TP8。</span>
+    <span className="figure-caption-source">图源：本站根据 NVIDIA TensorRT-LLM *Performance Overview* 的数据重绘<Cite n={1} />。</span>
+  </figcaption>
+</figure>
+
+| GPU / TP | 模型 | 精度 | 128 / 2048 | 2048 / 2048 |
+|---|---|---|---:|---:|
+| 1×H100 | Llama 3.1 8B | FP8 | 21,413 | 9,462 |
+| 1×H200 | Llama 3.1 8B | FP8 | 23,102 | 11,822 |
+| 2×H100 | Llama 3.3 70B | FP8 | 5,893 | 2,786 |
+| 2×H200 | Llama 3.3 70B | FP8 | 7,467 | 3,776 |
+| 8×H100 | Llama 3.1 405B | FP8 | 4,517 | 2,217 |
+| 8×H200 | Llama 3.1 405B | FP8 | 4,715 | 2,841 |
+| 1×B200 | Llama 3.3 70B | FP4 | 9,446 | 4,528 |
+| 4×B200 | Llama 3.1 405B | FP4 | 7,178 | 4,024 |
+
+### 3.1 表头怎么读
+
+| 字段 | 含义 |
+|---|---|
+| **GPU** | 测试使用的 GPU 型号与显存；H100 80GB、H200 141GB、B200 180GB 等 |
+| **TP Size** | 张量并行（tensor parallelism）的 GPU 数：模型的一层被切到几张卡上。TP=2 表示一次模型推理要跨 2 张 GPU |
+| **ISL / OSL** | **I**nput **S**equence **L**ength / **O**utput **S**equence **L**ength：每个请求的输入 token 数 / 输出 token 数 |
+| **单元格数值** | 整机在最大负载下的**总输出 tokens/s**，只统计生成出来的 token，不统计输入 token |
+
+以这一行为例：
+
+```text
+2×H100 | Llama 3.3 70B | FP8 | 128 / 2048 | 5,893
+```
+
+它表示：
+
+- 每个请求输入 **128** 个 token、输出 **2048** 个 token；
+- 模型用 **2 张 H100** 做 TP=2；
+- 整机在最大负载下每秒输出 **5,893** 个 token；
+- 按 GPU 平均约 **2,946** tokens/s/GPU；
+- 在这个固定输出长度下，粗略折算约 **5,893 / 2048 ≈ 2.9 个请求/s**。
+
+它**不**表示：
+
+- 单个请求能拿到 5,893 tok/s；
+- 首 token 延迟（TTFT）或每 token 延迟（TPOT）；
+- 在某个线上 SLO 下的可用吞吐（goodput）。
+
+为什么 `128/128` 的数值通常比 `128/2048` 高？因为输出更短、每个请求占用的 KV cache 和 decode 步数更少，同样显存能塞下更多请求。`2048/2048` 则同时有长 prefill 和长 KV，吞吐会进一步下降。
+
+注：数字是整机总输出吞吐，不是单卡；TP=2/8 时按 GPU 平均约为 70B/2、405B/8。B200 的 FP4 与 H100 的 FP8 不是同一精度，不能直接拿来排名。这些数字还会随 TensorRT-LLM 版本、CUDA/驱动、模型权重与测量脚本变化，适合用来定数量级，不适合当成采购承诺。完整的分表（更多 GPU、模型、ISL/OSL、TP 组合）见 [TensorRT-LLM Performance Overview](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html)。
+
+几个读法：
+
+- **8B 在单卡 H100/H200 上就能到两万级**，适合高并发小模型服务；
+- **70B 需要 TP2**，整机吞吐降到 6k–7.5k，按 GPU 平均约 3k–3.7k；
+- **405B 需要 TP8**，整机吞吐约 4.5k–4.7k，按 GPU 平均只剩 560–590；
+- **输入从 128 拉到 2048**，吞吐大约减半：prefill 也要吃算力，长输入会挤占 decode 的预算；
+- **H200 相对 H100 的增益随模型变大而不同**，不能简单按显存翻倍推算吞吐。
+
+## 四、常见优化策略：能提速多少
+
+| 策略 | 做什么 | 报告提速 | 适用与注意 |
+|---|---|---|---|
+| **连续批处理**（continuous batching） | 每轮迭代重新组 batch，完成的请求立刻退出、新请求立刻加入 | Orca 在 GPT-3 175B 上比 FasterTransformer 高 **36.9×** 吞吐（同延迟）<Cite n={4} /> | 现代 serving 的默认能力；收益随并发和请求长度差异增大 |
+| **PagedAttention / KV 管理** | 把 KV cache 分页，减少碎片与重复；支持前缀共享 | vLLM 相对 HF 最高 **24×**，相对 TGI 最高 **3.5×**；论文报告相对 FasterTransformer/Orca **2–4×**（同延迟）<Cite n={[2,3]} /> | 长序列、大模型、复杂解码收益更明显 |
+| **Chunked prefill** | 把长 prefill 切成小块，和 decode 交错调度 | Sarathi-Serve 在 Mistral-7B / A100 上服务容量 **2.6×**，Falcon-180B + PP 最高 **5.6×**（对比 vLLM）<Cite n={5} /> | 主要改善 tail latency 与吞吐的平衡；不是单纯降 TTFT |
+| **P/D 分离** | prefill 与 decode 用不同 GPU/资源池，分别扩缩容 | DistServe 在满足 TTFT/TPOT 下可服务 **7.4×** 更多请求，或把 SLO 收紧 **12.6×**<Cite n={6} /> | 适合集群级部署；增加 KV 传输与调度复杂度 |
+| **量化** | FP16 → FP8 / INT8 / INT4，降权重与 KV 带宽 | GPTQ 相对 FP16 约 **3.25×**（A100）/ **4.5×**（A6000）；AWQ 在桌面/移动 GPU 上相对 HF FP16 **>3×**<Cite n={[7,8]} /> | 精度损失与任务相关；INT4 需看校准与内核支持 |
+| **投机解码** | 小 draft 模型先草拟多个 token，大模型并行验证 | 相对标准 T5X 实现 **2–3×**，输出分布不变<Cite n={9} /> | 收益取决于接受率；draft 太慢或接受率低会反噬 |
+| **FlashAttention** | IO-aware 分块注意力，减少 HBM 读写 | GPT-2 1K 序列 **3×**、Long Range Arena **2.4×**（训练端报告）<Cite n={10} /> | 主要加速注意力层与长上下文；不是端到端 serving 的固定倍数 |
+| **前缀缓存 / RadixAttention** | 复用相同前缀的 KV cache，跳过重复 prefill | SGLang 在特定多轮/Agent 工作负载上最高 **5×**（对比 Guidance/vLLM）<Cite n={11} />；v0.4 的 cache-aware 路由再提升 **1.9×**<Cite n={12} /> | 强烈依赖前缀复用率；闲聊场景收益小 |
+| **编译式引擎** | 算子融合、CUDA graphs、FP8/FP4 kernel | TensorRT-LLM 的收益体现在上面的绝对吞吐表<Cite n={1} /> | 没有通用倍数；需要针对 GPU/模型编译与调优 |
+| **张量/流水并行** | 把一层或不同层切到多卡 | 让 70B/405B 装得下、跑得动 | 通信开销会吃掉部分线性扩展；TP 越大越依赖 NVLink |
+
+这些倍数**不能直接相乘**：PagedAttention 让 batch 更大，连续批处理让 batch 动态变化，前缀缓存减少 prefill，投机解码改变 decode 的 token 数——它们作用在同一条链路上，基准也不同。论文里的「24×」是对 HF Transformers，「2–4×」是对 FasterTransformer/Orca，「36.9×」是对更老的 FasterTransformer；拿来和今天的 vLLM/SGLang 比会失真。
+
+## 五、怎么选：按显存、并发和延迟
+
+| 场景 | 建议 |
+|---|---|
+| 24 GB 单卡（4090） | 8B FP16 或 INT4；llama.cpp / vLLM 单卡本地；70B 不可行 |
+| 48 GB 单卡（L40S） | 14B FP16、30B FP8/INT4；70B INT4 很紧 |
+| 80 GB（A100/H100） | 8B 高并发；70B FP8 单卡紧，建议 TP2；405B 不可 |
+| 141 GB（H200） | 70B FP8 舒适；70B FP16 单卡紧；405B 仍需多卡 |
+| 4×B200 / 8×H100/H200 | 405B FP8（8 卡）或 FP4（4×B200）；671B MoE 需 H200 级或多机 |
+| 高并发 API | 连续批处理 + PagedAttention + 前缀缓存 + chunked prefill；vLLM / SGLang |
+| 低延迟单请求 | 投机解码、量化、编译式引擎、较小模型；TensorRT-LLM |
+| 长上下文 | FlashAttention、GQA/MLA、前缀缓存、chunked prefill |
+| 成本优先 | 路由 / 级联到小模型；见 [LLM Ensemble](/posts/llm-ensemble) |
+
+一个实用顺序是：
+
+> **先按显存选模型规模 → 再用 TP 装下 → 用连续批处理/PagedAttention 拉吞吐 → 按 SLO 加 chunked prefill 或 P/D 分离 → 最后用投机解码/量化压延迟。**
+
+## 六、常见 benchmark 与工具汇总（附入口）
+
+先分清两个词：
+
+- **Benchmark（评测基准）**：规定模型、数据集、输入/输出长度、并发场景、指标和规则。例如 MLPerf Inference 规定了 Offline / Server / SingleStream / MultiStream 四种场景。
+- **工具（tool）**：执行 benchmark 或压测的软件。例如 `trtllm-bench` 是跑 TensorRT-LLM benchmark 的 CLI，`vllm bench` 是 vLLM 的 CLI。
+
+有些名字两者兼有：MLPerf 是 benchmark suite，具体跑分要用各家实现；Artificial Analysis 是第三方 benchmark / 榜单服务。下面分成「看结果」和「自己跑」两张表。
+
+### 6.1 Benchmark / 结果榜：看别人测好的数字
+
+| Benchmark / 榜单 | 测什么 | 结果入口 | 注意 |
+|---|---|---|---|
+| **MLPerf Inference: Datacenter / Edge** | Offline / Server / SingleStream / MultiStream 下的吞吐与延迟；覆盖 LLM、视觉、推荐、语音等<Cite n={13} /> | [mlcommons.org](https://mlcommons.org/benchmarks/inference-datacenter/#results)（Datacenter） · [mlcommons.org](https://mlcommons.org/benchmarks/inference-edge/)（Edge） | Closed 同模型、Open 可换模型；提交方会深度调优，不是开箱成绩 |
+| **TensorRT-LLM Performance Overview** | H100 / H200 / B200 上 Llama 3.1 8B、Llama 3.3 70B、Llama 3.1 405B 等，按精度、TP、ISL/OSL 分表<Cite n={1} /> | [nvidia.github.io](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html)（总表） · [8B](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html#llama-3-1-8b-fp8) · [70B](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html#llama-3-3-70b-fp8) · [405B](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html#llama-3-1-405b-fp8) | TensorRT-LLM 专用；数字随版本与测量脚本变化 |
+| **vLLM Performance Dashboard** | vLLM 每个 commit 的模型 / GPU 吞吐与延迟 | [docs.vllm.ai](https://docs.vllm.ai/en/latest/benchmarking/dashboard/) | vLLM 专用；配置以 CI 脚本为准 |
+| **Artificial Analysis** | 真实 API 的 output tok/s、TTFT、价格与质量<Cite n={18} /> | [artificialanalysis.ai](https://artificialanalysis.ai/leaderboards/providers) | 不是受控硬件 benchmark，不能反推 GPU 性能 |
+| **Qwen Speed Benchmark** | Qwen3 0.6B–235B-A22B，BF16 / FP8 / GPTQ-INT8 / AWQ-INT4，SGLang vs Transformers，输入 1–129K，含显存 | [qwen.readthedocs.io](https://qwen.readthedocs.io/zh-cn/latest/getting_started/speed_benchmark.html) | NVIDIA H20 96GB、batch size 1；speed=(prompt+generation)/time，不是 max-load output throughput<Cite n={21} /> |
+| **llm-speed（众包速度榜）** | 众包、签名记录的 LLM 推理速度：decode tokens/s、TTFT、latency；suite-v1 的 chat-short / chat-long / agent-trace / concurrent-decode；覆盖消费级 GPU、Apple Silicon、hosted API<Cite n={22} /> | [llm-speed.com](https://llm-speed.com/) | 众包数据，硬件 / 后端 / 模型版本不统一；CSV 主字段 `top_decode_tps` 是 decode tokens/s，不是 max-load 聚合吞吐 |
+| **质量榜单（不是速度）** | MMLU、GPQA、GSM8K、HELM、Chatbot Arena 等 | [crfm.stanford.edu](https://crfm.stanford.edu/helm/)（HELM） · [lmarena.ai](https://lmarena.ai/)（Arena） | 只看正确率 / 偏好，不能回答「多快」 |
+
+> **口径提醒**：Qwen Speed Benchmark 的 `Speed` 是 `(prompt tokens + generation tokens) / time`，batch=1、H20 96GB；TensorRT-LLM 表是 max-load、只算 output tokens。比如 Qwen3-0.6B 的 414 tok/s 与 Llama 3.1 8B 的 21,413 tok/s 不是同一指标，不能放在一起排名<Cite n={[1,21]} />。
+
+### 6.2 工具：在自己的机器或 endpoint 上跑
+
+| 工具 | 所属 / 场景 | 测什么 | 入口 |
+|---|---|---|---|
+| **TensorRT-LLM `trtllm-bench`** | TensorRT-LLM / NVIDIA GPU | 吞吐、延迟、不同 ISL/OSL、TP、量化配置<Cite n={15} /> | [文档](https://nvidia.github.io/TensorRT-LLM/performance/perf-benchmarking.html) |
+| **vLLM `vllm bench`** | vLLM / OpenAI-compatible serving | serving / latency / throughput、TTFT/TPOT、并发与前缀缓存<Cite n={14} /> | [CLI 文档](https://docs.vllm.ai/en/latest/benchmarking/cli/) |
+| **SGLang `bench_serving` / `bench_one_batch`** | SGLang / RadixAttention | 吞吐、TTFT/TPOT、不同并发与输入长度<Cite n={20} /> | [benchmark 脚本](https://github.com/sgl-project/sglang/tree/main/benchmark) |
+| **LLMPerf** | 任意 LLM API / endpoint | 并发请求下的 inter-token latency、每请求与总生成吞吐<Cite n={16} /> | [GitHub](https://github.com/ray-project/llmperf) |
+| **NVIDIA GenAI-Perf** | Triton / NIM / OpenAI-compatible endpoint | TTFT、ITL、吞吐、并发<Cite n={17} /> | [GitHub](https://github.com/triton-inference-server/perf_analyzer/tree/main/genai-perf) |
+| **llama.cpp `llama-bench`** | 单机 / 消费级 GPU / CPU / 边缘 | pp（prefill）、tg（decode）tokens/s，不同量化与后端<Cite n={19} /> | [GitHub](https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench) |
+
+**MLPerf 怎么读**：它定义了四种负载场景——
+
+- **Offline**：所有请求同时可用，测最大吞吐；
+- **Server**：请求按 Poisson 到达，在延迟约束下测吞吐；
+- **SingleStream**：一次一个请求，测单请求延迟；
+- **MultiStream**：多路并发流，测延迟。
+
+同一个模型，Offline 和 Server 的分数不能直接比较；Closed division 用参考模型，Open division 允许换模型或重训练。看结果时要同时看 **division、scenario、精度、系统规模、提交日期**<Cite n={13} />。
+
+**怎么选**：
+
+- 比较不同 GPU / 推理框架：先看 **MLPerf Inference**；
+- 调 TensorRT-LLM / vLLM / SGLang：用各自的 **engine benchmark**；
+- 比较 API provider：用 **LLMPerf** 或 **Artificial Analysis**；
+- 单机 / 消费卡 / 端侧：用 **llama.cpp `llama-bench`**；
+- 上线前：回放自己的真实流量，报告 **TTFT p50/p95/p99、TPOT、goodput、每百万 token 成本**，而不是只看一个 tokens/s。
+
+## 七、读 benchmark 时最容易踩的坑
+
+1. **把聚合吞吐当单请求速度**：2 万 tokens/s 是整机在几百并发下的输出总量，不是单个用户的速度。
+2. **忽略 ISL/OSL**：128/2048 和 2048/2048 的吞吐差近一倍；长输入会把算力花在 prefill 上。
+3. **忽略 batch 与 SLO**：最大吞吐通常在无延迟约束、最大 batch 下测得；线上要的是满足 TTFT/TPOT 的 goodput。
+4. **混用精度与 GPU**：B200 FP4 和 H100 FP8 不是同一条件；A100 FP16 和 H100 FP8 也不能直接排名。
+5. **只看总吞吐，不看每 GPU**：TP8 的 405B 整机 4.5k，按 GPU 平均只有 565；成本和效率要按每卡或每美元算。
+6. **拿不同 baseline 的倍数相乘**：24× vs HF、3.5× vs TGI、2–4× vs FasterTransformer/Orca 是不同分母。
+7. **忽略量化/投机的质量与接受率**：INT4 可能掉点；投机解码在 draft 不准时会变慢。
+8. **忽略功耗、散热、MIG 与互联**：同样的 GPU，PCIe/SXM、NVLink、机房散热都会改变持续吞吐。
+
+## 八、延伸阅读
+
+- **站内精读**：[vLLM](/papers/vllm) —— PagedAttention 与连续批处理的系统设计
+- **站内精读**：[FlashAttention](/papers/flash-attention) —— IO-aware 注意力与长上下文
+- **站内教程**：[大模型解码](/tutorials/llm-decoding) —— 采样、KV cache 与解码流程
+- **站内博客**：[LLM Ensemble](/posts/llm-ensemble) —— 路由、级联与多模型组合如何影响成本
+
+## 小结
+
+- LLM 推理没有单一「多少 tokens/s」；必须同时说明 **GPU、模型、精度、TP、ISL/OSL、batch、SLO、框架**。
+- 显存先决定「能不能跑」：8B 单卡、70B 通常 TP2、405B 通常 TP8 或 4×B200 FP4。
+- TensorRT-LLM 官方数据给出的量级是：8B 单卡两万级、70B 双卡六千到七千、405B 八卡四千五到四千七（最大负载、整机输出吞吐）<Cite n={1} />。
+- 优化策略里，**连续批处理 / PagedAttention / 量化 / 投机解码 / chunked prefill / P/D 分离**是收益最大的几类；论文报告从 2× 到数十倍不等，但都依赖 workload 与 baseline。
+- 最终要在自己的 **输入/输出长度、并发、SLO、模型精度** 上压测；别人的 benchmark 只能帮你定数量级，不能替你选型。
+
+## 参考资料
+
+<References>
+1. NVIDIA. *TensorRT-LLM Performance Overview*. [nvidia.github.io/TensorRT-LLM/performance/perf-overview.html](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html). —— H100/H200/B200 上 Llama 3.1 8B、Llama 3.3 70B、Llama 3.1 405B 等模型的整机输出吞吐与测试条件。
+2. vLLM Team. *vLLM: Easy, Fast, and Cheap LLM Serving with PagedAttention*. [blog.vllm.ai/2023/06/20/vllm.html](https://blog.vllm.ai/2023/06/20/vllm.html). —— PagedAttention、24× vs HF、3.5× vs TGI 与 KV 内存浪费数据。
+3. Kwon, W., Li, Z., Zhuang, S., et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*. SOSP 2023. arXiv:2309.06180. [arxiv.org/abs/2309.06180](https://arxiv.org/abs/2309.06180). —— vLLM 论文：相对 FasterTransformer/Orca 的 2–4× 同延迟吞吐。
+4. Yu, G.-I., Jeong, J. S., Kim, G.-W., Kim, S., Chun, B.-G. (2022). *Orca: A Distributed Serving System for Transformer-Based Generative Models*. OSDI 2022. [usenix.org/conference/osdi22/presentation/yu](https://www.usenix.org/conference/osdi22/presentation/yu). —— iteration-level scheduling / 连续批处理，GPT-3 175B 上 36.9× 吞吐。
+5. Agrawal, A., Kedia, N., Panwar, A., et al. (2024). *Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve*. arXiv:2403.02310. [arxiv.org/abs/2403.02310](https://arxiv.org/abs/2403.02310). —— chunked prefill 与 stall-free scheduling，2.6×/5.6× 服务容量。
+6. Zhong, Y., Liu, S., Chen, J., et al. (2024). *DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving*. arXiv:2401.09670. [arxiv.org/abs/2401.09670](https://arxiv.org/abs/2401.09670). —— P/D 分离、TTFT/TPOT 约束与 7.4×/12.6× 结果。
+7. Frantar, E., Ashkboos, S., Hoefler, T., Alistarh, D. (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*. ICLR 2023. arXiv:2210.17323. [arxiv.org/abs/2210.17323](https://arxiv.org/abs/2210.17323). —— 4-bit 权重量化与 A100/A6000 上的 3.25×/4.5× 端到端加速。
+8. Lin, J., Tang, J., Tang, H., et al. (2024). *AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration*. MLSys 2024. arXiv:2306.00978. [arxiv.org/abs/2306.00978](https://arxiv.org/abs/2306.00978). —— 4-bit 权重量化与相对 HF FP16 的 3×+ 加速。
+9. Leviathan, Y., Kalman, M., Matias, Y. (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023. arXiv:2211.17192. [arxiv.org/abs/2211.17192](https://arxiv.org/abs/2211.17192). —— 投机解码的 2–3× 加速与输出分布不变性。
+10. Dao, T., Fu, D. Y., Ermon, S., Rudra, A., Ré, C. (2022). *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness*. NeurIPS 2022. arXiv:2205.14135. [arxiv.org/abs/2205.14135](https://arxiv.org/abs/2205.14135). —— IO-aware 精确注意力，GPT-2 1K 与 LRA 的 3×/2.4× 训练加速。
+11. Zheng, L., Yin, L., Xie, Z., et al. (2024). *Fast and Expressive LLM Inference with RadixAttention and SGLang*. [lmsys.org/blog/2024-01-17-sglang](https://lmsys.org/blog/2024-01-17-sglang/). —— RadixAttention 前缀复用与最高 5× 吞吐。
+12. SGLang Team. *SGLang v0.4: Zero-Overhead Batch Scheduler, Cache-Aware Load Balancer, Faster Structured Outputs*. [lmsys.org/blog/2024-12-04-sglang-v0-4](https://lmsys.org/blog/2024-12-04-sglang-v0-4/). —— cache-aware 路由 1.9×、调度器 1.1× 等更新。
+13. MLCommons. *MLPerf Inference: Datacenter*. [mlcommons.org/benchmarks/inference-datacenter](https://mlcommons.org/benchmarks/inference-datacenter/). Edge 版本见 [mlcommons.org/benchmarks/inference-edge](https://mlcommons.org/benchmarks/inference-edge/). —— MLPerf 的 Offline / Server / SingleStream / MultiStream 场景、指标、Closed/Open division 与提交规则。
+14. vLLM Team. *Benchmark Suites*. [docs.vllm.ai/en/latest/benchmarking](https://docs.vllm.ai/en/latest/benchmarking/). —— `vllm bench`、参数扫描与 Performance Dashboard。
+15. NVIDIA. *TensorRT-LLM Benchmarking（trtllm-bench）*. [nvidia.github.io/TensorRT-LLM/performance/perf-benchmarking.html](https://nvidia.github.io/TensorRT-LLM/performance/perf-benchmarking.html). —— `trtllm-bench` 的吞吐/延迟测试流程与可复现性配置。
+16. Ray Project. *LLMPerf*. [github.com/ray-project/llmperf](https://github.com/ray-project/llmperf). —— 并发请求下的 inter-token latency、生成吞吐与 API provider 压测。
+17. NVIDIA. *GenAI-Perf*. [github.com/triton-inference-server/perf_analyzer/tree/main/genai-perf](https://github.com/triton-inference-server/perf_analyzer/tree/main/genai-perf). —— 面向生成式 AI endpoint 的 TTFT、ITL、吞吐与并发测试。
+18. Artificial Analysis. [artificialanalysis.ai](https://artificialanalysis.ai/). —— 模型 / provider 的速度、TTFT、价格与质量独立横评。
+19. ggml-org. *llama.cpp `llama-bench`*. [github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench](https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench). —— 本地 CPU/GPU 的 prefill（pp）与 decode（tg）tokens/s 测试。
+20. SGLang Project. *SGLang Benchmark*. [github.com/sgl-project/sglang/tree/main/benchmark](https://github.com/sgl-project/sglang/tree/main/benchmark). —— `bench_serving`、`bench_one_batch` 等吞吐/延迟测试脚本。
+21. Qwen Team. *效率评估（Speed Benchmark）*. [qwen.readthedocs.io/zh-cn/latest/getting_started/speed_benchmark.html](https://qwen.readthedocs.io/zh-cn/latest/getting_started/speed_benchmark.html). —— Qwen3 0.6B–235B 在 NVIDIA H20 96GB 上的 tokens/s 与显存；batch=1、speed=(prompt+generation)/time，SGLang / Transformers 与多种精度对比。
+22. llmspeed. *llm-speed*. [llm-speed.com](https://llm-speed.com/). —— 众包、密码学签名的 LLM 推理速度记录；suite-v1 workload、decode tokens/s、TTFT、latency；覆盖消费级 GPU、Apple Silicon 与 hosted API。
+</References>

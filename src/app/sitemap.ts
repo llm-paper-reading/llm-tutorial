@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { tutorials } from "@/lib/tutorials";
+import { tutorialSections } from "@/lib/tutorial-sections";
 import { SITE_URL } from "@/lib/site";
 import { papers } from "@/lib/papers";
 import { reports } from "@/lib/posts";
@@ -29,6 +30,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     changeFrequency: "monthly" as const,
     priority: 0.8,
   }));
+  const tutorialSectionEntries = tutorialSections
+    .filter((section) => !section.href)
+    .map((section) => ({
+      url: `${SITE_URL}/tutorials/sections/${section.slug}`,
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    }));
   const paperIndex = {
     url: `${SITE_URL}/papers`,
     changeFrequency: "weekly" as const,
@@ -54,6 +62,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     about,
     resources,
     ...tutorialEntries,
+    ...tutorialSectionEntries,
     paperIndex,
     ...paperEntries,
     frontierIndex,

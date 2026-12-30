@@ -23,7 +23,55 @@ function noise(seed: number) {
 const sx = (x: number) => PAD + ((x - X_MIN) / (X_MAX - X_MIN)) * (W - 2 * PAD);
 const sy = (y: number) => H - PAD - y * (H - 2 * PAD); // y ∈ [0,1]
 
-const NPTS = 40; // 每条曲线采样点数
+const NPTS = 200; // 平均曲线的采样点数
+const SPLITS = 6; // 每棵「树」的切分次数；7 个叶子，画出来是粗阶梯
+
+type Tree = {
+  splits: number[];
+  values: number[];
+};
+
+const clamp01 = (y: number) => Math.max(0.02, Math.min(0.98, y));
+
+// 生成一棵「回归树」：随机阈值把 [0,1] 切成若干段，每段输出一个常数。
+// 这正是回归树的预测形态——分段常数，而不是平滑曲线。
+function makeTree(seed: number): Tree {
+  const splits = Array.from({ length: SPLITS }, (_, j) =>
+    0.1 + 0.8 * (0.5 + 0.5 * noise(seed * 997 + j * 31 + 5))
+  ).sort((a, b) => a - b);
+
+  const values = Array.from({ length: SPLITS + 1 }, (_, j) => {
+    const left = j === 0 ? 0 : splits[j - 1];
+    const right = j === SPLITS ? 1 : splits[j];
+    const eps = noise(seed * 2003 + j * 19 + 11) * 0.26;
+    return clamp01(trueFn((left + right) / 2) + eps);
+  });
+
+  return { splits, values };
+}
+
+function predict(tree: Tree, x: number) {
+  const leaf = tree.splits.findIndex((threshold) => x < threshold);
+  return tree.values[leaf === -1 ? tree.values.length - 1 : leaf];
+}
+
+// 回归树的折线：区间内水平，跨过阈值时竖直跳变。
+function stepPath(tree: Tree) {
+  let d = `M ${sx(0)},${sy(tree.values[0])}`;
+  tree.splits.forEach((threshold, i) => {
+    d += ` H ${sx(threshold)} V ${sy(tree.values[i + 1])}`;
+  });
+  return `${d} H ${sx(1)}`;
+}
+
+// 多棵树平均后也是一条阶梯；用密集采样近似它的跳变位置。
+function sampledStepPath(xs: number[], ys: number[]) {
+  let d = `M ${sx(xs[0])},${sy(ys[0])}`;
+  for (let i = 1; i < xs.length; i++) {
+    d += ` H ${sx(xs[i])} V ${sy(ys[i])}`;
+  }
+  return d;
+}
 
 /**
  * 集成学习浏览器:每棵「树」是对真实曲线的一个带噪声的粗糙估计(高方差)。
@@ -35,34 +83,26 @@ export default function EnsembleExplorer() {
   const { treePaths, avgPath, avgErr } = useMemo(() => {
     const xs = Array.from({ length: NPTS }, (_, i) => X_MIN + (i / (NPTS - 1)) * (X_MAX - X_MIN));
 
-    // 每棵树:真实值 + 该树特有的噪声(用阶梯式扰动模拟决策树的高方差)
-    const trees: number[][] = [];
-    for (let t = 0; t < n; t++) {
-      const preds = xs.map((x, i) => {
-        // 阶梯扰动:同一「区间」内共享噪声,模拟树的分段常数预测
-        const bucket = Math.floor(x * 6);
-        const eps = noise(t * 100 + bucket * 7 + 1) * 0.28;
-        return Math.max(0.02, Math.min(0.98, trueFn(x) + eps));
-      });
-      trees.push(preds);
-    }
+    // 每棵树都有自己的随机阈值与叶子常数：都是分段常数预测（回归树）。
+    const trees = Array.from({ length: n }, (_, t) => makeTree(t));
 
     // 平均预测
-    const avg = xs.map((_, i) => trees.reduce((s, tr) => s + tr[i], 0) / n);
-
-    const toPath = (ys: number[]) =>
-      "M" + xs.map((x, i) => `${sx(x)},${sy(ys[i])}`).join(" L");
+    const avg = xs.map(
+      (x) => trees.reduce((sum, tree) => sum + predict(tree, x), 0) / n
+    );
 
     // 平均曲线与真实曲线的均方根误差
     const err = Math.sqrt(
-      xs.reduce((s, x, i) => s + (avg[i] - trueFn(x)) ** 2, 0) / NPTS
+      xs.reduce((sum, x, i) => sum + (avg[i] - trueFn(x)) ** 2, 0) / NPTS
     );
 
     // 最多画 12 条细灰线,避免太乱
     const shown = trees.slice(0, 12);
+    const treePaths = shown.map((tree) => stepPath(tree));
     return {
-      treePaths: shown.map(toPath),
-      avgPath: toPath(avg),
+      treePaths,
+      // N=1 时平均线就是第一棵树本身；N>1 用密集采样画出平均后的阶梯
+      avgPath: n === 1 ? treePaths[0] : sampledStepPath(xs, avg),
       avgErr: err,
     };
   }, [n]);

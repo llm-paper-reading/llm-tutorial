@@ -36,7 +36,7 @@ $$
 <figure className="my-6">
   <img src="./fig1-problem.svg" alt="外生变量预测场景：左侧内生变量 x(1) 与多条外生变量 z(1)…z(C) 一起输入 forecaster；中间展示缺失值、频率不匹配、时间错位、长度不一致四类现实问题；右侧为 TimeXer 与基线在五个电价市场上的表现" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">外生变量预测的现实困难（缺失、频率不一致、时间错位、长度不一致）与 TimeXer 在五个电价市场上的表现</span>
+    <span className="figure-caption-main">图 1：外生变量预测的现实困难（缺失、频率不一致、时间错位、长度不一致）与 TimeXer 在五个电价市场上的表现</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables</em>, Figure 1（arXiv:2402.19072）</span>
   </figcaption>
 </figure>
@@ -94,7 +94,7 @@ $$
 <figure className="my-6">
   <img src="./fig2-architecture.svg" alt="TimeXer 架构：(a) 内生序列切成 patch 并加全局 token；(b) 外生序列压成 variate token；(c) 内生 patch 与全局 token 做 patch-wise self-attention；(d) 全局 token 与外生 variate token 做 variate-wise cross-attention" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TimeXer 的两种粒度与两条注意力：内生 patch 做时序 self-attention，外生 variate token 通过全局 token 做 cross-attention 进入内生表示</span>
+    <span className="figure-caption-main">图 2：TimeXer 的两种粒度与两条注意力：内生 patch 做时序 self-attention，外生 variate token 通过全局 token 做 cross-attention 进入内生表示</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables</em>, Figure 2（arXiv:2402.19072）</span>
   </figcaption>
 </figure>
@@ -169,7 +169,7 @@ TimeXer 还能直接做普通多变量预测。做法是 channel independence：
 <figure className="my-6">
   <img src="./fig4-scalability.png" alt="大规模外生预测：左图为全球气象站分布，中图为内生站点与周围 3×3 网格、每格 4 个外生变量的示意，右图为 TimeXer 0.200 MSE 优于 iTransformer 0.207、PatchTST 0.208、DLinear 0.212、RLinear 0.216" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">大规模气象预测：3,850 个站点、36 条外生变量、内外生频率不一致；TimeXer 的 MSE 最低（0.200）</span>
+    <span className="figure-caption-main">图 3：大规模气象预测：3,850 个站点、36 条外生变量、内外生频率不一致；TimeXer 的 MSE 最低（0.200）</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables</em>, Figure 4（arXiv:2402.19072）</span>
   </figcaption>
 </figure>
@@ -183,7 +183,7 @@ cross-attention 的注意力权重可以直接看：论文在 Weather 上可视�
 <figure className="my-6">
   <img src="./fig5-analysis.svg" alt="TimeXer 分析：左侧为注意力热图与高/低注意力的外生序列（CO2 浓度、Air Density、Maximum Wind Velocity），右侧为 ECL 320 个外生变量下各模型的显存与训练时间气泡图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：cross-attention 学会区分外生变量，形状更相似、物理上更相关的变量获得更高权重；右：变量数很多时 TimeXer 的显存优于 iTransformer/PatchTST/Crossformer</span>
+    <span className="figure-caption-main">图 4：左：cross-attention 学会区分外生变量，形状更相似、物理上更相关的变量获得更高权重；右：变量数很多时 TimeXer 的显存优于 iTransformer/PatchTST/Crossformer</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables</em>, Figure 5（arXiv:2402.19072）</span>
   </figcaption>
 </figure>

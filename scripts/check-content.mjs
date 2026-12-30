@@ -30,10 +30,17 @@ function listDirs(dir) {
   return readdirSync(dir).filter((name) => statSync(path.join(dir, name)).isDirectory());
 }
 
-// 1. 论文 meta：必填字段、标签数量与注册情况
+// 1. 论文 meta 与 FAQ：必填字段、标签数量与注册情况、FAQ 文件与注册
 const keywordsFile = path.join(root, "src", "lib", "paper-tags.ts");
 const keywords = new Set(
   [...read(keywordsFile).matchAll(/name:\s*"([^"]+)"/g)].map((match) => match[1]),
+);
+const paperFaqFile = path.join(root, "src", "lib", "paper-faq.ts");
+const paperFaqRegistry = read(paperFaqFile);
+// 教程章节主页是动态路由，不存在对应目录；从注册表读取合法 slug。
+const sectionsFile = path.join(root, "src", "lib", "tutorial-sections.ts");
+const sectionSlugs = new Set(
+  [...read(sectionsFile).matchAll(/slug:\s*"([^"]+)"/g)].map((match) => match[1]),
 );
 const requiredFields = ["slug", "title", "desc", "tags", "icon", "authors", "year", "sourceUrl"];
 
@@ -54,6 +61,20 @@ for (const slug of listDirs(papersDir)) {
     fail(`papers/${slug}: slug "${slugMatch[1]}" 与目录名不一致`);
   }
   readingSlugs.add(slugMatch[1]);
+
+  const faqFile = path.join(papersDir, slug, "faq.ts");
+  if (!existsSync(faqFile)) {
+    fail(`papers/${slug}: 缺少 faq.ts（论文 FAQ 为必填）`);
+  } else {
+    const faqItems = (read(faqFile).match(/^\s*["']?id["']?\s*:/gm) ?? []).length;
+    if (faqItems < 5) {
+      fail(`papers/${slug}: faq.ts 只有 ${faqItems} 个问答，至少需要 5 个`);
+    }
+  }
+  const escapedSlug = slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!new RegExp(`"${escapedSlug}"\\s*:`).test(paperFaqRegistry)) {
+    fail(`papers/${slug}: 未在 src/lib/paper-faq.ts 的 paperFAQBySlug 中注册`);
+  }
 
   for (const field of requiredFields) {
     if (!new RegExp(`${field}:\\s*`).test(meta)) {
@@ -140,6 +161,13 @@ for (const file of mdxFiles) {
 
   for (const match of content.matchAll(/\]\((\/(?:papers|posts|tutorials)\/[^)#\s]+)/g)) {
     const href = match[1].split("?")[0].replace(/\/$/, "");
+    if (href.startsWith("/tutorials/sections/")) {
+      const sectionSlug = href.slice("/tutorials/sections/".length);
+      if (!sectionSlugs.has(sectionSlug)) {
+        warn(`${relative}: 站内链接目标不存在 ${match[1]}`);
+      }
+      continue;
+    }
     const target = path.join(appDir, href);
     if (!existsSync(target)) {
       warn(`${relative}: 站内链接目标不存在 ${match[1]}`);

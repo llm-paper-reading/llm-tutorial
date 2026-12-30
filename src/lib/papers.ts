@@ -63,6 +63,13 @@ import viduS3 from "@/app/papers/vidu-s3/meta";
 import llama3 from "@/app/papers/llama3/meta";
 import gpt3 from "@/app/papers/gpt3/meta";
 import flashAttention from "@/app/papers/flash-attention/meta";
+import flashAttention3 from "@/app/papers/flash-attention-3/meta";
+import flashInfer from "@/app/papers/flashinfer/meta";
+import tvm from "@/app/papers/tvm/meta";
+import tileLang from "@/app/papers/tilelang/meta";
+import flashMLA from "@/app/papers/flashmla/meta";
+import deepGEMM from "@/app/papers/deepgemm/meta";
+import medusa from "@/app/papers/medusa/meta";
 import scalingLaws from "@/app/papers/scaling-laws/meta";
 import constitutionalAI from "@/app/papers/constitutional-ai/meta";
 import chainOfThought from "@/app/papers/chain-of-thought/meta";
@@ -103,6 +110,7 @@ import moirai2 from "@/app/papers/moirai-2/meta";
 import malles from "@/app/papers/malles/meta";
 import cdlf from "@/app/papers/cdlf/meta";
 import tmaml from "@/app/papers/tmaml/meta";
+import xgboost from "@/app/papers/xgboost/meta";
 
 export interface Paper {
   slug: string;
@@ -125,6 +133,8 @@ export interface Paper {
    * 如 DeepSeek-V3 同时是「MoE 架构」「注意力机制」「高效训练」。
    */
   tags: string[];
+  /** 额外搜索关键词（不展示，只进入 Pagefind 索引，用于缩写、别名等正文术语） */
+  searchKeywords?: string[];
   /** 图标（emoji），用于列表与侧边栏视觉区分 */
   icon: string;
   // —— 论文元信息（教程不需要这些） ——
@@ -203,6 +213,13 @@ export const papers: Paper[] = [
   viduS3,
   scalingLaws,
   flashAttention,
+  flashAttention3,
+  flashInfer,
+  tvm,
+  tileLang,
+  flashMLA,
+  deepGEMM,
+  medusa,
   chainOfThought,
   gpt3,
   instructgpt,
@@ -244,6 +261,7 @@ export const papers: Paper[] = [
   malles,
   cdlf,
   tmaml,
+  xgboost,
 ];
 
 /** 所有出现过的 keyword（保持注册表中的出现顺序）。 */
@@ -277,6 +295,13 @@ export function getArxivId(arxivUrl?: string) {
   if (!arxivUrl) return null;
   const match = arxivUrl.match(/arxiv\.org\/(?:abs|pdf)\/([^/?#]+)/i);
   return match?.[1]?.replace(/\.pdf$/i, "") ?? null;
+}
+
+/** 展示会议/年份；若 venue 已经包含年份，避免重复成「ICML 2024 · 2024」。 */
+export function formatPaperVenue(p: Pick<Paper, "venue" | "year">): string {
+  const year = String(p.year);
+  if (p.venue && p.venue.includes(year)) return p.venue;
+  return [p.venue, p.year].filter(Boolean).join(" · ");
 }
 
 /** 发表年月（YYYY-MM）：优先首次发布日期；否则用 date 字段或从 arXiv 编号解析；都不行回退 `${year}-01`。 */

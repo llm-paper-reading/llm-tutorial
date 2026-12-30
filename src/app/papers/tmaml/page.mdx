@@ -54,7 +54,7 @@ $$
 <figure className="my-6">
   <img src="./fig1-framework.svg" alt="TMAML 框架：左侧元窗口在序列上滑动，前 K×H 为 support、最后 H 为 query；中间内层在 support 上做 M 步梯度更新、外层在 query 上更新元参数；右侧元测试在新序列上 support 微调后预测 query" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TMAML 的元任务构造与训练/测试流程（图中以 K=2 为例）：元窗口前 K×H 段为 support、最后 H 段为 query；内层在 support 上适应，外层用 query 损失更新元参数</span>
+    <span className="figure-caption-main">图 1：TMAML 的元任务构造与训练/测试流程（图中以 K=2 为例）：元窗口前 K×H 段为 support、最后 H 段为 query；内层在 support 上适应，外层用 query 损失更新元参数</span>
     <span className="figure-caption-source">图源：Janssens, Bogaert & Van den Poel, <em>TMAML: Temporal Model-Agnostic Meta-Learning for Cold-Start Time Series Forecasting</em>（arXiv:2610.04547）Figure 1</span>
   </figcaption>
 </figure>
@@ -149,7 +149,7 @@ WQL 按序列等权平均，避免长序列主导；MACE 本质上是池化统�
 <figure className="my-6">
   <img src="./fig2-wql-mace.svg" alt="三个数据集上 WQL 与 MACE 随 K 变化的曲线：上排 WQL 越低越好，下排 MACE 越低越好；TMAML 在 Favorita 与 Electricity 上明显优于 ERM，在 M5 上与 ERM 接近，朴素基线在部分 WQL 点更优但校准较差" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">WQL（上）与 MACE（下）随 support 窗口数 K 的变化：左到右为 Favorita、M5、Electricity，阴影为 95% bootstrap 置信区间</span>
+    <span className="figure-caption-main">图 2：WQL（上）与 MACE（下）随 support 窗口数 K 的变化：左到右为 Favorita、M5、Electricity，阴影为 95% bootstrap 置信区间</span>
     <span className="figure-caption-source">图源：Janssens, Bogaert & Van den Poel, <em>TMAML: Temporal Model-Agnostic Meta-Learning for Cold-Start Time Series Forecasting</em>（arXiv:2610.04547）Figure 2</span>
   </figcaption>
 </figure>

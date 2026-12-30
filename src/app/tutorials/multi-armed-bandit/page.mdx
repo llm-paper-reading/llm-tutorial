@@ -16,7 +16,7 @@ export const metadata = tutorialMetadata("multi-armed-bandit");
 
 > 📚 **术语**：每台机器叫一个**臂（arm）**，拉一次叫一个**动作（action）** $a\in\{1,\dots,K\}$，拉到的奖金叫**奖励（reward）** $r$。第 $k$ 臂的奖励服从某个固定分布，其**期望**记作 $\mu_k$ 或 $q_*(a)$。**最优臂** $\mu_*=\max_k \mu_k$，它对应的动作记作 $a^*$。
 
-## 问题的数学化：后悔值（regret）
+## 一、问题的数学化：后悔值（regret）
 
 直接说「赚最多」不够精确，因为奖励是随机的。我们用一个更干净的标准来衡量策略好坏——**后悔值（regret）**：
 
@@ -36,7 +36,7 @@ $$
 
 > 💡 **为什么用后悔值而不是总奖励？** 因为不同问题的 $\mu_*$ 不同（有的机器台台大方，有的台台吝啬），直接比总奖励跨问题不可比；后悔值扣掉了「问题本身天花板」，$\rho/T\to 0$ 是个**与问题无关**的渐近最优标准。
 
-## 动作价值估计：增量式样本均值
+## 二、动作价值估计：增量式样本均值
 
 想拉最优臂，先得估计每臂「平均能拿多少」——这就是**动作价值（action-value）** $Q(a)\approx \mu_a$。最朴素的估计是**样本均值**：把拉过臂 $a$ 的所有奖励求平均。
 
@@ -87,7 +87,7 @@ print(f"拉了 {N} 次, 估计中奖率 = {Q:.3f}(真值 {true_mu})")
 print("-> 增量式公式与一次性求平均完全等价, 但只存两个数")
 `} />
 
-## 基线策略：贪心与 ε-贪心
+## 三、基线策略：贪心与 ε-贪心
 
 有了 $Q(a)$，最直白的策略是**贪心（greedy）**：每步拉 $Q$ 最大的臂，$A_t = \arg\max_a Q_t(a)$。问题很明显——它**完全利用、零探索**。若开局运气差，最优臂头几次没中、估计偏低，贪心就再也不碰它了，永远卡在次优臂。这叫**锁定（lock-in）陷阱**。
 
@@ -109,7 +109,7 @@ $$
 
 <BanditExplorer />
 
-### ε 的三种衰减策略
+### 3.1 ε 的三种衰减策略
 
 常数 ε 是线性后悔的根源。要让后悔降到 $O(\log T)$，得让探索率**随时间衰减**，使得「学准之后不再浪费」。三种常见衰减：
 
@@ -119,7 +119,7 @@ $$
 
 > ⚠️ 工程上，**ε-decay（如 $\varepsilon_t = \max(\varepsilon_{\min},\, \varepsilon_0 \cdot \beta^t)$ 或线性衰减到 $\varepsilon_{\min}$）** 是 [DQN](/tutorials/dqn)、Atari 实战里最常用的折中：前期多探索、后期多利用，又比理论最优衰减好调参。
 
-## UCB：乐观面对不确定性
+## 四、UCB：乐观面对不确定性
 
 ε-贪心的探索是**盲目**的——随机挑一台，不管它是「没试够、还拿不准」还是「已知很差、试了多次都低」。后者明显不值得再试。**上置信界（Upper Confidence Bound, UCB）** 换个思路：**乐观面对不确定性**——给每臂的估计值加一个「不确定性奖励」，专挑那些**没试够**的臂<Cite n={3} />。
 
@@ -166,7 +166,7 @@ print(f"UCB 把绝大多数尝试集中到第 {int(N.argmax())} 台(真实最好
 print("-> 不靠随机,而是靠'越没把握越想试'把最优臂找出来")
 `} />
 
-### UCB 的直觉：Hoeffding 不等式
+### 4.1 UCB 的直觉：Hoeffding 不等式
 
 为什么偏偏是 $\sqrt{\ln t/N}$ 这个形式？它来自 **Hoeffding 不等式**：对有界随机变量，$Q_t(a)$ 作为 $\mu_a$ 的样本均值估计，其误差超过 $\epsilon$ 的概率满足<Cite n={3} />
 
@@ -176,7 +176,7 @@ $$
 
 令这个概率上限等于 $1/t^c$（即「我愿意容忍每步 $1/t^c$ 的犯错概率」），解出 $\epsilon = \sqrt{\tfrac{c\ln t}{2N_t(a)}}$。也就是说：**探索项 $c\sqrt{\ln t/N_t(a)}$ 是「真实价值可能比我估计的高多少」的一个置信上界。** 选 argmax（Q + 置信上界） = 「在乐观假设下选最好的」——这就是「乐观面对不确定性（optimism in the face of uncertainty）」这个 RL 名言的来历，它也是 model-based RL、Montezuma's Revenge 探索等更高级方法的同一灵魂。
 
-## Thompson sampling：贝叶斯概率匹配
+## 五、Thompson sampling：贝叶斯概率匹配
 
 **Thompson sampling（汤普森采样）** 是第三条路，干脆**贝叶斯**到底：给每臂的未知中奖率 $\theta_k$ 维护一个**后验分布**，每步从各臂后验里**各采一个样本**，选采样值最大的那台<Cite n={5} />。
 
@@ -222,12 +222,12 @@ Thompson 采样教程（Russo et al.）里有一张经典对比图：三臂 Bern
   <img src="./ts-greedy.png" alt="贪心算法在三臂 Bernoulli bandit 上的动作选择概率：横轴为时间步，纵轴为各动作被选中的仿真比例；贪心算法可能因早期运气被锁死在次优动作上，未能收敛到最优臂 1" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <img src="./ts-thompson.png" alt="Thompson 采样在同一三臂问题上的动作选择概率：早期三个臂都有相当的选择比例（后验不确定性驱动探索），随数据积累后验收窄，选择概率逐渐集中到最优臂 1" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="sm:col-span-2 mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Thompson 采样在同一三臂问题上的动作选择概率：早期三个臂都有相当的选择比例（后验不确定性驱动探索），随数据积累后验收窄，选择概率逐渐集中到最优臂 1</span>
+    <span className="figure-caption-main">图 1：Thompson 采样在同一三臂问题上的动作选择概率：早期三个臂都有相当的选择比例（后验不确定性驱动探索），随数据积累后验收窄，选择概率逐渐集中到最优臂 1</span>
     <span className="figure-caption-source">图源：Russo et al., <em>A Tutorial on Thompson Sampling</em>(arXiv:1707.02038)Figure 3.1(a)(b)</span>
   </figcaption>
 </figure>
 
-## 三策略对比：后悔曲线
+## 六、三策略对比：后悔曲线
 
 把三种策略放一起，看它们在**同一 4 臂问题**上的臂选择分布如何随步数演化：
 
@@ -246,15 +246,15 @@ Thompson 采样教程（Russo et al.）里有一张经典对比图：三臂 Bern
 
 > 💡 **三者一句话总结**：ε-贪心靠**盲目随机**（均匀撒网，会浪费在已知很差的臂上）；UCB 靠**乐观上界**（确定性，「越没把握越想试」）；Thompson 靠**后验采样**（随机，「概率匹配」）。三者渐近后悔同阶，但 Thompson 无需调参、且天然延伸到上下文/连续分布，实战中常是首选。
 
-## 渐近下界：为什么 $O(\log T)$ 不可改进
+## 七、渐近下界：为什么 $O(\log T)$ 不可改进
 
 上面反复出现「UCB / Thompson 渐近 $O(\log T)$、渐近最优」的说法。但「最优」凭什么？有没有可能存在更聪明的策略做到 $O(\sqrt{\log T})$ 甚至 $O(1)$？**Lai-Robbins 下界**（Lai & Robbins 1985 [14]）给出了否定的回答：对一类广泛的策略（consistent 策略），对数后悔是**信息论的硬下界**，再聪明也压不下去<Cite n={14} />。这一节把这个下界讲清楚——它是上面所有「$O(\log T)$ 最优」论断的根。
 
-### consistent 策略：有资格谈渐近最优的门槛
+### 7.1 consistent 策略：有资格谈渐近最优的门槛
 
 下界只约束一类「合理」的策略——**consistent（一致）策略**：对任意带正 gap 的 bandit，其后悔满足 $R_T = o(T^p),\ \forall p>0$（即后悔亚多项式，比任何正次幂都慢）。ε-贪心（线性后悔）不在此列；UCB、Thompson、KL-UCB 都在此列。下界说的是：**只要是 consistent 策略，后悔就至少对数增长**——想低于 $O(\log T)$，只能放弃 consistency（在某个问题上付多项式后悔）。
 
-### Lai-Robbins 定理：KL 在分母
+### 7.2 Lai-Robbins 定理：KL 在分母
 
 **定理（Lai-Robbins 1985 [14]）**：对单参数指数族奖励分布（伯努利、高斯等），任意 consistent 策略满足
 
@@ -266,7 +266,7 @@ $$
 
 **换测度论证**（为何是这个形式）：假设某策略拉次优臂 $a$ 的次数 $E[N_a(T)]\ll \log T/D(\mu_a\|\mu_*)$。考虑一个「换测度」的平行世界——把臂 $a$ 的均值从 $\mu_a$ 换成 $\mu_*$（在那里 $a$ 是最优臂）。两世界的奖励分布在拉臂 $a$ 时的 KL 是 $D(\mu_a\|\mu_*)$；由信息论不等式，采样次数远小于 $\log T/D$ 时，两世界的观测**统计上不可区分**。于是在原世界几乎不拉 $a$ 的策略，在平行世界也几乎不拉 $a$——但在那里 $a$ 是最优臂，不拉 $a$ 必付**线性**后悔，违背 consistency。故 consistent 要求 $E[N_a(T)]\gtrsim \log T/D(\mu_a\|\mu_*)$，每次拉 $a$ 付 $\Delta_a$，来自 $a$ 的后悔 $\gtrsim \Delta_a\log T/D(\mu_a\|\mu_*)$，求和即得下界。
 
-### KL-UCB 与 Thompson：达到下界的渐近最优算法
+### 7.3 KL-UCB 与 Thompson：达到下界的渐近最优算法
 
 下界常数 $C_{LR}=\sum_{a:\Delta>0}\Delta_a/D(\mu_a\|\mu_*)$ 是渐近最优的「靶心」。哪些算法能打中？
 
@@ -276,7 +276,7 @@ $$
 
 UCB1 的松来自 Hoeffding 界用 $\sqrt{}$ 近似 KL（对小 gap,$D(\mu_a\|\mu_*)\approx\Delta_a^2/2\sigma^2$，而 Hoeffding 给 $\Delta_a^2/2$，损失了分布形状信息）。KL-UCB 直接用 KL，把这层浪费省掉。
 
-### 与 gap-dependent 有限步下界的关系
+### 7.4 与 gap-dependent 有限步下界的关系
 
 另一条经典下界是 **gap-dependent 有限步下界**：$R_T\ge c\sum_{a:\Delta>0}\frac{\ln T}{\Delta_a}$（常数 $c$ 量级）。它与 Lai-Robbins 同源——小 gap 时 $D\approx\Delta^2/2$，故 $\Delta/D\approx 2/\Delta$，两形式同阶；但 Lai-Robbins 用 KL（紧、渐近、指数族），gap-dependent 用 $1/\Delta$（简单、有限步、常数松）。注意与「纯探索」小节的 $1/\Delta^2$ 法则区分：那里是 best-arm identification 的样本复杂度（要确认最优，需 $1/\Delta^2$ 量级样本），这里是后悔最小化的累积代价（$1/\Delta$ 量级）——目标不同，标度不同。
 
@@ -417,7 +417,7 @@ print("    - Thompson sampling: 后验采样渐近达下界")
 print("    - UCB1 (Auer 2002): Hoeffding 界松, 非渐近最优但有限步有保证")
 `} title="Lai-Robbins 渐近下界: 为什么 O(log T) 不可改进 (KL 分母 + 换测度 + UCB1 vs KL-UCB 对照)" />
 
-## 进阶一：梯度老虎机（gradient bandit）
+## 八、进阶一：梯度老虎机（gradient bandit）
 
 上面三种都在估 $Q(a)$、再从 $Q$ 导出选择。**梯度老虎机**换条路：**不学价值，直接学策略**——给每臂一个**偏好分数（preference）** $H_t(a)$，用 softmax 转成选择概率：
 
@@ -461,7 +461,7 @@ print(f"策略把绝大部分概率押在了第 {int(softmax(H).argmax())} 台(�
 print("-> 没学价值表, 直接把'好动作'的概率推高了 —— 这就是 REINFORCE 的最小版")
 `} />
 
-## 进阶二：乐观初值
+## 九、进阶二：乐观初值
 
 一个出奇简单的探索技巧：**把 $Q_1(a)$ 初始化成一个很高的值**（高于任何臂的真实 $\mu$）。比如 4 臂真实都在 $[0, 1]$，把 $Q_1$ 全设成 $+5$。
 
@@ -489,7 +489,7 @@ print(f"无 ε 纯贪心, 但乐观初值让它试遍所有臂, 最终锁定第 
 print("-> 适用于平稳问题; 非平稳问题会失效(乐观不可再生)")
 `} />
 
-## 进阶三：非平稳臂与对抗老虎机
+## 十、进阶三：非平稳臂与对抗老虎机
 
 **非平稳（non-stationary）臂**：真实 $\mu_k$ 随时间漂移（比如广告点击率随季节变）。样本均值 $1/n$ 步长会让早期观测和近期观测等权，漂移后估计迟迟跟不上。解法是**常数步长** $\alpha\in(0,1]$：
 
@@ -507,11 +507,11 @@ $$
 
 其中 $\hat x_j = x_j/p_j$（重要性采样补偿：被选中的臂才观测到奖励，除以被选概率还原「若每次都选它会拿多少」）。Exp3 的后悔界 $O(\sqrt{KT\ln K})$，对任意（甚至自适应）对手都成立。这是「最坏情况」下的稳健保底。
 
-## 实战：上下文老虎机（contextual bandit）
+## 十一、实战：上下文老虎机（contextual bandit）
 
 纯 bandit 假设「同一臂对所有情况都一样好」。但推荐广告时，**用户特征** $x$（年龄、浏览历史）决定了哪臂好——同一个广告对年轻人好、对中年人差。这就需要**上下文老虎机（contextual bandit）**：每步观测特征 $x_t\in\mathbb R^d$，选臂 $a_t$，奖励 $r_t$ 依赖 $(x_t, a_t)$。它和纯 bandit 的关系，就像**有特征的回归**之于**无特征的均值估计**——价值不再是一个标量 $Q(a)$，而是一个**条件函数** $Q(a, x)$。
 
-### 线性回报假设与岭回归估计
+### 11.1 线性回报假设与岭回归估计
 
 **LinUCB**（Li et al., 2010 [1]）给这个条件函数一个最简参数化：**线性回报假设**——每臂 $a$ 有一个未知参数向量 $\theta_a\in\mathbb R^d$，给定上下文 $x$ 时奖励的期望是线性函数<Cite n={1} />：
 
@@ -535,7 +535,7 @@ $$
 
 只存 $d\times d$ 矩阵 $A_a$ 和 $d$ 维向量 $b_a$（不必存历史），和纯 bandit 的增量式 $Q\leftarrow Q+\tfrac1n(r-Q)$ 是同一种「新估计 = 旧估计 + 步长×（目标−旧估计）」的骨架，只是从标量升到了矩阵。
 
-### 置信椭球：不确定性长什么样
+### 11.2 置信椭球：不确定性长什么样
 
 纯 UCB 的探索项是 $\sqrt{\ln t/N_t(a)}$——「拉得少就给高分」。LinUCB 把它推广到**向量参数**：估计 $\hat\theta_a$ 不只是个点，还带一个**置信椭球**，椭球形状由 $A_a^{-1}$ 决定。
 
@@ -588,7 +588,7 @@ print("-> 同一个臂, 已探索方向几乎摸透(半径小), 正交方向完�
 print("   LinUCB 因此会在 x 接近 [0,1] 的用户上多试这个臂, 在 x≈[1,0] 的用户上靠预测值定")
 `} />
 
-### OFUL：置信椭球的 $\beta_t$ 到底该取多大
+### 11.3 OFUL：置信椭球的 $\beta_t$ 到底该取多大
 
 上面这个椭球断言把探索项 $\alpha\sqrt{x^\top A_a^{-1}x}$ 的「形状」讲清楚了（椭球长轴指向数据稀疏方向），但留了一个最实际的问题没答：**$\alpha$ 该取多大？** 取小了椭球罩不住真值、LinUCB 会高估次优臂；取大了又过度探索、利用不足。Li et al. 2010 [1] 给了经验值，而 **Abbasi-Yadkori, Pál & Szepesvári 2011 [2]** 给出了**可计算的闭式**——这套算法叫 **OFUL**(Optimism in the Face of Uncertainty for Linear bandits)，它的关键是一把**自归一化的尺子**<Cite n={2} />。
 
@@ -666,7 +666,7 @@ print("-> 椭球确实罩住真值; alpha 不是手调, 而由 (lambda, R, S, de
 
 > 💡 **一句话总结**：R16 给了 LinUCB bonus 的「形状」（$\alpha\sqrt{x^\top A^{-1}x}$，椭球长轴指向数据稀疏方向），OFUL 给了它的「刻度」——$\beta_t=\sqrt\lambda S+R\sqrt{2\log(1/\delta)+\log(\det(\bar V_t)/\det(\lambda I))}$ 把 $\alpha$ 从手调超参变成可计算量，而且**自归一化的行列式比**比朴素「每样本累加」严格更紧、自适应数据几何，这让 OFUL 的后悔界砍掉了一个对数因子。线性 Thompson 与 LinUCB 同阶 $O(d\sqrt T)$ 的理论根基，也来自「UCB 界可转成 Thompson 贝叶斯界」的连接 [2]。
 
-### LinUCB 完整算法
+### 11.4 LinUCB 完整算法
 
 把上面两步拼起来，就是完整的 **LinUCB**（此处为「不相交线性模型 / disjoint LinUCB」——每臂一套独立参数；还有共享参数的 hybrid 版）：
 
@@ -720,7 +720,7 @@ print("-> LinUCB 学会: 用户特征>0.5 时选臂 0(对年轻人好), <0.5 时
 print("   对每个臂都在 [1, x] 方向探索充分后, 置信椭球收缩, 转为纯利用")
 `} />
 
-### 线性 Thompson 采样：把贝叶斯进行到底
+### 11.5 线性 Thompson 采样：把贝叶斯进行到底
 
 和纯 bandit 一样，LinUCB 也有**贝叶斯表亲**：线性 Thompson 采样。给 $\theta_a$ 一个高斯先验 $\mathcal N(0, \sigma^2 I)$、奖励噪声也是高斯，则后验仍是高斯，后验均值即岭回归解 $\hat\theta_a=A_a^{-1}b_a$、后验协方差正比于 $\sigma^2 A_a^{-1}$：
 
@@ -730,7 +730,7 @@ $$
 
 每步从每臂后验各采一个 $\tilde\theta_a\sim\mathcal N(\hat\theta_a, \sigma^2 A_a^{-1})$，选 $\arg\max_a \tilde\theta_a^\top x$。和 Beta-Thompson 完全同构：后验**均值大**的臂常被选（利用），后验**椭球宽**（数据少）的方向易采出大值（探索）。它继承了 Thompson 的全部优点——**无需调探索参数**（UCB 的 $\alpha$ 在线性版里仍要调，且对噪声尺度敏感）、天然延伸到连续奖励、概率匹配分散流量更稳健。这也是推荐系统/A/B 测试里线性 Thompson 比 LinUCB 更常用的原因。
 
-### 后悔界与实战价值
+### 11.6 后悔界与实战价值
 
 线性 bandit 的理论保证很扎实：LinUCB / 线性 Thompson 的**累积后悔**为（Abbasi-Yadkori, Pál, Szepesvári, 2011 [2]）
 
@@ -740,7 +740,7 @@ $$
 
 注意它**不依赖臂数 $K$**（在 disjoint 模型里 $K$ 只乘进常数），只随特征维数 $d$ 和时间 $T$ 增长——这正是「上下文」的价值：有了特征，$d\sqrt T$ 比 $d$ 个独立臂各自的 $O(\log T)$ 之和更省，因为特征**共享了跨臂、跨用户的信息**（相似用户拉过某臂，推一个新用户就能用上）。在 Yahoo！ 新闻推荐的真实线上实验里，LinUCB 相对「无上下文」策略带来约 **12.5% 的点击提升**（33M 事件，[1]）——这是把 RL 塞进真实产品最稳的入口：**简单（线性+闭式）、可解释（每臂参数有含义）、有后悔保证、增量更新**<Cite n={1} />。新闻推荐、广告、个性化搜索的大规模早期落地，基本都是上下文 bandit。
 
-### 与纯 bandit 的对照
+### 11.7 与纯 bandit 的对照
 
 | | 纯 bandit | 上下文 bandit (LinUCB) |
 |---|---|---|
@@ -752,13 +752,13 @@ $$
 
 一句话：**纯 bandit 是「无特征的均值估计 + 标量 UCB」，上下文 bandit 是「有特征的岭回归 + 椭球 UCB」**——把 $Q(a)$ 升级为 $\theta_a^\top x$，把 $\sqrt{\ln t/N}$ 升级为 $\sqrt{x^\top A_a^{-1}x}$，思想同源，只是从标量世界搬到了向量世界。
 
-## 神经 bandit：当回报不再是线性
+## 十二、神经 bandit：当回报不再是线性
 
 前面上下文老虎机小节里，我们一直假设奖励是上下文的**线性函数** $E[r\mid x,a]=\theta_a^\top x$。这个假设让岭回归有闭式解、让置信椭球有 $O(d\sqrt T)$ 的后悔界，但它在真实世界里常常不成立：用户对价格的偏好是 U 型的（太便宜不敢买、太贵买不起）、点击率随位置先升后降、推荐效果依赖特征的高阶交互。这时**线性回报假设本身就成了瓶颈**——再精巧的 $\beta_t$ 闭式也救不了一个本来就错的模型。
 
 **神经 bandit(neural bandit)** 就是把奖励函数从线性头 $\theta^\top x$ 换成一个**神经网络** $f(x;\theta)$，让模型能拟合任意非线性的奖励曲面。本节讲两条主流路线：**NeuralUCB**（乐观原则）与 **Neural Thompson Sampling**（后验采样），它们都借助**神经正切核（NTK）** 把线性 bandit 的置信椭球理论推广到神经网络，得到 $\tilde O(\tilde d\sqrt T)$ 的后悔界（$\tilde d$ 是有效维，退化为 $d$ 时就是线性 bandit 的 $O(d\sqrt T)$）。
 
-### 网络参数化与 NTK 特征
+### 12.1 网络参数化与 NTK 特征
 
 两条路线共用同一个网络结构和同一套「特征」——**网络输出对参数的雅可比（Jacobian）**。考虑一个深度 $L$、宽度 $m$ 的全连接 ReLU 网络：
 
@@ -768,7 +768,7 @@ $$f(x;\theta)=\sqrt m\,W_L\,\sigma(W_{L-1}\,\sigma(\cdots\sigma(W_1 x)\cdots))$$
 
 **关键量是雅可比** $g(x;\theta)=\nabla_\theta f(x;\theta)\in\mathbb R^p$——网络输出对参数的梯度。它扮演的角色，正是线性 bandit 里的**特征向量 $x$**：在线性模型 $f=\theta^\top x$ 里 $\nabla_\theta f = x$，所以线性 bandit 是神经 bandit 的特例（「网络」退化成一层恒等映射）。这个 $g(x;\theta)$ 在 $m\to\infty$ 极限下收敛到**神经正切核（NTK）** 的特征映射，这就是「用线性 bandit 的置信椭球理论分析神经网络」的桥梁。
 
-### NeuralUCB：乐观原则的非线性推广
+### 12.2 NeuralUCB：乐观原则的非线性推广
 
 **NeuralUCB**（Zhou, Li & Gu, 2020 [12]）把 LinUCB 的「均值 + 椭球半宽」直接搬过来，只是把特征 $x$ 换成雅可比 $g$、把参数 $\theta_a$ 换成网络参数 $\theta$<Cite n={12} />：
 
@@ -779,7 +779,7 @@ $$f(x;\theta)=\sqrt m\,W_L\,\sigma(W_{L-1}\,\sigma(\cdots\sigma(W_1 x)\cdots))$$
 
 第一项 $f(x;\theta_{t-1})$ 是网络当前的预测（均值），第二项 $\gamma\sqrt{g^\top Z^{-1}g/m}$ 是置信椭球的半宽——**在雅可比张成的特征空间里，数据稀疏方向的半宽大、鼓励探索**，与 LinUCB 的椭球直觉完全同构，只是「特征」从手工的 $x$ 变成了网络自己学出的 $g$。
 
-### Neural Thompson Sampling：后验采样的非线性推广
+### 12.3 Neural Thompson Sampling：后验采样的非线性推广
 
 **Neural Thompson Sampling**（Zhang, Zhou, Li & Gu, 2021 [13]）走的是 Thompson 采样路线，但有一个精巧的设计：**它不采样网络参数 $\theta$，而是采样标量奖励**<Cite n={13} />。
 
@@ -793,7 +793,7 @@ $$f(x;\theta)=\sqrt m\,W_L\,\sigma(W_{L-1}\,\sigma(\cdots\sigma(W_1 x)\cdots))$$
 
 **为何采样奖励而非参数？** 网络参数 $\theta\in\mathbb R^p$ 维度极高（几百万到上亿），直接给 $\theta$ 维护一个高斯后验、从中采样，在计算和统计上都不可行。而奖励是**标量**——只需给每个臂采一个一维高斯，方差由雅可比的椭球给出。这是一个把「贝叶斯后验」从参数空间搬到输出空间的工程巧思，理论上方差 $\sigma^2_{t,k}$ 仍由全网络的雅可比决定（不像 NeuralLinear 只用末层），所以后悔界与 NeuralUCB 同阶。
 
-### 有效维与后悔界
+### 12.4 有效维与后悔界
 
 两条路线的后悔界都依赖一个**有效维（effective dimension）** $\tilde d$，它替代了线性 bandit 里的 $d$：
 
@@ -807,7 +807,7 @@ $$R_T=\tilde O(\sqrt{\tilde d\,T})$$
 
 与线性 bandit 的 $O(d\sqrt T)$ 同阶（把 $d$ 换成 $\tilde d$）。这个界在「奖励函数有界 + 网络够宽（NTK 近似成立）」下高概率成立。
 
-### NeuralUCB vs NeuralTS vs LinUCB
+### 12.5 NeuralUCB vs NeuralTS vs LinUCB
 
 三者共享「均值 + 由特征置信椭球给出的不确定性」这一骨架，差别在**用什么特征、用什么探索机制**：
 
@@ -822,7 +822,7 @@ $$R_T=\tilde O(\sqrt{\tilde d\,T})$$
 
 两个要点：**（1）** NeuralUCB 与 NeuralTS 同课题组（Zhou/Li/Gu）、同 NTK 置信矩阵、同 $\tilde O(\tilde d\sqrt T)$ 界，差别只在探索机制（UCB 的确定性乐观 vs TS 的随机后验）；NeuralTS 采样标量奖励而非参数、且实验上**对延迟奖励退化更优雅**（随机化探索在批次间更连贯）。**（2）** 与 **NeuralLinear**（Riquelme et al. 2018）的区别：NeuralLinear 只在**末层**做贝叶斯线性回归（把网络当固定特征提取器，不确定性只在末层），而 NeuralUCB/NeuralTS 的雅可比跨**所有层**，这是它们能得到 $\tilde O(\tilde d\sqrt T)$ 界的关键——全层不确定性比末层不确定性更紧。
 
-### 可运行示例：线性假设失败时，神经特征救场
+### 12.6 可运行示例：线性假设失败时，神经特征救场
 
 下面这个 1-D 上下文 bandit 演示「线性假设不够时怎么办」。真值奖励 $h(x)=-x^2+0.3x$ 是一个**倒抛物线、单峰在 $x=+0.2$**——显然非线性。我们对比两种 agent：**LinUCB**（用 $x$ 本身作特征，线性假设）与 **NeuralUCB 风格**（用一组随机 ReLU 特征 $g(x)$ 近似网络的雅可比，均值 + 椭球半宽选臂）。
 
@@ -904,11 +904,11 @@ Last-30-rounds arm distribution:
 
 > 💡 **一句话总结**：神经 bandit 把线性 bandit 的「$\theta^\top x$ + 椭球半宽」升级为「神经网络 $f(x;\theta)$ + 雅可比椭球半宽」——特征从手工的 $x$ 换成网络自己学出的雅可比 $g=\nabla_\theta f$，在 NTK 极限下继承线性 bandit 的置信椭球理论，regret $\tilde O(\tilde d\sqrt T)$ 退化回收线性 $O(d\sqrt T)$。NeuralUCB（乐观指数）与 NeuralTS（采样标量奖励）同框架同界，差别只在探索机制；两者都覆盖**全层**不确定性（优于 NeuralLinear 的末层）。当奖励明显非线性时，这是比 LinUCB 低一个量级 regret 的正解 [12][13]。
 
-## 对抗老虎机：当奖励不再来自固定分布
+## 十三、对抗老虎机：当奖励不再来自固定分布
 
 前面所有方法——ε-greedy、UCB、Thompson、LinUCB——都假设一个**随机设定（stochastic）**：每臂的奖励来自一个**固定未知分布**，只要采样够多就能估准均值、锁定最优臂。但现实里很多时候奖励**没有固定分布**：对手会针对你的策略调整奖励（博弈）、环境非平稳（最优臂随时间漂移）、或奖励本身就是人为构造的。这就是**对抗老虎机（adversarial bandit）**——它不做任何分布假设，奖励序列可以由一个**对手（adversary）**任意指定，甚至可以观测你的历史来针对你。这是 bandit 问题最强的泛化形式：能解对抗 bandit 的算法，自动也能解随机 bandit。
 
-### 随机 vs 对抗：根本区别
+### 13.1 随机 vs 对抗：根本区别
 
 | | 随机 bandit | 对抗 bandit |
 |---|---|---|
@@ -920,7 +920,7 @@ Last-30-rounds arm distribution:
 
 随机设定下，UCB/Thompson 的 $\sqrt{\ln t/N}$ 探索项随采样收敛而收缩，最终锁定最优臂。但在对抗设定下，对手可以**专门把高奖励给你拉得少的臂**——你越贪心集中拉某臂，对手越把奖励给别的臂，贪心策略被持续惩罚。UCB 的「采样多→探索项小」在对抗下反而成了软肋。
 
-### EXP3：指数加权 + 重要性加权估计
+### 13.2 EXP3：指数加权 + 重要性加权估计
 
 **EXP3（Exponential-weight algorithm for Exploration and Exploitation,Auer et al., 2002 [6]）** 是对抗 bandit 的经典算法<Cite n={6} />。核心两招：
 
@@ -984,7 +984,7 @@ print("   关键:所拉臂奖励除以拉动概率 p_a 得无偏估计;未拉臂
 print("   EXP3 用这个无偏估计做指数权重更新,好臂权重指数增长、差臂衰减。")
 `} />
 
-### 后悔界与下界
+### 13.3 后悔界与下界
 
 EXP3 的**外部后悔**（相对事后最优单臂）为（Auer et al., 2002 [6]）：
 
@@ -994,15 +994,15 @@ $$
 
 对比随机 bandit 的 $O(\log T)$——对抗设定更难，信息更少（对手可针对性使坏），后悔从对数退化到平方根。这不是 EXP3 的弱点，而是**对抗设定的信息论下界**：任何算法在对抗 bandit 下的 minimax 后悔都 $\geq \Omega(\sqrt{KT})$，EXP3 的 $\sqrt{KT\ln K}$ 已接近最优（多一个 $\sqrt{\ln K}$ 因子，改进版 EXP3-IX 用偏差项降方差可去掉）。**解对抗 bandit 的算法自动解随机 bandit**（把随机分布看成一种「温和的对手」），但反之不行——UCB/Thompson 在对抗序列下后悔可达 $\Omega(T)$ 线性。
 
-### 与随机 bandit 的关系
+### 13.4 与随机 bandit 的关系
 
 > 💡 **一句话总结**：随机 bandit 假设「奖励来自固定分布」，对抗 bandit **不做任何分布假设**、奖励由对手任意指定。随机算法（UCB/Thompson）靠「采样收敛→探索项收缩→锁定最优臂」，在对抗下会被针对；EXP3 靠「概率混合保探索 + 重要性加权无偏估计 + 指数权重更新」，在对抗下后悔 $O(\sqrt{KT\ln K})$。对抗 bandit 是更强的设定，解它的算法自动解随机 bandit。EXP3 的后续 EXP3-IX（降方差）、Follow-the-Perturbed-Leader（加随机扰动而非指数权重，计算更省）是两条改进线；**在线学习/后悔最小化**这一脉在博弈论（重复博弈、虚构对手）与大模型在线对齐（自博弈训练）里都是基石。
 
-## 纯探索：如何最快找出最优臂
+## 十四、纯探索：如何最快找出最优臂
 
 前面所有算法——ε-greedy、UCB、Thompson、EXP3——都在解**同一个问题：后悔最小化（regret minimization）**，即「在 $T$ 步内尽量多拉好臂、少拉差臂，让累计奖励尽量高」。但现实中还有一类目标完全不同的任务：**我根本不在乎这 $T$ 步赚了多少，我只在乎 $T$ 步结束时能不能准确指出哪只臂最好**。这叫**纯探索（pure exploration）**，或**最优臂识别（best-arm identification, BAI）**。
 
-### 目标不同：regret vs 纯探索
+### 14.1 目标不同：regret vs 纯探索
 
 | | 后悔最小化（regret） | 最优臂识别（BAI） |
 |---|---|---|
@@ -1014,7 +1014,7 @@ $$
 
 > 💡 **为什么是不同问题？** 后悔最小化希望**尽快锁定最优臂、多拉它**；BAI 希望**尽快确信谁是最优臂、不在乎过程中拉了差臂**。UCB1 跑 2000 步会把 70%+ 拉杆花在最优臂上（regret 低），但它「确认」最优臂其实很慢——因为确认需要把每个次优臂都拉到「足够排除」的程度，而 UCB1 一旦觉得某臂可能是最优就猛拉它、对次优臂拉得不够。BAI 则反其道：对次优臂「拉到能排除就停」，把样本集中在「最难区分的次优臂」上，从而**用最少的总样本数得出可靠结论**。
 
-### 两个设定：fixed-confidence vs fixed-budget
+### 14.2 两个设定：fixed-confidence vs fixed-budget
 
 BAI 按资源约束不同分两种设定：
 
@@ -1023,7 +1023,7 @@ BAI 按资源约束不同分两种设定：
 
 两者的难度对偶：fixed-confidence 的下界是 $\mathbb E[\tau_\delta]\ge C^*\cdot\mathrm{kl}(\delta,1-\delta)\approx C^*\ln(1/\delta)$（Garivier & Kaufmann, 2016 [7]），其中 $C^*$ 是取决于分布的常数（与臂间 gap 有关）；fixed-budget 的错判概率随 $T$ **指数衰减** $\lim_{T\to\infty}P(\hat a_T\neq a^*)\gtrsim \exp(-T\cdot H(\nu))$。两者都体现同一个规律：**臂越接近（gap $\Delta$ 越小）、越难区分、越需要更多样本**。
 
-### 核心直觉：1/Δ² 法则
+### 14.3 核心直觉：1/Δ² 法则
 
 为什么 gap 决定难度？设最优臂 $a^*$ 与次优臂 $a$ 的均值差为 $\Delta_a=\mu_{a^*}-\mu_a$。要把它们区分开，得让两臂均值的**置信区间窄于 $\Delta$**。由 Hoeffding 不等式（次高斯边界），$\sigma$-次高斯臂拉 $n$ 次后均值估计误差约 $O(\sigma/\sqrt n)$，要让误差 $<\Delta/2$（两区间不重叠），需：
 
@@ -1033,7 +1033,7 @@ $$
 
 这就是 **$1/\Delta^2$ 法则**：gap 小一倍，所需样本翻四倍。直觉是统计学的老朋友——「区分两个均值差 $\Delta$ 的分布，样本量正比于 $1/\Delta^2$」（功效分析、A/B 测试样本量计算同源）。
 
-### 经典算法：Successive Elimination（逐次淘汰）
+### 14.4 经典算法：Successive Elimination（逐次淘汰）
 
 最直观的 BAI 算法是**逐次淘汰**（Even-Dar, Mannor & Mansour, 2006 [8]）<Cite n={8} />:
 
@@ -1110,7 +1110,7 @@ print("  -> UCB1 把 70%+ 拉杆花在最优臂(regret 低), 但'确认'最优�
 print("     BAI 则把样本集中在'最难区分的次优臂'上, 够区分就停, 总样本更省。")
 `} />
 
-### 算法谱系与下界
+### 14.5 算法谱系与下界
 
 逐次淘汰只是 BAI 的入门算法。**谱系**：
 
@@ -1122,11 +1122,11 @@ print("     BAI 则把样本集中在'最难区分的次优臂'上, 够区分就
 
 > 💡 **一句话总结**：纯探索（BAI）与后悔最小化是 bandit 的**两个对偶目标**——前者要「最快确认最优臂」、后者要「最少亏奖励」。BAI 的样本复杂度由 **$1/\Delta^2$ 法则**主导（gap 小一倍、样本翻四倍）；fixed-confidence 设定下逐次淘汰/中位数淘汰/lil'UCB/Track-and-Stop 依次逼近下界 $C^*\ln(1/\delta)$。它是 A/B 测试、临床试验、材料筛选「只为选出一个赢家」场景的理论根基，也是「探索是为了不再探索」的终极形态。
 
-## 组合与结构化老虎机：当动作不再是单个臂
+## 十五、组合与结构化老虎机：当动作不再是单个臂
 
 到此为止，我们讨论的 bandit「动作」都是**从 K 个离散臂里挑一个**。但真实决策常常不是单选：广告位要同时选一组展示、路径规划要在边上选一条路径、推荐要排一个列表。这时动作空间从「$K$ 个臂」变成「**指数级多的组合**」，$K$-armed bandit 的框架就不够用了。这一节讲 bandit 向结构化决策的两大扩展：**线性 bandit（动作有连续特征结构）**与**组合 bandit（动作是基础臂的子集/排列/路径）**。
 
-### 两条路线：结构化 vs 组合
+### 15.1 两条路线：结构化 vs 组合
 
 | | 线性 bandit（结构化） | 组合 bandit(CMAB) |
 |---|---|---|
@@ -1138,7 +1138,7 @@ print("     BAI 则把样本集中在'最难区分的次优臂'上, 够区分就
 
 线性 bandit 的「结构」来自**动作是低维特征向量**——虽然动作空间连续无限，但奖励只依赖一个 $d$ 维参数 $\theta$，于是样本复杂度从「臂数 $K$」降到「维度 $d$」（regret $O(d\sqrt T)$ 而非 $O(K\sqrt T)$）。这一路在前面「实战：上下文老虎机」小节已用 LinUCB 完整讲过，**本节不再重复**，只讲组合 bandit 这一路。
 
-### 组合 bandit 的形式化
+### 15.2 组合 bandit 的形式化
 
 设 $n$ 个**基础臂（base arm）**，每个有未知期望 $\mu_i$。一个**超臂（super-arm）** $S\subseteq[n]$ 是满足某种**可行约束**的基础臂子集（如「恰好选 $k$ 个」「构成一条路径」「满足预算」）。超臂的期望奖励是各基础臂奖励的函数，最常见的是可加的：
 
@@ -1148,7 +1148,7 @@ $$
 
 目标是连续选超臂 $S_1,S_2,\dots$，最小化累计后悔 $\sum_t R(S^*)-R(S_t)$，其中 $S^*=\arg\max_S R(S)$ 是最优超臂。**难点立刻浮现**：超臂个数是 $\binom{n}{k}$ 量级，指数爆炸——$n=100,k=10$ 就有 $10^{13}$ 个超臂，没法对每个超臂单独维护 UCB。
 
-### 半 bandit 反馈 vs 全 bandit 反馈
+### 15.3 半 bandit 反馈 vs 全 bandit 反馈
 
 组合 bandit 按**反馈能观测到什么**分两档，这是它与单臂 bandit 最关键的差别：
 
@@ -1157,7 +1157,7 @@ $$
 
 半 bandit 是组合设定的**主流假设**（实践里基础臂奖励常可分别观测），算法也更有效；全 bandit 要难得多，常需更精细的探索（如 Combinatorial Thompson Sampling）。
 
-### CUCB 算法：对每个基础臂维护 UCB，调近似 oracle 选超臂
+### 15.4 CUCB 算法：对每个基础臂维护 UCB，调近似 oracle 选超臂
 
 CUCB（Combinatorial UCB,Chen et al. 2013 [10]）的核心思想：**不为每个超臂维护 UCB（指数级），而是为每个基础臂维护 UCB，然后用一个（近似）优化器选超臂**<Cite n={10} />：
 
@@ -1167,7 +1167,7 @@ CUCB（Combinatorial UCB,Chen et al. 2013 [10]）的核心思想：**不为每�
 
 **为什么需要近似 oracle？** 因为「给定 $\{\mu_i\}$ 求最优超臂 $S^*$」本身往往是 **NP-hard** 的：最大覆盖（maximum coverage）、拟阵约束下的最大权独立集、带预算的最大子集等都是经典 NP-hard 问题。bandit 算法每步都要解一次这个优化，指望精确最优不现实。$(\alpha,\beta)$-近似 oracle 的好处是：**承认用多项式时间近似解**，把近似比 $\alpha$ 显式写进 regret bound——CUCB 的 regret 为 $O\big(\frac{1}{\alpha}\sum_i\frac{\log T}{\Delta_i}\big)$（gap 依赖），近似比 $\alpha<1$ 只让常数变差、不破坏对数阶后悔。这是「**理论与实践的桥梁**」：理论上 regret 仍 $O(\log T)$，实践里可插任何现成的近似优化器（贪心、LP 松弛、流式算法）。
 
-### 可运行示例：CUCB 在最大覆盖 toy 上收敛
+### 15.5 可运行示例：CUCB 在最大覆盖 toy 上收敛
 
 下面用一个小 toy 演示 CUCB：$n=5$ 个基础臂，真值 $\mu=[0.9,0.8,0.5,0.3,0.1]$，超臂约束「选 $k=2$ 个」，奖励 $R(S)=\sum_{i\in S}\mu_i$（可加，故最优超臂就是 top-2:$\{0,1\}$,$R^*=1.7$）。oracle 用「贪心选当前 UCB 最高的 2 个」（$\alpha\approx1$ 因可加问题贪心即精确）。
 
@@ -1209,7 +1209,7 @@ print("基础臂 0,1 被拉满, 2,3,4 仅探索性拉几次就停 (UCB 已判明
 
 **预期行为**：早期各臂都被拉几次（UCB 初值 $\to\infty$），随着 $\hat\mu_i$ 收敛、UCB 收紧，oracle 稳定选出 top-2 $\{0,1\}$，regret 增速从线性放缓到对数阶。基础臂 $2,3,4$（进不了 top-2 的）只在探索阶段被拉有限次，这是 CUCB 相对「均匀探索」的样本效率优势——**信息只往「可能进最优超臂」的基础臂上投**。
 
-### 与线性 bandit 的关系
+### 15.6 与线性 bandit 的关系
 
 线性 bandit 与组合 bandit 是「结构化 bandit」的两大路线，互补而非包含：
 
@@ -1220,7 +1220,7 @@ print("基础臂 0,1 被拉满, 2,3,4 仅探索性拉几次就停 (UCB 已判明
 
 > 💡 **一句话总结**：当动作不再是单个臂，bandit 走向结构化决策——**线性 bandit**（动作是特征向量，奖励 $a^\top\theta$，LinUCB 置信椭球）与**组合 bandit**（动作是基础臂子集，奖励可加，CUCB + 近似 oracle）是两大路线。组合 bandit 的关键是「半 bandit 反馈观测个体奖励」+「$(\alpha,\beta)$-近似 oracle 应对 NP-hard 组合优化」，regret 仍 $O(\log T)$ 且样本只投向可能进最优超臂的基础臂。它是广告分配、推荐列表、路径规划等「组合决策」场景的理论根基。
 
-## 常见问题 FAQ
+## 十六、常见问题 FAQ
 
 **Q：bandit 算 RL 吗？**
 算，而且是最简形式的 RL。它有 RL 的全部要素：**动作**（选臂）、**奖励**（奖金）、**策略**（选臂规则）、**价值估计**（$Q$）、**探索-利用权衡**。它**没有**的是「状态转移」和「长期回报」——每步独立、奖励即时。所以它常被叫做「单步 RL」或「无状态 RL」，是把 RL 核心矛盾隔离出来讲透的最佳教学设定。加上状态转移和时间维度，它就变成 [MDP](/tutorials/reinforcement-learning)→[DP](/tutorials/dynamic-programming)→[TD](/tutorials/temporal-difference) 的完整 RL 链条。
@@ -1237,7 +1237,7 @@ $c$ 控制探索强度：$c$ 小偏贪心（可能早收敛但易锁次优），
 **Q：bandit 和 A/B 测试什么关系？**
 传统 A/B 测试 = ε-first 策略：先纯随机跑一段「探索期」收集数据，再据此定胜负、全量切到胜者。缺点是探索期内明知某臂差还要平等分配流量（浪费），且切换是硬切的。bandit（尤其 Thompson）是**「边探索边利用」**：差的臂流量自动减少、好的臂自动加量，且永不硬切——后悔 $O(\log T)$ 比纯 A/B 的浪费小得多。所以现代 A/B 平台（Netflix、Uber）底层多为 contextual bandit。
 
-## 动手作业
+## 十七、动手作业
 
 1. **改臂间距**：把 4 臂真实中奖率从 `[0.2,0.5,0.75,0.4]` 改成 `[0.1,0.4,0.85,0.3]`（间隙更大），重跑三种策略，观察「最优臂被锁定的速度」与「后悔曲线交叉点」如何变化。
 2. **关掉探索**：把 ε-greedy 的 ε 设成 0（纯贪心），多换几个种子重跑——体会锁定陷阱（某次开局运气差就永久卡次优）。
@@ -1260,7 +1260,7 @@ $c$ 控制探索强度：$c$ 小偏贪心（可能早收敛但易锁次优），
 
 > 🎯 一句话记住：**多臂老虎机把「探索 vs 利用」这个 RL 根本矛盾，放在没有状态转移的纯净环境里讲透。** ε-贪心盲目、UCB 乐观、Thompson 贝叶斯——三者渐近同阶，但 Thompson 无参、可扩展，是推荐与 A/B 测试的实战首选。下一篇给老虎机加上**状态转移与时间维度**，就进入了完整的强化学习——[强化学习入门](/tutorials/reinforcement-learning)。
 
-## 延伸阅读
+## 十八、延伸阅读
 
 - **站内论文笔记**：[GRPO 与 DeepSeek-R1](/papers/grpo-deepseek-r1) —— R1 的 RL 训练同样面对「探索 vs 利用」：GRPO 组内采样就是受限的探索，可验证奖励给探索方向指路——bandit 理论的最优探索在大模型 RL 里的投影
 - **经典论文**：Auer, Cesa-Bianchi & Fischer (2002). *Finite-time Analysis of the Multiarmed Bandit Problem* (UCB1). [M&SOM 4(2)](https://epubs.siam.org/doi/10.1137/S0097539701399371) —— UCB1 的奠基论文：乐观面对不确定性 + 对数后悔界的有限时间证明

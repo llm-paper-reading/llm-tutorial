@@ -103,7 +103,7 @@ $$
 <figure className="my-6">
   <img src="./fig1-architecture.svg" alt="PatchTST 架构：(a) 多变量序列按通道拆开，各自通过共享的 Transformer 主干后拼接；(b) 监督训练时每条单变量序列先做 instance normalization 与 patch 切分，经线性投影和位置编码进入编码器，最后由展平加线性头输出预测；(c) 自监督训练时随机把部分 patch 置零，模型重建被 mask 的 patch" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">PatchTST 的整体结构：通道独立让每条单变量序列分享同一个 Transformer；(b) 监督训练用 patch token 预测未来，(c) 自监督训练随机 mask patch 并重建</span>
+    <span className="figure-caption-main">图 1：PatchTST 的整体结构：通道独立让每条单变量序列分享同一个 Transformer；(b) 监督训练用 patch token 预测未来，(c) 自监督训练随机 mask patch 并重建</span>
     <span className="figure-caption-source">图源：Nie et al., <em>A Time Series is Worth 64 Words: Long-term Forecasting with Transformers</em>（ICLR 2023，arXiv:2211.14730）Figure 1</span>
   </figcaption>
 </figure>
@@ -140,7 +140,7 @@ PatchTST 有两个监督版本：**PatchTST/64** 用 $L=512$、64 个 patch，**
 <figure className="my-6">
   <img src="./fig2-lookback.svg" alt="在 Electricity、Traffic、Weather 上改变回看窗口时的 MSE：Informer、Transformer、Autoformer 等基线在回看窗口增大后误差不再下降甚至上升，PatchTST 的紫色曲线随 L 增大持续下降" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">回看窗口越长，PatchTST（紫色）的 MSE 持续下降；Informer、Autoformer 等基线在回看窗口增大后反而变差，说明它们没有真正利用长历史</span>
+    <span className="figure-caption-main">图 2：回看窗口越长，PatchTST（紫色）的 MSE 持续下降；Informer、Autoformer 等基线在回看窗口增大后反而变差，说明它们没有真正利用长历史</span>
     <span className="figure-caption-source">图源：Nie et al., <em>A Time Series is Worth 64 Words: Long-term Forecasting with Transformers</em>（ICLR 2023，arXiv:2211.14730）Figure 2</span>
   </figcaption>
 </figure>
@@ -174,7 +174,7 @@ PatchTST 有两个监督版本：**PatchTST/64** 用 $L=512$、64 个 patch，**
 <figure className="my-6">
   <img src="./fig7-channel-independence.svg" alt="通道独立与通道混合的对比：左图纵轴为 loss、横轴为训练数据比例，通道独立（红色）比通道混合（蓝色）收敛更快；右图横轴为 epoch，通道混合的测试 loss 在几个 epoch 后开始上升，通道独立持续下降" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">通道独立（红色）与通道混合（蓝色）的对照：左图是在不同训练数据比例下的 loss，右图是测试 loss 随 epoch 的变化；通道混合在数据有限时更早过拟合</span>
+    <span className="figure-caption-main">图 3：通道独立（红色）与通道混合（蓝色）的对照：左图是在不同训练数据比例下的 loss，右图是测试 loss 随 epoch 的变化；通道混合在数据有限时更早过拟合</span>
     <span className="figure-caption-source">图源：Nie et al., <em>A Time Series is Worth 64 Words: Long-term Forecasting with Transformers</em>（ICLR 2023，arXiv:2211.14730）Figure 7</span>
   </figcaption>
 </figure>

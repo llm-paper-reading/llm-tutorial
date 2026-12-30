@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import Link from "next/link";
-import { getFirstTutorial } from "@/lib/tutorials";
 import { GITHUB_ISSUES_URL, GITHUB_URL } from "@/lib/site";
 
 /**
@@ -50,7 +48,6 @@ export const metadata: Metadata = {
 };
 
 export default function AboutPage() {
-  const first = getFirstTutorial();
 
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-16">
@@ -182,27 +179,6 @@ export default function AboutPage() {
             </a>
           </div>
         </section>
-      </div>
-
-      <div className="mt-12 flex flex-wrap justify-center gap-3">
-        <Link
-          href={`/tutorials/${first.slug}`}
-          className="rounded-xl bg-emerald-600 px-6 py-3 font-medium text-white shadow-sm transition hover:bg-emerald-700 hover:shadow-md dark:hover:bg-emerald-500"
-        >
-          从头开始学
-        </Link>
-        <Link
-          href="/papers"
-          className="rounded-xl border border-zinc-200 px-6 py-3 font-medium text-zinc-700 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400"
-        >
-          查看论文精读
-        </Link>
-        <Link
-          href="/posts"
-          className="rounded-xl border border-zinc-200 px-6 py-3 font-medium text-zinc-700 transition hover:border-emerald-400 hover:text-emerald-700 dark:border-zinc-800 dark:text-zinc-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400"
-        >
-          博客
-        </Link>
       </div>
     </main>
   );

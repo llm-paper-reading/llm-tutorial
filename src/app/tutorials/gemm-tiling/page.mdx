@@ -1,0 +1,263 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("gemm-tiling");
+
+<SearchMeta section="tutorials" slug="gemm-tiling" />
+
+# 🧮 GEMM 与 Tiling：从矩阵乘到高性能 GPU Kernel
+
+LLM 里大量计算最终都落到 GEMM：线性层、MLP 的 up/gate/down 投影、attention 的 $QK^\top$ 与 $PV$，以及 MoE 中不同 expert 的矩阵乘。而 GPU 上所有高性能 GEMM kernel，几乎都会用到 **tiling（分块）**。
+
+这篇教程先把 GEMM 的计算量和访存量算清楚，再解释 tiling 为什么能把 GEMM 从「反复读 HBM」变成「片上反复复用」，最后把它连接到 Tensor Core、TMA、split-K / Stream-K，以及 [FlashAttention](/papers/flash-attention/) 和 [DeepGEMM](/papers/deepgemm/) 里的实际优化。
+
+> 📌 前置：建议先读 [GPU 基础](/tutorials/gpu-basics/)，理解 HBM / L2 / SMEM / Register File、SM / warp、Roofline 和算术强度。
+
+## 一、GEMM 是什么
+
+GEMM（General Matrix Multiplication）就是矩阵乘：
+
+$$
+C = A B,\qquad A \in \mathbb{R}^{M\times K},\; B \in \mathbb{R}^{K\times N},\; C \in \mathbb{R}^{M\times N}
+$$
+
+具体到每个输出元素：
+
+$$
+C_{ij} = \sum_{k=0}^{K-1} A_{ik} B_{kj}
+$$
+
+一次 GEMM 的浮点运算量约为：
+
+$$
+\text{FLOPs} \approx 2 M N K
+$$
+
+其中乘法和加法各算一次；如果带 bias / activation / residual，再额外加上 epilogue 的开销<Cite n={3} />。
+
+如果只看内存访问，输入输出张量的字节数约为：
+
+$$
+\text{Bytes} \approx \left(MK + KN + MN\right)\times \text{sizeof(dtype)}
+$$
+
+所以大矩阵 GEMM 的算术强度可以非常高：$M=N=K$ 时，$\text{FLOPs}/\text{Bytes}$ 约随 $M$ 线性增长。这也是大 GEMM 往往是 **compute-bound**、而小 batch decode 中的 GEMM 更容易受权重读取限制的原因<Cite n={[2,3]} />。
+
+GEMM 在 LLM 中的常见变体：
+
+| 变体 | 说明 |
+|---|---|
+| **NT / NN / TN / TT** | A/B 是否转置；不同布局影响内存访问和 Tensor Core 指令 |
+| **Batched GEMM** | 多个独立矩阵乘一起做，例如 multi-head attention 的 per-head 投影 |
+| **Grouped GEMM** | 多组不同大小的矩阵乘，MoE 中每个 expert 的 token 数不同 |
+| **Masked Grouped GEMM** | decode 时不知道每个 expert 的 token 数，用 mask 只计算有效行<Cite n={6} /> |
+| **GEMM + Epilogue** | GEMM 后融合 bias、activation、量化或输出转换 |
+
+## 二、为什么 GEMM 需要 Tiling
+
+先想一个最直接的 CUDA GEMM 实现：每个线程负责一个输出元素 $C_{ij}$，沿着 $k$ 循环读取 $A_{ik}$ 和 $B_{kj}$<Cite n={1} />。
+
+问题是：$B$ 的同一列会被很多 $i$ 重复读取，$A$ 的同一行会被很多 $j$ 重复读取。如果每次都从 HBM 读，数据搬运量会把计算优势吃掉，算术强度也很低。
+
+**Tiling（分块）** 的思路是：不要把整个大矩阵反复从 HBM 搬来搬去，而是把输出 $C$ 分成 $B_M \times B_N$ 的 tile，把 $A$ 和 $B$ 也切成相应的小块，沿 $K$ 方向分块循环<Cite n={[1,3]} />：
+
+这里说的「搬来搬去」，指的是 **GPU 内部各级存储之间的数据移动**，不是 CPU 内存和 GPU 显存之间来回拷贝：
+
+```text
+HBM / Global Memory
+        ↓  global load / TMA / cp.async
+L2 Cache
+        ↓
+Shared Memory / L1（SM 内）
+        ↓  load 到寄存器
+Register File（线程私有）
+        ↓
+Tensor Core / CUDA Core 计算
+```
+
+对 GEMM 来说：
+
+| 数据搬运 | naive 实现 | tiled 实现 |
+|---|---|---|
+| **HBM → 片上** | 每算一个输出元素都可能重新读 A/B | 一个 CTA 把 A/B tile 从 HBM 搬进 SMEM 一次，之后反复复用 |
+| **SMEM → 寄存器** | 基本没有片上复用 | CTA 内多个线程从 SMEM 读取片段到寄存器，做 register tiling |
+| **寄存器 → HBM** | 每个输出元素算完就写回 | C tile 在寄存器里累加，最后一次性写回 HBM |
+
+所以 tiling 真正减少的是 **HBM 与 SM 之间的重复搬运**：A/B tile 只从 HBM 加载一次，之后在 SMEM 和寄存器中被 CTA 内多个线程反复使用；L2 则位于 HBM 和 SM 之间，缓存一部分重复访问。
+
+<figure className="my-6">
+  <img src="./gemm-tiling.svg" alt="GEMM 的 tiling 示意：A（M×K）中的 BM×BK tile 与 B（K×N）中的 BK×BN tile 相乘，累加到 C（M×N）的 BM×BN tile；沿 K 方向循环，每次把 A/B tile 加载进 SMEM 并在寄存器中累加" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：GEMM 的分块计算：一个 C tile 由 A 的 BM×BK tile 和 B 的 BK×BN tile 相乘得到，沿 K 方向反复加载并累积。</span>
+    <span className="figure-caption-source">图源：本站绘制，参考 CUTLASS / CUDA GEMM 的 tiling 结构<Cite n={[1,3]} />。</span>
+  </figcaption>
+</figure>
+
+一个 CTA 计算一个 C tile 时的逻辑循环是：
+
+```text
+for each C tile (m, n):
+    acc = 0
+    for k_tile in 0 .. K/BK:
+        load A_tile[m, k_tile]  -> SMEM
+        load B_tile[k_tile, n]  -> SMEM
+        acc += A_tile @ B_tile    # Tensor Core / register tile
+    store C_tile = acc
+```
+
+tiling 带来的核心收益是**数据复用**：
+
+- 一个 $A$ tile 被复用 $B_N$ 个输出列；
+- 一个 $B$ tile 被复用 $B_M$ 个输出行；
+- 一个 C tile 的中间结果 `acc` 留在寄存器里，不需要每一步写回 HBM。
+
+若忽略缓存，一个 $B_M \times B_N \times B_K$ 的 tile 计算量约为 $2 B_M B_N B_K$ FLOPs，A/B 的数据量约为 $(B_M B_K + B_K B_N)\times \text{bytes}$，算术强度约为：
+
+$$
+I \approx \frac{2 B_M B_N B_K}{(B_M + B_N)B_K \times \text{bytes}}
+= \frac{2 B_M B_N}{(B_M + B_N)\times \text{bytes}}
+$$
+
+所以 **$B_M$、$B_N$ 越大，复用越高、算术强度越高**；但 tile 受 SMEM 容量、寄存器数量和 Tensor Core 指令形状限制<Cite n={[1,3]} />。
+
+下面用 NumPy 写一个最直观的 blocked GEMM，验证 tiling 的循环结构（它是 CPU 逻辑版，重点看循环顺序和结果）：
+
+<CodeRunner defaultCode={String.raw`
+import numpy as np
+
+rng = np.random.default_rng(0)
+M = N = K = 256
+A = rng.standard_normal((M, K), dtype=np.float32)
+B = rng.standard_normal((K, N), dtype=np.float32)
+
+BM = BN = 64
+BK = 32
+C = np.zeros((M, N), dtype=np.float32)
+
+for m in range(0, M, BM):
+    for n in range(0, N, BN):
+        for k in range(0, K, BK):
+            C[m:m+BM, n:n+BN] += (
+                A[m:m+BM, k:k+BK] @ B[k:k+BK, n:n+BN]
+            )
+
+print("max error:", float(np.abs(C - A @ B).max()))
+`} />
+
+## 三、从 CTA 到 Tensor Core：Tiling 的硬件映射
+
+在 CUDA 里，tiling 通常按下面的层级映射<Cite n={[1,3]} />：
+
+| 层级 | 负责什么 |
+|---|---|
+| **Grid** | 覆盖所有 C tile；一个 CTA 通常负责一个 $B_M \times B_N$ 输出 tile |
+| **CTA / Thread Block** | 把 A/B tile 从 HBM 搬到 SMEM，组织线程做计算 |
+| **Warp** | 负责更小的 register tile；Tensor Core 的 MMA / WGMMA 以 warp 或 warpgroup 为单位 |
+| **Thread** | 持有寄存器中的累加器片段；负责加载 / 存储和部分 epilogue |
+
+一个典型的 GEMM kernel 可以理解成四级 tiling：
+
+1. **Block-level tiling**：CTA 负责 $B_M \times B_N$ 的输出 tile；
+2. **Warp-level tiling**：warp 负责 tile 的一部分，例如 $64\times64$；
+3. **Thread-level tiling**：每个线程在寄存器里累加多个输出元素；
+4. **Tensor Core tile**：MMA / WGMMA 的固定矩阵形状，例如 $m16n8k16$ 等。
+
+这也是为什么 GEMM 的 block size、register tile、SMEM layout 要一起设计：tile 太小复用不够，tile 太大则寄存器压力上升、occupancy 下降，或者 SMEM 放不下<Cite n={[1,3]} />。
+
+## 四、Tensor Core、WGMMA 与低精度 GEMM
+
+Tensor Core 是矩阵乘累加单元，性能远高于普通 CUDA Core。它通常执行固定形状的 MMA（Matrix Multiply-Accumulate）操作，支持 FP16 / BF16 / FP8 / FP4 等格式<Cite n={[3,5]} />。
+
+在 Hopper 上，GEMM kernel 还会使用<Cite n={[3,5]} />：
+
+- **WGMMA**：warpgroup 级异步 Tensor Core 指令，可以直接从 SMEM 读取操作数；
+- **TMA**：异步把 A/B tile 从 HBM 搬到 SMEM，不占用 CUDA Core；
+- **warp specialization**：一部分 warp 专门负责搬运，一部分负责计算；
+- **多级软件流水**：让下一个 K tile 的加载与当前 tile 的计算重叠。
+
+低精度 GEMM 不只是「把 dtype 改小」：
+
+- **FP8 / FP4** 提升 Tensor Core 吞吐、降低内存带宽需求；
+- **scaling factor** 用来补偿量化范围，布局必须满足 TMA / Tensor Core 的对齐要求；
+- **accumulator** 常用 FP32 / FP16，避免累加误差；
+- 不同 GPU 架构的 layout、block size 和 scaling factor 格式不同<Cite n={[6,7]} />。
+
+[DeepGEMM](/papers/deepgemm/) 就是把这些细节做成一套统一的 tensor core kernel 库：dense GEMM、MoE grouped / masked GEMM、lightning indexer 的 MQA logits、Mega MoE 等，都用 DeepJIT 在运行时编译<Cite n={[6,7]} />。
+
+## 五、Tiling 之外：调度与负载均衡
+
+即使 tile 选得好，GEMM 的性能还可能被调度问题拖慢：
+
+- **Wave quantization**：GPU 的 SM 数量不是输出 tile 数量的整数倍时，最后一波只有部分 SM 在工作；
+- **Split-K**：当 $M$、$N$ 很小、$K$ 很大时，一个输出 tile 的计算太短，沿 K 拆给多个 CTA 并行算，再用 reduction 合并；
+- **Stream-K**：把 GEMM 内循环的工作量更均匀地分给所有 SM，解决不规则矩阵形状下的负载不均<Cite n={3} />；
+- **Persistent kernel**：固定 grid size，CTA 循环领取工作，减少 launch 开销；
+- **Grouped / Masked GEMM**：MoE 中各 expert 的 token 数不同，无法用统一的矩形 GEMM 直接处理<Cite n={6} />；
+- **CUDA Graph**：把大量小 GEMM / kernel launch 固定成图，减少 launch overhead<Cite n={1} />。
+
+所以在真实的 LLM 系统里，GEMM 的性能 = **tile 设计 × 硬件指令 × 调度策略 × 内存布局** 的组合，而不只是「调用一个 cuBLAS / CUTLASS GEMM」<Cite n={[3,6]} />。
+
+## 六、Tiling 在 Attention 中
+
+Attention 的计算可以写成：
+
+$$
+S = QK^\top,\qquad P = \mathrm{softmax}(S),\qquad O = PV
+$$
+
+其中 $QK^\top$ 和 $PV$ 都是 GEMM。但标准 attention 会把 $N\times N$ 的 $S$、$P$ 写回 HBM，带来大量额外流量。
+
+[FlashAttention](/papers/flash-attention/) 的核心就是把 **tiling + 在线 softmax + 重算** 用到 attention 上：把 Q/K/V 分块搬进 SMEM，边遍历 KV tile 边更新 $m$、$\ell$ 与输出，不物化完整 $N\times N$ 矩阵<Cite n={4} />。
+
+[FlashAttention-3](/papers/flash-attention-3/) 进一步在 Hopper 上使用 TMA、WGMMA、warp specialization 和 FP8；[FlashInfer](/papers/flashinfer/) 把 attention 做成可定制的 kernel engine；[FlashMLA](/papers/flashmla/) 针对 MLA decode 设计 seesaw 调度<Cite n={[5,1]} />。
+
+这些工作的共同点是：**把 GEMM 的 tiling 思想推广到 attention 的完整数据流，连 softmax 和中间结果也一起融合**。
+
+## 七、编译器与 DSL：Tiling 由谁决定
+
+GEMM tile 的选择和生成方式，大致有几条路线：
+
+| 路线 | 代表 | tiling 怎么来 |
+|---|---|---|
+| **手写 CUDA / 模板库** | CUTLASS / CuTe<Cite n={3} /> | 程序员显式定义 tile shape、layout、warp 分工 |
+| **Tile DSL** | Triton<Cite n={8} /> | 用 tile-level 代码描述，编译器生成底层代码 |
+| **可组合 tile DSL** | TileLang<Cite n={9} /> | dataflow 与 thread binding / layout / pipeline 解耦 |
+| **自动调度编译器** | TVM / Ansor<Cite n={10} /> | 搜索 tile、loop order、cache、线程绑定等调度 |
+| **图 / 推理编译器** | TorchInductor、TensorRT-LLM | 在图级别选择 GEMM kernel / 融合 / 精度 |
+
+CUTLASS 提供了大量手写 GEMM 的模板抽象，适合追求极致性能；Triton 降低了写 tile kernel 的门槛；TileLang 更强调显式内存层级和布局控制；TVM / Ansor 则把 tile 选择纳入自动搜索<Cite n={[3,8,9,10]} />。理解 GEMM tiling 之后，再看这些 DSL / 编译器，会更容易看懂它们在抽象什么。
+
+## 八、怎么评估 GEMM 性能
+
+评估一个 GEMM kernel，不能只看「跑到了多少 TFLOPs」：
+
+1. **形状**：$M,N,K$ 是多少？小 batch decode 与 prefill 的形状完全不同；
+2. **精度**：FP16、BF16、FP8、FP4 的峰值不同，不能直接比较；
+3. **内存布局**：NT / NN / TN / TT、stride、alignment 都会影响性能；
+4. **是否包含 epilogue**：bias、activation、量化、写回成本是否算在内；
+5. **是否包含 launch / JIT / 预处理开销**：尤其是一次性小 GEMM；
+6. **是否使用 Tensor Core / TMA / CUDA Graph**。
+
+用 [GPU 基础](/tutorials/gpu-basics/) 里的 Roofline 视角看：先算算术强度，判断它是 memory-bound 还是 compute-bound；再看 achieved bandwidth 和 achieved TFLOPs 离峰值多远<Cite n={[2,3]} />。
+
+## 小结
+
+- GEMM 是 $C=AB$ 的矩阵乘，FLOPs ≈ $2MNK$，是 LLM 中最核心的计算原语。
+- **Tiling** 把输出和输入矩阵切成小块，让 A/B tile 在 SMEM 和寄存器中复用，减少 HBM 往返，并提高算术强度。
+- 一个高性能 GEMM 通常结合：block / warp / thread 多级 tiling、Tensor Core / WGMMA、TMA / 异步流水、warp specialization、split-K / Stream-K、低精度与 scaling factor。
+- Attention 本质上是 $QK^\top$ + softmax + $PV$；FlashAttention 等工作的核心就是把 GEMM tiling 的思想扩展到整个 attention 数据流。
+- CUTLASS、Triton、TileLang、TVM / Ansor 分别代表手写模板、tile DSL、可组合 DSL 和自动调度几条路线<Cite n={[3,8,9,10]} />。
+
+## 参考资料
+
+<References>
+1. NVIDIA. *CUDA C++ Programming Guide*. [docs.nvidia.com/cuda/cuda-c-programming-guide](https://docs.nvidia.com/cuda/cuda-c-programming-guide/). —— CUDA 线程层级、shared memory、GEMM / occupancy / CUDA Graph 基础。
+2. Samuel Williams, Andrew Waterman, David Patterson (2009). *Roofline: An Insightful Visual Performance Model for Multicore Architectures*. Communications of the ACM. [DOI](https://doi.org/10.1145/1498765.1498785). —— 算术强度、memory-bound 与 compute-bound。
+3. NVIDIA. *CUTLASS Documentation*. [docs.nvidia.com/cutlass](https://docs.nvidia.com/cutlass/). —— GEMM tiling、layout、TMA、WGMMA、persistent kernel、Stream-K 等实现参考。
+4. Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, Christopher Ré (2022). *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness*. NeurIPS 2022. arXiv: [2205.14135](https://arxiv.org/abs/2205.14135). —— tiling、在线 softmax、重算，站内精读见 [FlashAttention](/papers/flash-attention/)。
+5. Jay Shah, Ganesh Bikshandi, Ying Zhang, et al. (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv: [2407.08608](https://arxiv.org/abs/2407.08608). —— Hopper 的 TMA、WGMMA、warp specialization 与 FP8，站内精读见 [FlashAttention-3](/papers/flash-attention-3/)。
+6. DeepSeek-AI. *DeepGEMM*（README 与 docs）. [github.com/deepseek-ai/DeepGEMM](https://github.com/deepseek-ai/DeepGEMM). —— FP8/FP4/BF16 dense GEMM、MoE grouped / masked GEMM、MQA logits、Mega MoE 与 DeepJIT，站内精读见 [DeepGEMM](/papers/deepgemm/)。
+7. DeepSeek-AI. *DeepGEMM Scaling Factor Format*. [docs/scaling-factor-format.md](https://github.com/deepseek-ai/DeepGEMM/blob/main/docs/scaling-factor-format.md). —— 低精度 GEMM 的 scaling factor 布局、UE8M0 打包与 TMA 对齐约束。
+8. Philippe Tillet, H. T. Kung, David Cox (2019). *Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations*. MAPS 2019. —— tile-level GPU DSL。
+9. Lei Wang, Yu Cheng, Yining Shi, et al. (2025). *TileLang: A Composable Tiled Programming Model for AI Systems*. arXiv: [2504.17577](https://arxiv.org/abs/2504.17577). —— tiling 模型、layout inference、T.Pipelined / T.gemm，站内精读见 [TileLang](/papers/tilelang/)。
+10. Tianqi Chen, Thierry Moreau, Ziheng Jiang, et al. (2018). *TVM: An Automated End-to-End Optimizing Compiler for Deep Learning*. OSDI 2018. arXiv: [1802.04799](https://arxiv.org/abs/1802.04799). —— 算子调度、自动调优与 TVM 编译器，站内精读见 [TVM](/papers/tvm/)。
+</References>

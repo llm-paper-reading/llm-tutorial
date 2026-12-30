@@ -44,7 +44,7 @@ $$
 <figure className="my-6">
   <img src="./fig-3-data-flywheel.png" alt="UI-TARS-2 数据飞轮：CT（持续预训练）、SFT（监督微调）与 RL 三阶段循环，每轮 RL 输出经验证函数 V（s） 分流——高质量样本升入 SFT、低质量回收进 CT，数据与模型能力互相加速" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">UI-TARS-2 数据飞轮：CT（持续预训练）、SFT（监督微调）与 RL 三阶段循环，每轮 RL 输出经验证函数 V（s） 分流——高质量样本升入 SFT、低质量回收进 CT，数据与模型能力互相加速</span>
+    <span className="figure-caption-main">图 1：UI-TARS-2 数据飞轮：CT（持续预训练）、SFT（监督微调）与 RL 三阶段循环，每轮 RL 输出经验证函数 V（s） 分流——高质量样本升入 SFT、低质量回收进 CT，数据与模型能力互相加速</span>
     <span className="figure-caption-source">图源：ByteDance Seed Team, <em>UI-TARS-2 Technical Report</em>（arXiv:2509.02544）Figure 3</span>
   </figcaption>
 </figure>
@@ -66,7 +66,7 @@ $$
 <figure className="my-6">
   <img src="./fig-6-multiturn-rl.png" alt="UI-TARS-2 多轮 RL 基础设施：异步服务化 rollout 与流式训练架构，agent 框架与策略推理解耦，动态 rollout 池中完整轨迹凑够最小批量即开训；左侧为数千实例 VM 平台与浏览器沙箱等有状态环境集群" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">UI-TARS-2 多轮 RL 基础设施：异步服务化 rollout 与流式训练架构，agent 框架与策略推理解耦，动态 rollout 池中完整轨迹凑够最小批量即开训；左侧为数千实例 VM 平台与浏览器沙箱等有状态环境集群</span>
+    <span className="figure-caption-main">图 2：UI-TARS-2 多轮 RL 基础设施：异步服务化 rollout 与流式训练架构，agent 框架与策略推理解耦，动态 rollout 池中完整轨迹凑够最小批量即开训；左侧为数千实例 VM 平台与浏览器沙箱等有状态环境集群</span>
     <span className="figure-caption-source">图源：ByteDance Seed Team, <em>UI-TARS-2 Technical Report</em>（arXiv:2509.02544）Figure 6</span>
   </figcaption>
 </figure>
@@ -141,7 +141,7 @@ for l in [32, 64, 128, 512]:
 <figure className="my-6">
   <img src="./fig-11-inference-scaling.png" alt="UI-TARS-2 推理时扩展：游戏与 OSWorld 基准上，性能随允许交互步数预算放大近乎单调上升，UI-TARS-2 曲线持续爬升而基线模型很快走平——多出的交互预算被转化为新子目标的解锁" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">UI-TARS-2 推理时扩展：游戏与 OSWorld 基准上，性能随允许交互步数预算放大近乎单调上升，UI-TARS-2 曲线持续爬升而基线模型很快走平——多出的交互预算被转化为新子目标的解锁</span>
+    <span className="figure-caption-main">图 3：UI-TARS-2 推理时扩展：游戏与 OSWorld 基准上，性能随允许交互步数预算放大近乎单调上升，UI-TARS-2 曲线持续爬升而基线模型很快走平——多出的交互预算被转化为新子目标的解锁</span>
     <span className="figure-caption-source">图源：ByteDance Seed Team, <em>UI-TARS-2 Technical Report</em>（arXiv:2509.02544）Figure 11</span>
   </figcaption>
 </figure>
@@ -159,7 +159,7 @@ for l in [32, 64, 128, 512]:
 
 15 个游戏的归一化均值 59.8，是 OpenAI CUA（24.73）的 2.4 倍、Claude Computer Use（21.61）的 2.8 倍；2048 上 91.0、Infinity-Loop 92.7、Shapes 甚至 108.9（超人类水平）<Cite n={1} />。工程侧：W4A8 量化把吞吐从 29.6 提到 47 token/s、每轮延迟 4.0→2.5 秒，OSWorld 只掉 3.1 分（47.5→44.4）。
 
-## 局限与批判
+## 七、局限与批判
 
 - **长程规划仍是软肋**：Tetris（16.0）与 Sokoban（0.3）在 LMGame-Bench 上近乎失败，论文自己归因于超长视野规划；Gem-11/Hex-frvr 的平台期提示瓶颈来自基座推理能力而非优化步数。
 - **ORM 的假阳性**：自举 ORM 的 F1 只有 83.8，假阳性被刻意容忍（正确的中间步骤仍有奖励），但这意味着不可验证任务上的奖励信号天然带噪。

@@ -18,7 +18,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-2-results.svg" alt="DiT 在 ImageNet 256×256 上的结果：左图气泡面积为扩散模型 Gflops，展示 DiT-S/B/L/XL 随规模增大 FID 下降；右图把 DiT-XL/2 与 LDM、ADM 等 U-Net 模型按 Gflops 与 FID 对比，DiT-XL/2 以更低计算量取得更低 FID" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DiT 在 ImageNet 256×256 上的结果：左图气泡面积为扩散模型 Gflops，展示 DiT-S/B/L/XL 随规模增大 FID 下降；右图把 DiT-XL/2 与 LDM、ADM 等 U-Net 模型按 Gflops 与 FID 对比，DiT-XL/2 以更低计算量取得更低 FID</span>
+    <span className="figure-caption-main">图 1：DiT 在 ImageNet 256×256 上的结果：左图气泡面积为扩散模型 Gflops，展示 DiT-S/B/L/XL 随规模增大 FID 下降；右图把 DiT-XL/2 与 LDM、ADM 等 U-Net 模型按 Gflops 与 FID 对比，DiT-XL/2 以更低计算量取得更低 FID</span>
     <span className="figure-caption-source">图源：Peebles &amp; Xie, <em>Scalable Diffusion Models with Transformers</em>（arXiv:2212.09748）Figure 2</span>
   </figcaption>
 </figure>
@@ -107,7 +107,7 @@ $$
 <figure className="my-6">
   <img src="./fig-3-architecture.svg" alt="DiT 架构：左侧是条件 latent diffusion 的流程，输入潜变量经 patchify 与线性投影进入 DiT block；右侧是 DiT block，包含 adaLN-Zero 条件注入、多头自注意力与 MLP，并对比 cross-attention 与 in-context 两种条件方式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DiT 架构：左侧是条件 latent diffusion 的流程，输入潜变量经 patchify 与线性投影进入 DiT block；右侧是 DiT block，包含 adaLN-Zero 条件注入、多头自注意力与 MLP，并对比 cross-attention 与 in-context 两种条件方式</span>
+    <span className="figure-caption-main">图 2：DiT 架构：左侧是条件 latent diffusion 的流程，输入潜变量经 patchify 与线性投影进入 DiT block；右侧是 DiT block，包含 adaLN-Zero 条件注入、多头自注意力与 MLP，并对比 cross-attention 与 in-context 两种条件方式</span>
     <span className="figure-caption-source">图源：Peebles &amp; Xie, <em>Scalable Diffusion Models with Transformers</em>（arXiv:2212.09748）Figure 3</span>
   </figcaption>
 </figure>
@@ -165,7 +165,7 @@ Figure 6 把 12 个 DiT 配置的 FID-50K 训练曲线画在一起：上排固�
 <figure className="my-6">
   <img src="./fig-8-gflops.svg" alt="Transformer Gflops 与 FID-50K 的相关性：12 个 DiT 配置在 400K 训练步时的前向 Gflops 与 FID-50K 散点，虚线为线性拟合，相关系数为 -0.93" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Transformer Gflops 与 FID-50K 的相关性：12 个 DiT 配置在 400K 训练步时的前向 Gflops 与 FID-50K 散点，虚线为线性拟合，相关系数为 -0.93</span>
+    <span className="figure-caption-main">图 3：Transformer Gflops 与 FID-50K 的相关性：12 个 DiT 配置在 400K 训练步时的前向 Gflops 与 FID-50K 散点，虚线为线性拟合，相关系数为 -0.93</span>
     <span className="figure-caption-source">图源：Peebles &amp; Xie, <em>Scalable Diffusion Models with Transformers</em>（arXiv:2212.09748）Figure 8</span>
   </figcaption>
 </figure>
@@ -208,7 +208,7 @@ Sora 报告的第一句话就把目标说清楚了：在可变时长、分辨率
 <figure className="my-6">
   <img src="./sora-spacetime-patches.png" alt="Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示</span>
+    <span className="figure-caption-main">图 4：Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示</span>
     <span className="figure-caption-source">图源：OpenAI, <em>Video Generation Models as World Simulators</em>（2024）报告中的 spacetime patches 示意图</span>
   </figcaption>
 </figure>
@@ -341,7 +341,7 @@ Sora 的证据主要是定性展示，而不是受控实验<Cite n={2} />：
 
 视频训练数据的规模远大于图像，来源、授权与版权问题也更复杂。Sora 报告没有公开数据来源与配比<Cite n={2} />，这使得外部无法评估数据偏差、版权风险与可复现性。对准备使用这类模型的产品团队，这是比模型结构更现实的约束。
 
-## 七、小结
+## 小结
 
 - **DiT 用 Transformer 替换 U-Net**：潜空间 patch 化 + 标准 Transformer block + adaLN-Zero 条件注入，让扩散模型可以像语言模型一样按 Gflops scaling<Cite n={1} />；
 - **Gflops 与 FID 强相关**：12 个配置的相关系数为 -0.93；DiT-XL/2 在 ImageNet 256×256 上取得 FID 2.27，512×512 上取得 3.04<Cite n={1} />；

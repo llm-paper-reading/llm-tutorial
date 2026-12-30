@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("model-evaluation");
 
 > 一个「永远预测健康」的癌症筛查模型，在 99% 的人都健康的数据上准确率高达 99% —— 却漏掉了所有病人。这就是准确率的陷阱。
 
-## 准确率的陷阱：类别不平衡
+## 一、准确率的陷阱：类别不平衡
 
 **准确率 = 预测对的样本数 / 总样本数**。当正负类数量悬殊（如 99:1）时，模型只要无脑预测多数类就能拿到很高的准确率，却对真正关心的少数类（病人、欺诈、故障）毫无价值。
 
@@ -25,7 +25,7 @@ print(f"准确率高达 {acc:.0%} —— 看起来很棒?")
 print("但它漏掉了那个唯一的病人!这种模型毫无用处。")
 `} />
 
-## 混淆矩阵：把对错拆开看
+## 二、混淆矩阵：把对错拆开看
 
 要看清真相，得把预测结果拆成**四格**（以「检测病人」为例，正类=病人）：
 
@@ -48,12 +48,12 @@ $$
 <figure className="my-6">
   <img src="./confusion-matrix.png" alt="混淆矩阵示意图：行为真实类别、列为预测类别组成的四格表，对角线两格是判对的真正例与真负例，标为正确，反对角线两格是判错的假正例与假负例，标为混淆，即需要重点关注的错误" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">混淆矩阵示意图：行为真实类别、列为预测类别组成的四格表，对角线两格是判对的真正例与真负例，标为正确，反对角线两格是判错的假正例与假负例，标为混淆，即需要重点关注的错误</span>
+    <span className="figure-caption-main">图 1：混淆矩阵示意图：行为真实类别、列为预测类别组成的四格表，对角线两格是判对的真正例与真负例，标为正确，反对角线两格是判错的假正例与假负例，标为混淆，即需要重点关注的错误</span>
     <span className="figure-caption-source">图源：Tom Fawcett, <em>An introduction to ROC analysis</em>(Pattern Recognition Letters, 2006)Figure 1</span>
   </figcaption>
 </figure>
 
-## 动手调阈值看权衡
+## 三、动手调阈值看权衡
 
 分类模型（如[逻辑回归](/tutorials/logistic-regression)）输出的是**概率分数**，要靠一个**阈值**才变成 0/1 判定。下面每个点是一个样本（上排真实为正、下排为负），**拖动红色阈值线**，看混淆矩阵和各指标如何此消彼长：
 
@@ -69,7 +69,7 @@ $$
 F_1 = \frac{2 \cdot \text{Precision} \cdot \text{Recall}}{\text{Precision} + \text{Recall}}
 $$
 
-## 用 scikit-learn 一键报告
+## 四、用 scikit-learn 一键报告
 
 `sklearn` 能直接打印完整的混淆矩阵和分类报告：
 
@@ -89,7 +89,7 @@ print(classification_report(y_true, y_pred,
       target_names=["负类", "正类"], digits=3))
 `} />
 
-## 该看精确率还是召回率？看场景
+## 五、该看精确率还是召回率？看场景
 
 没有「最好」的指标，**取决于犯哪种错误代价更大**：
 
@@ -97,7 +97,7 @@ print(classification_report(y_true, y_pred,
 - **重精确**（宁可漏报，不能错）：垃圾邮件过滤、推荐内容 —— 误杀正常邮件/推荐很烦人
 - **要平衡**：用 **F1**;类别不平衡时,F1 比准确率可靠得多
 
-## ROC 曲线与 AUC
+## 六、ROC 曲线与 AUC
 
 不想纠结某个固定阈值？**ROC 曲线**画出所有阈值下「真正例率 vs 假正例率」的轨迹，**AUC**（曲线下面积）用一个 0~1 的数概括整体排序能力（0.5=瞎猜，1.0=完美）：
 
@@ -155,12 +155,12 @@ Fawcett 论文中的下一张图展示了 ROC 空间里的**五个离散分类�
 <figure className="my-6">
   <img src="./roc-graph.png" alt="ROC 空间中五个离散分类器的散点图：横轴为假正例率，纵轴为真正例率，分类器 A 至 E 各占一点，点 C 位于对角线上代表随机猜测，其余点越靠近左上角分类器越优" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">ROC 空间中五个离散分类器的散点图：横轴为假正例率，纵轴为真正例率，分类器 A 至 E 各占一点，点 C 位于对角线上代表随机猜测，其余点越靠近左上角分类器越优</span>
+    <span className="figure-caption-main">图 2：ROC 空间中五个离散分类器的散点图：横轴为假正例率，纵轴为真正例率，分类器 A 至 E 各占一点，点 C 位于对角线上代表随机猜测，其余点越靠近左上角分类器越优</span>
     <span className="figure-caption-source">图源：Tom Fawcett, <em>An introduction to ROC analysis</em>(Pattern Recognition Letters, 2006)Figure 2</span>
   </figcaption>
 </figure>
 
-## 典型应用场景
+## 七、典型应用场景
 
 - **医疗诊断**：重召回率,漏诊代价远高于误诊
 - **金融风控 / 反欺诈**：正样本极少,必须看精确率/召回率而非准确率
@@ -168,7 +168,7 @@ Fawcett 论文中的下一张图展示了 ROC 空间里的**五个离散分类�
 - **模型选型**：用交叉验证 + AUC/F1 在多个模型间公平比较
 - **阈值调优**：根据业务对漏报/误报的容忍度,反推最佳判定阈值
 
-## 常见问题 FAQ
+## 八、常见问题 FAQ
 
 **Q：准确率到底什么时候能用？**
 类别大致平衡、且各类错误代价相近时，准确率是合理的快速指标。一旦类别不平衡或漏报/误报代价不同，就必须看精确率/召回率/F1。
@@ -185,7 +185,7 @@ Fawcett 论文中的下一张图展示了 ROC 空间里的**五个离散分类�
 **Q：为什么不能只用训练集评估？**
 模型在训练集上会「背答案」，指标虚高。必须在**独立的测试集**（或交叉验证）上评估，才反映真实泛化能力。
 
-## 动手作业
+## 九、动手作业
 
 1. **复现陷阱**：构造一个 95:5 不平衡数据集，训练一个分类器，对比它的准确率和 F1，说明为何准确率具有误导性。
 2. **画 ROC 曲线**：用 `sklearn.metrics.roc_curve` + `matplotlib` 画出一个逻辑回归模型的 ROC 曲线，标出 AUC.
@@ -193,7 +193,7 @@ Fawcett 论文中的下一张图展示了 ROC 空间里的**五个离散分类�
 4. **场景判断**：为「地震预警」和「垃圾邮件过滤」分别选择更该优化的指标（召回还是精确），并解释理由。
 5. **思考题**：交互组件里把阈值拖到 0 和 1 两个极端，精确率/召回率分别变成什么？用公式解释为什么。
 
-## 延伸阅读
+## 十、延伸阅读
 
 - **站内教程**：[交叉验证](/tutorials/cross-validation) —— 评估的下一步：单次划分看运气，交叉验证让模型「多考几次取平均」，也是调阈值、选指标的可靠依托
 - **站内教程**：[朴素贝叶斯](/tutorials/naive-bayes) —— 概率输出型分类器的代表：正是它输出的概率分数，才谈得上「拖阈值」与 ROC 分析

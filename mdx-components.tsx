@@ -100,6 +100,8 @@ export function useMDXComponents(components: MDXComponents): MDXComponents {
     RLGridWorld: Viz.RLGridWorld,
     DistillTemperature: Viz.DistillTemperature,
     DecodingSampler: Viz.DecodingSampler,
+    BatchingSimulator: Viz.BatchingSimulator,
+    ChunkedPrefillDemo: Viz.ChunkedPrefillDemo,
     GrammarGraph: Viz.GrammarGraph,
     BanditExplorer: Viz.BanditExplorer,
     CliffCompare: Viz.CliffCompare,

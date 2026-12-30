@@ -38,7 +38,7 @@ Llama 4 的骨干采用**交替的 dense 与 MoE 层**，官方给出的理由�
 <figure className="my-6">
   <img src="./fig-1-moe-architecture.png" alt="Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层（图中以 16 个 routed experts 示意，Maverick 为 128 个）</span>
+    <span className="figure-caption-main">图 1：Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层（图中以 16 个 routed experts 示意，Maverick 为 128 个）</span>
     <span className="figure-caption-source">图源：Meta AI, <em>The Llama 4 herd</em> 官方博客（2025-04-05）架构图</span>
   </figcaption>
 </figure>
@@ -100,7 +100,7 @@ Scout 支持 **10M 上下文**，Maverick 支持 **1M**。官方把长上下文�
 <figure className="my-6">
   <img src="./fig-2-10m-nll.png" alt="Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力</span>
+    <span className="figure-caption-main">图 2：Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力</span>
     <span className="figure-caption-source">图源：Meta AI, <em>The Llama 4 herd</em> 官方博客（2025-04-05）</span>
   </figcaption>
 </figure>
@@ -146,7 +146,7 @@ RL 侧则重写为**完全异步的在线 RL 框架**，把不同模型分配到
 <figure className="my-6">
   <img src="./fig-3-training-pipeline.svg" alt="Llama 4 训练流水线示意：预训练阶段将文本、图像与视频经 early fusion 送入交替 dense/MoE 主干；中训练阶段做 256K 长上下文扩展与长度泛化；后训练阶段依次为轻量 SFT、在线 RL 与轻量 DPO；Behemoth 教师通过 codistillation 向学生模型提供软硬目标" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Llama 4 训练流水线示意：预训练阶段将文本、图像与视频经 early fusion 送入交替 dense/MoE 主干；中训练阶段做 256K 长上下文扩展与长度泛化；后训练阶段依次为轻量 SFT、在线 RL 与轻量 DPO；Behemoth 教师通过 codistillation 向学生模型提供软硬目标</span>
+    <span className="figure-caption-main">图 3：Llama 4 训练流水线示意：预训练阶段将文本、图像与视频经 early fusion 送入交替 dense/MoE 主干；中训练阶段做 256K 长上下文扩展与长度泛化；后训练阶段依次为轻量 SFT、在线 RL 与轻量 DPO；Behemoth 教师通过 codistillation 向学生模型提供软硬目标</span>
     <span className="figure-caption-source">图源：本站根据 Meta AI 官方博客与 Llama 4 模型卡绘制</span>
   </figcaption>
 </figure>

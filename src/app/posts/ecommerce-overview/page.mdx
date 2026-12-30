@@ -13,7 +13,7 @@ export const metadata = frontierMetadata("ecommerce-overview");
 
 这篇长文把这条链路拆成十个问题域：推荐、搜索、广告、销量预测、库存、定价、供应链、履约、营销、用户行为分析。每个问题域都回答六件事：**它解决什么问题、主要做什么、看哪些核心指标、难在哪里、常见做法是什么、有哪些代表资料**。它既不是纯技术论文，也不是商业评论，而是希望给不同背景的读者一张共同的“地图”。
 
-## 怎么读这篇长文
+<h2 id="how-to-read">怎么读这篇长文</h2>
 
 | 读者 | 建议重点 | 可以带走 |
 |---|---|---|
@@ -27,12 +27,12 @@ export const metadata = frontierMetadata("ecommerce-overview");
 <figure className="my-6">
   <img src="./ecommerce-overview-journey.png" alt="从一次购物看电商经营链路：用户在手机上搜索推荐、加购支付，商家接单，仓库库存与补货，干线运输与末端配送，最终售后评价与复购；平台算法在上方提供搜索推荐、广告、定价、营销、销量预测，数据反馈贯穿全链路" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">从一次购物看电商经营链路：用户侧的动作、平台算法的支撑、商家/供应链/库存/物流的执行，以及数据反馈如何驱动下一轮优化</span>
+    <span className="figure-caption-main">图 1：从一次购物看电商经营链路：用户侧的动作、平台算法的支撑、商家/供应链/库存/物流的执行，以及数据反馈如何驱动下一轮优化</span>
     <span className="figure-caption-source">图源：GPT-image-2 生成，本站整理提示词与结构</span>
   </figcaption>
 </figure>
 
-## 一张问题地图
+<h2 id="problem-map">一张问题地图</h2>
 
 | 层 | 问题域 | 核心决策 | 核心指标 |
 |---|---|---|---|
@@ -52,12 +52,12 @@ export const metadata = frontierMetadata("ecommerce-overview");
 <figure className="my-6">
   <img src="./ecommerce-overview-matrix.png" alt="电商业务全景信息图：四阶段（发现与决策、下单支付、履约交付、售后复购）× 三角色（用户、平台算法与运营、商家与供应链库存物流），下方是库存与物流状态带，以及商品物流、资金、数据反馈三条流和 GMV、费比、利润等核心指标" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">电商业务全景：四个购物阶段 × 三类角色，库存与物流状态贯穿其中；底部是商品/物流、资金、数据/反馈三条流和核心指标</span>
+    <span className="figure-caption-main">图 2：电商业务全景：四个购物阶段 × 三类角色，库存与物流状态贯穿其中；底部是商品/物流、资金、数据/反馈三条流和核心指标</span>
     <span className="figure-caption-source">图源：GPT-image-2 生成，本站整理提示词与结构</span>
   </figcaption>
 </figure>
 
-## 电商核心指标：规模、转化、成本、盈利与体验
+<h2 id="core-metrics">电商核心指标：规模、转化、成本、盈利与体验</h2>
 
 电商的指标不止 GMV、费比和利润。常见做法是先分五类，再落到各子领域的专属指标：
 
@@ -398,7 +398,7 @@ $$
 
 **代表资料。** GRU4Rec<Cite n={6} />、SASRec<Cite n={5} />、BERT4Rec<Cite n={45} />、可信 A/B 测试<Cite n={40} />。
 
-## 横向看：十个问题域的共性
+<h2 id="cross-domain">横向看：十个问题域的共性</h2>
 
 把十个域放在一起，会发现它们共享少数几种方法论：
 
@@ -419,7 +419,7 @@ $$
 4. **离线指标只是入场券。** 推荐看 CTR 还要看转化/复购，搜索看 NDCG 还要看退货/满意度，广告看 CTR 还要看增量 ROI，预测看 MASE 还要看库存成本。
 5. **把约束写进系统。** 库存、时效、预算、合规、公平性不是「后处理」，应该在召回、排序、定价和履约优化里显式建模。
 
-## 从公开资料看：行业里的共同做法
+<h2 id="industry-practice">从公开资料看：行业里的共同做法</h2>
 
 把官方文档和工程博客放在一起看，会发现几个跨领域的共同点：
 
@@ -432,7 +432,7 @@ $$
 
 这些资料的共同结论是：**电商的竞争力很少来自单点算法，而来自“指标口径 + 数据闭环 + 流程/组织 + 算法”的组合。** 这也是本文把问题域、核心指标和角色放在同一张地图里的原因。
 
-## 中文资料与工程博客
+<h2 id="chinese-resources">中文资料与工程博客</h2>
 
 如果希望从中文资料继续深入，可以先看这些一线团队和社区：
 
@@ -452,7 +452,7 @@ $$
 
 对不同角色的读者来说，最值得记住的不是某个模型或指标，而是三个判断：**这个问题的决策是什么、成本/损失是什么、约束在哪里**。模型和指标都可以换，但这三件事决定了你是在解决业务问题，还是只在优化一个局部数字。
 
-## 术语速查
+<h2 id="glossary">术语速查</h2>
 
 | 术语 | 含义 |
 |---|---|

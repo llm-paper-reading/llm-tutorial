@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" role="img" aria-labelledby="title desc">
+  <title id="title">LLM 推理优化地图：模型、解码、KV cache、调度、Kernel 与并行</title>
+  <desc id="desc">LLM 推理优化分为六层：模型侧量化/蒸馏、解码层投机解码、KV cache 管理、batching 与调度、GPU kernel/编译器、并行与部署。它们共同影响 TTFT、TPOT、吞吐、显存和成本。</desc>
+  <rect width="1000" height="620" fill="#ffffff"/>
+  <text x="500" y="34" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="21" font-weight="700" fill="#111827">LLM 推理优化地图：六层优化，四个目标</text>
+  <text x="500" y="58" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#6b7280">同一套模型，从权重、解码协议、KV cache、请求调度到 GPU kernel 逐层优化</text>
+
+  <!-- Left: layers -->
+  <g font-family="PingFang SC, Inter, Arial, sans-serif">
+    <rect x="50" y="90" width="610" height="66" rx="14" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+    <text x="75" y="118" font-size="15" font-weight="700" fill="#1e40af">1. 模型侧</text>
+    <text x="220" y="118" font-size="13" fill="#1e3a8a">量化（INT4 / FP8）、蒸馏、低精度权重</text>
+    <text x="220" y="139" font-size="11" fill="#3b82f6">减少权重体积和每次前向的带宽需求</text>
+
+    <rect x="50" y="172" width="610" height="66" rx="14" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="2"/>
+    <text x="75" y="200" font-size="15" font-weight="700" fill="#5b21b6">2. 解码层</text>
+    <text x="220" y="200" font-size="13" fill="#4c1d95">Speculative decoding、MTP、并行 draft head</text>
+    <text x="220" y="221" font-size="11" fill="#7c3aed">用一次目标前向验证多个 token，减少串行步数</text>
+
+    <rect x="50" y="254" width="610" height="66" rx="14" fill="#f0fdf4" stroke="#86efac" stroke-width="2"/>
+    <text x="75" y="282" font-size="15" font-weight="700" fill="#166534">3. KV cache</text>
+    <text x="220" y="282" font-size="13" fill="#166534">PagedAttention、prefix caching、压缩、offloading</text>
+    <text x="220" y="303" font-size="11" fill="#15803d">降低长上下文和多请求下的显存 / 带宽压力</text>
+
+    <rect x="50" y="336" width="610" height="66" rx="14" fill="#fff7ed" stroke="#fdba74" stroke-width="2"/>
+    <text x="75" y="364" font-size="15" font-weight="700" fill="#9a3412">4. 调度与批处理</text>
+    <text x="220" y="364" font-size="13" fill="#9a3412">dynamic / continuous batching、chunked prefill、PD 分离、routing</text>
+    <text x="220" y="385" font-size="11" fill="#c2410c">在延迟约束下提高 GPU 利用率与吞吐</text>
+
+    <rect x="50" y="418" width="610" height="66" rx="14" fill="#fef2f2" stroke="#fca5a5" stroke-width="2"/>
+    <text x="75" y="446" font-size="15" font-weight="700" fill="#991b1b">5. Kernel 与编译器</text>
+    <text x="220" y="446" font-size="13" fill="#991b1b">GEMM / attention kernel、tiling、TMA、CUDA Graph、编译器</text>
+    <text x="220" y="467" font-size="11" fill="#b91c1c">让每一层 kernel 更接近硬件的带宽 / 算力上限</text>
+
+    <rect x="50" y="500" width="610" height="66" rx="14" fill="#f0fdfa" stroke="#5eead4" stroke-width="2"/>
+    <text x="75" y="528" font-size="15" font-weight="700" fill="#115e59">6. 并行与部署</text>
+    <text x="220" y="528" font-size="13" fill="#115e59">DP / TP / PP / EP、offline batch inference、多模型流水线</text>
+    <text x="220" y="549" font-size="11" fill="#0f766e">跨 GPU / 节点扩展，服务不同负载形态</text>
+  </g>
+
+  <!-- Right: targets -->
+  <rect x="700" y="90" width="250" height="476" rx="18" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="825" y="122" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="15" font-weight="700" fill="#0f172a">最终影响四个目标</text>
+  <text x="825" y="168" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#1d4ed8">TTFT / TPOT</text>
+  <text x="825" y="190" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#475569">首 token 延迟与每 token 延迟</text>
+  <text x="825" y="250" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#059669">吞吐 / Goodput</text>
+  <text x="825" y="272" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#475569">满足 SLO 时能服务多少请求</text>
+  <text x="825" y="332" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#d97706">显存占用</text>
+  <text x="825" y="354" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#475569">权重、KV cache、临时 workspace</text>
+  <text x="825" y="414" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="700" fill="#dc2626">每 token 成本</text>
+  <text x="825" y="436" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#475569">GPU 小时 / 美元 / 能耗</text>
+
+  <text x="500" y="602" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#9ca3af">示意：实际优化往往是跨层协同，例如 continuous batching 会改变 KV cache 压力，PD 分离会改变调度与并行策略。</text>
+</svg>

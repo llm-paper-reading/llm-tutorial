@@ -26,7 +26,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-roadmap.svg" alt="TimeHF 路线图：供应链中的全国与 DC 预测如何服务于采购、库存、补货与履约；TimeHF 1.0 做单品级时序建模，2.0 连接区域数值证据与语言条件，3.0 展望原生多模态输入输出与解释" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TimeHF 的路线图：全国与 DC 预测分别服务于采购/库存与本地补货；TimeHF 2.0 把区域数值证据和语言条件接进同一个预测过程，TimeHF 3.0 展望原生多模态输入输出与解释</span>
+    <span className="figure-caption-main">图 1：TimeHF 的路线图：全国与 DC 预测分别服务于采购/库存与本地补货；TimeHF 2.0 把区域数值证据和语言条件接进同一个预测过程，TimeHF 3.0 展望原生多模态输入输出与解释</span>
     <span className="figure-caption-source">图源：Han et al., <em>TimeHF 2.0</em>（arXiv:2611.10521）Figure 1</span>
   </figcaption>
 </figure>
@@ -40,7 +40,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-3-architecture.svg" alt="TimeHF 2.0 框架：时序输入经归一化、patching 与嵌入后进入编码器；编码器由时间注意力、有向变量注意力与 FFN 组成，区域分支读取全国/邻近 DC 证据，协变量分支读取适用条件；用户文本经 LLM 与语义对齐得到按目标与日期组织的上下文；解码器用文本条件查询、交叉注意力与共享/路由专家输出日销量分布与窗口总量" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TimeHF 2.0 框架：左侧是时序输入与覆盖上下文，中间编码器做时间注意力与有向变量注意力，顶部文本通路经 LLM 与语义对齐进入解码器的未来查询；右侧有序分布头输出日销量，窗口总量由日预测求和得到</span>
+    <span className="figure-caption-main">图 2：TimeHF 2.0 框架：左侧是时序输入与覆盖上下文，中间编码器做时间注意力与有向变量注意力，顶部文本通路经 LLM 与语义对齐进入解码器的未来查询；右侧有序分布头输出日销量，窗口总量由日预测求和得到</span>
     <span className="figure-caption-source">图源：Han et al., <em>TimeHF 2.0</em>（arXiv:2611.10521）Figure 3</span>
   </figcaption>
 </figure>
@@ -148,7 +148,7 @@ $$
 <figure className="my-6">
   <img src="./fig-4-volatility.svg" alt="零售销量波动示意：围绕日常基线 100 的销量中，A1 一次性大单、A2 偶发批量采购、A3 私域渠道的失控订单集中形成无协变量支持的尖峰；与之相对，有活动排期和 PV 抬升的促销形成有支持的抬升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">零售销量波动：A1–A3 是无活动/PV/天气信号的孤立尖峰，模型应限制其振幅影响；阴影区的促销有活动信号与 PV 抬升，模型应保留这类可复现的抬升</span>
+    <span className="figure-caption-main">图 3：零售销量波动：A1–A3 是无活动/PV/天气信号的孤立尖峰，模型应限制其振幅影响；阴影区的促销有活动信号与 PV 抬升，模型应保留这类可复现的抬升</span>
     <span className="figure-caption-source">图源：Han et al., <em>TimeHF 2.0</em>（arXiv:2611.10521）Figure 4</span>
   </figcaption>
 </figure>

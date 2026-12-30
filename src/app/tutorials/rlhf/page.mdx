@@ -9,11 +9,11 @@ export const metadata = tutorialMetadata("rlhf");
 
 前面几篇讲的强化学习——[价值法](/tutorials/reinforcement-learning)、[策略梯度](/tutorials/policy-gradient)、[连续控制](/tutorials/continuous-control)——奖励都是环境**自动**给的（到达目标 +1）。但「什么是一个**好的**回答」没有环境能自动打分——它取决于**人类偏好**：有用、诚实、无害。**RLHF（Reinforcement Learning from Human Feedback，基于人类反馈的强化学习）** 就是解决这个问题的框架，也是 ChatGPT、Claude 从「会补全文本」变成「听话好用」的关键一步。
 
-## 为什么预训练不够
+## 一、为什么预训练不够
 
 预训练用交叉熵最大似然，让模型**覆盖**互联网文本的全部分布（这正是[前向 KL](/tutorials/forward-reverse-kl)的行为）。结果是：模型什么都会说一点，包括有毒、错误、答非所问的内容。我们需要的不是「覆盖所有说法」，而是「**收窄到人类喜欢的那些说法**」——这需要一个不同的训练目标。
 
-## RLHF 三步走
+## 二、RLHF 三步走
 
 RLHF 经典流程（InstructGPT / ChatGPT）分三步<Cite n={3} />：
 
@@ -26,12 +26,12 @@ InstructGPT 论文把这三步画成了 RLHF 最经典的示意图——左边�
 <figure className="my-6">
   <img src="./rlhf-three-stages.png" alt="InstructGPT 的 RLHF 三阶段流程图：第一步监督微调（SFT），用人类示范数据训练；第二步奖励模型（RM）训练，用人类对不同回答的排序标注；第三步强化学习（PPO），以奖励模型分数为奖励、以对预训练模型的 KL 惩罚为约束来优化策略" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">InstructGPT 的 RLHF 三阶段流程图：第一步监督微调（SFT），用人类示范数据训练；第二步奖励模型（RM）训练，用人类对不同回答的排序标注；第三步强化学习（PPO），以奖励模型分数为奖励、以对预训练模型的 KL 惩罚为约束来优化策略</span>
+    <span className="figure-caption-main">图 1：InstructGPT 的 RLHF 三阶段流程图：第一步监督微调（SFT），用人类示范数据训练；第二步奖励模型（RM）训练，用人类对不同回答的排序标注；第三步强化学习（PPO），以奖励模型分数为奖励、以对预训练模型的 KL 惩罚为约束来优化策略</span>
     <span className="figure-caption-source">图源：Ouyang et al., <em>Training language models to follow instructions with human feedback</em>(arXiv:2203.02155)Figure 2</span>
   </figcaption>
 </figure>
 
-## 第 2 步细节：从「排序」学出「打分」
+## 三、第 2 步细节：从「排序」学出「打分」
 
 人类很难直接给回答打绝对分，但**比较两个哪个更好**很容易。奖励模型用 **Bradley-Terry** 模型把成对偏好转成分数：回答 $y_w$ 优于 $y_l$ 的概率是
 
@@ -68,7 +68,7 @@ print("学到的排名  :", [labels[k] for k in np.argsort(-r)])
 print("\\n只靠『谁比谁好』的比较,就还原出了正确的质量排序")
 `} />
 
-## 第 3 步核心：奖励 − 反向 KL 惩罚
+## 四、第 3 步核心：奖励 − 反向 KL 惩罚
 
 RL 阶段的优化目标是：
 
@@ -128,11 +128,11 @@ for iter in range(N):
 
 反向 KL 不是一次性加在末尾，而是**摊到每个 token**——策略每偏离参考模型一步就即时扣分，这样才拴得住；末尾再叠加奖励模型对整条回答的评分。DPO（下节）正是发现这个目标有闭式解，才把整个 PPO 循环省成了一个分类损失。
 
-## DPO：跳过 RL 的更简方案
+## 五、DPO：跳过 RL 的更简方案
 
 PPO 那套 RL 流程工程上很重（要同时跑策略、参考、奖励、价值四个模型）。**DPO（Direct Preference Optimization, Rafailov et al. 2023 [4]）** 证明：上面那个「奖励 − 反向 KL」目标可以**数学变形成一个直接在偏好数据上的分类损失**，完全**跳过训练奖励模型和 RL** 这两步，用一个简单的监督式损失就能达到类似效果<Cite n={4} />。因为简单稳定，DPO 及其变体成了近年开源对齐的主流。
 
-### 第一步：KL 约束目标有闭式最优解
+### 5.1 第一步：KL 约束目标有闭式最优解
 
 把第 3 步的目标 $\max_\theta\,\mathbb E_{y\sim\pi_\theta}[r(x,y)]-\beta\,D_{KL}(\pi_\theta\|\pi_\text{ref})$ 用变分法求解（和统计力学里配分函数的推导同构），得到最优策略的**闭式解** [4]:
 
@@ -142,7 +142,7 @@ $$
 
 $Z(x)$ 是**配分函数**（对全部回答 $y$ 求和），保证 $\pi^*$ 是合法概率分布。直觉很清：最优策略 = 参考模型按「奖励的指数」重新加权——奖励高的回答被放大、低的被压低，$\beta$ 控制偏离程度。
 
-### 第二步：反解出「隐式奖励」
+### 5.2 第二步：反解出「隐式奖励」
 
 把闭式解**反过来**，把奖励表达成策略的函数 [4]:
 
@@ -152,7 +152,7 @@ $$
 
 这就是 DPO 论文标题「**Your Language Model is Secretly a Reward Model**」的由来——**奖励可以由策略与参考策略的对数比读出**，不必单独训一个奖励模型。任何满足 KL 约束最优性的策略 $\pi$，都对应一个隐式奖励 $r$。
 
-### 第三步：$Z(x)$ 在偏好里抵消，DPO 损失现身
+### 5.3 第三步：$Z(x)$ 在偏好里抵消，DPO 损失现身
 
 奖励模型训练用的是 **Bradley-Terry** 偏好模型（见第 2 步）：$P(y_w\succ y_l\mid x)=\sigma(r(x,y_w)-r(x,y_l))$。把隐式奖励代入：
 
@@ -194,7 +194,7 @@ print(f"损失对 log比_w 的梯度 = {grad_w:+.4f} (负->推高 y_w 概率,符
 print("\\nDPO = 一个 sigmoid 交叉熵,把偏好对当成正负样本,无奖励模型、无 RL")
 `} />
 
-### $\beta$ 的权衡、PPO vs DPO、变体
+### 5.4 $\beta$ 的权衡、PPO vs DPO、变体
 
 $\beta$ 仍是「贴参考 vs 追偏好」的旋钮：$\beta$ 大→对数比项被放大、梯度更猛但易过拟合偏好数据；$\beta$ 小→策略更贴近参考、稳但学得慢。与 PPO-RLHF 的 $\beta$ 同义，只是现在它直接进损失而非进 KL 惩罚项。
 
@@ -213,7 +213,7 @@ DPO 并非全胜：PPO 在某些**在线探索**收益大的任务（如 truthfu
 - **痛点 （b） 参考模型**：DPO 要冻结一个参考模型 $\pi_\text{ref}$ 算对数比,训练时它与策略 $\pi_\theta$ 同跑,**显存翻倍**;且 $\log\pi_\text{ref}$ 是常数,只是梯度上的一个偏置.
 - **痛点 （c） 长度偏置**：DPO 隐式奖励 $\beta\sum_t\log\frac{\pi}{\pi_\text{ref}}$ 对序列长度 $|y|$ **求和**——长序列天然累积更低的 logp,策略为压低 $y_l$ 的 sum-logp 会偏向生成更短的回答.
 
-### IPO：用二次正则换掉 Bradley-Terry，抗噪更稳
+### 5.5 IPO：用二次正则换掉 Bradley-Terry，抗噪更稳
 
 **IPO（Identity Preference Optimization,Azar et al., 2023 [13]）** 直击痛点 （a）。它不依赖 BT 模型把偏好约简为奖励差，而是直接在偏好对上用 **identity 变换 + 二次正则**替代 sigmoid<Cite n={13} />:
 
@@ -221,7 +221,7 @@ $$\mathcal{L}_\text{IPO}=\mathbb{E}\!\left[\Big(\log\frac{\pi_\theta(y_w\mid x)\
 
 直觉：不再「$r_w-r_l$ 越大越好」（BT 会无限推大，噪声被放大），而是把对数比推到 $\tfrac{1}{2}$ 附近就停——二次惩罚偏离 $\tfrac{1}{2}$ 的量，噪声样本即使方向反了，推到 $-\tfrac{1}{2}$ 也被惩罚住，不会发散。代价是收敛更慢、对「$y_w$ 略好」的弱偏好不够敏感，但抗噪鲁棒性显著强。
 
-### KTO：二元好/坏反馈 + 前景理论，不需偏好对
+### 5.6 KTO：二元好/坏反馈 + 前景理论，不需偏好对
 
 **KTO（Kahneman-Tversky Optimization,Ethayarajh et al., ICML 2024 [14]）** 从痛点 （a） 与**数据形态**入手：偏好对 $(y_w,y_l)$ 难采集（要为同一提问找两个可比回答再排序），现实里「点赞/踩」的**二元好/坏反馈**更易得。KTO 不最大化偏好似然，而是直接**最大化人类效用**，用 Kahneman & Tversky 的**前景理论**建模——核心是**损失厌恶（loss aversion）**：人对损失的敏感度大于对等量收益的敏感度<Cite n={14} />。
 
@@ -229,7 +229,7 @@ $$\mathcal{L}_\text{KTO}=\begin{cases}-\mathbb{E}_{y\sim\text{好}}\!\big[\sigma
 
 $z_\text{ref}$ 是参考模型奖励的移动平均（归一化基准），$\lambda>1$ 编码损失厌恶——**压低坏样本的力度大于抬高好样本**，符合人类心理。数据只需 $(x,y,\text{好/坏})$ 三元组，无需配对偏好；实验上 1B–30B 模型上匹配甚至超越基于偏好对的方法。
 
-### SimPO：无参考模型 + 长度归一化
+### 5.7 SimPO：无参考模型 + 长度归一化
 
 **SimPO（Simple Preference Optimization,Meng et al., NeurIPS 2024 [15]）** 一次性治痛点 （b） 与 （c）。两个改动：① **去参考模型**——奖励不再用 $\log\frac{\pi}{\pi_\text{ref}}$，而直接用策略自己的**平均对数概率** $\frac{\beta}{|y|}\sum_t\log\pi_\theta(y_t\mid x,y_{<t})$;② **长度归一化**——用 **mean 而非 sum** 除以 $|y|$，长序列不再天然累积更低 logp。再加一个**目标奖励间隔 $\gamma$** 鼓励 $y_w$ 与 $y_l$ 的奖励差至少为 $\gamma$：
 
@@ -237,7 +237,7 @@ $$\mathcal{L}_\text{SimPO}=-\mathbb{E}\!\left[\log\sigma\!\Big(\tfrac{\beta}{|y_
 
 省掉参考模型（显存减半） + 消除长度偏置，SimPO 在 AlpacaEval 2 上比 DPO 高 **+6.4 点**、Arena-Hard 高 **+7.5 点**，曾登顶 Chatbot Arena 10B 以下模型榜首 [15]<Cite n={15} />。
 
-### ORPO：无参考 + 单阶段，SFT 与对齐合一
+### 5.8 ORPO：无参考 + 单阶段，SFT 与对齐合一
 
 **ORPO（Monolithic Preference Optimization without Reference Model,Hong et al., 2024 [16]）** 治痛点 （b） 与**流程**。DPO 要先 SFT 再 DPO 两阶段，ORPO 把两者合一步（monolithic）：SFT 交叉熵（拉高 $y_w$） + $\lambda$ 倍 **odds-ratio 惩罚**（压低 $y_l$）。用**赔率（odds）** $\text{odds}(y)=\frac{\pi(y\mid x)}{1-\pi(y\mid x)}$ 而非对数比：
 
@@ -341,7 +341,7 @@ print("  演进: IPO 治 BT / KTO 治数据形态 / SimPO 治参考+长度 / ORP
 
 > 💡 不管是 PPO 还是 DPO，**参考模型 + 反向 KL 约束**这个骨架都在：对齐的本质是「在不丢失原有能力的前提下，朝人类偏好收窄」。DPO 的贡献是发现这个骨架可以**折叠**——把「奖励模型 + RL」两步压成「策略对数比 + 分类损失」一步，数学等价但工程极简。IPO/KTO/SimPO/ORPO 则是在折叠后的形态上各自换掉一个痛点部件：BT 假设（IPO）、数据形态（KTO）、参考模型与长度偏置（SimPO）、训练流程（ORPO）。
 
-## GRPO：砍掉价值网络的 PPO
+## 六、GRPO：砍掉价值网络的 PPO
 
 PPO 要同时跑**四个模型**：策略 $\pi_\theta$、参考 $\pi_\text{ref}$、奖励模型 $r_\phi$，外加一个**价值网络（critic）** $V_\psi(x)$——它用来估计「这个提问平均能拿多少分」，当作**基线（baseline）** 去算优势 $A = r - V$，从而降低策略梯度的方差。critic 和策略一样大，训练它几乎让显存翻倍。
 
@@ -372,7 +372,7 @@ print("答对的一律 +1 优势→概率推高;答错的 −1→压低。全程
 
 > 📌 三者关系一句话：**PPO** 用学出来的 critic 当基线；**GRPO** 用「组内平均」当基线（省掉 critic）；**DPO** 连奖励模型和采样都省了，直接在成对偏好上做分类。越往后工程越轻。DeepSeek-R1-Zero 更进一步用**可验证奖励（RLVR**，数学/代码自动判分）取代奖励模型，长链推理、自我反思等行为竟从纯 RL 中**自发涌现**。
 
-### GRPO 的完整目标：裁剪 + 逐 token KL
+### 6.1 GRPO 的完整目标：裁剪 + 逐 token KL
 
 上面只讲了 GRPO 的**优势**怎么算。完整的 GRPO 目标其实长得很像 PPO——同样有概率比 $r_t(\theta)=\pi_\theta/\pi_{\theta_{\text{old}}}$ 的裁剪，只是把 PPO 里的 critic 基线换成组相对优势 $\hat A_{i,t}$，并在**每个 token** 上都加一项 KL 惩罚 [1]<Cite n={1} />:
 
@@ -412,7 +412,7 @@ for q in 一批提问:
 
 和 PPO 的唯一结构差别就在优势那一行：PPO 用学出来的 critic 给逐 token 基线，GRPO 用「同组回答的平均分」当基线——省掉整个价值网络，四个模型减到三个。
 
-### RLVR：用「能不能判对错」取代奖励模型
+### 6.2 RLVR：用「能不能判对错」取代奖励模型
 
 GRPO 论文里奖励 $r_i$ 仍来自一个**学习型奖励模型** $r_\phi$。但 DeepSeek-R1 [2] 走了更激进的一步：**RLVR(Reinforcement Learning with Verifiable Rewards)**——对数学题、编程题这类**有标准答案**的任务，奖励直接由**确定性判分**给出（答对=1、答错=0，或按单元测试通过率），**连奖励模型都不用训**。
 
@@ -424,7 +424,7 @@ $$
 
 代价是**只适用于有可验证答案的领域**（数学、代码、逻辑题）；开放式对话、创意写作没有标准答案，仍需奖励模型。所以业界常说：「**RLVR 教会模型推理，RLHF 教会模型对话**。」<Cite n={2} />
 
-### RLVR 为什么从根上规避 hacking：over-optimization 曲线对照
+### 6.3 RLVR 为什么从根上规避 hacking：over-optimization 曲线对照
 
 上面说「可验证奖励是真值本身，不是代理」——这句话的分量，只有把学习型 RM 的 over-optimization 曲线和 verifier 奖励的曲线**叠在一起**看才看得清。下面这个 CodeRunner 用同一套数值设定，对比两种奖励在**相同优化压力**下真值的不同命运：
 
@@ -494,7 +494,7 @@ print("     代价:只在有客观对错的任务(数学/代码)有效,开放对
 
 > 💡 **verifier 奖励是 Goodhart 定律的退化情形**。Goodhart 定律说「当一个指标变成目标，它就不再是好指标」，但这句话有个隐含前提：**指标是目标的代理（measure ≠ target）**。verifier 奖励下 measure == target（奖励就是真值本身），前提不成立，定律也就不适用——不存在「优化代理导致真值下降」的可能，因为优化代理**就是**在优化真值。RLVR 因此不是「加了某种反 hacking 的机制」（如 KL 惩罚、RM 集成、reward shaping 那样去**缓解**），而是「奖励本身就没有可被钻的 gap」——从源头规避，而非事后补救。代价就是上节说的边界：**只在有客观对错的任务上有效**；开放对话、创意写作没有 verifier,Goodhart 前提在那里仍然成立，学习型 RM 仍是必要的（也仍会被 hack，只能靠 KL 惩罚等手段缓解）。
 
-### R1-Zero 与「aha moment」：推理行为从纯 RL 中涌现
+### 6.4 R1-Zero 与「aha moment」：推理行为从纯 RL 中涌现
 
 RLVR 最惊人的发现是 **R1-Zero** [2]：跳过 SFT 冷启动，**直接在基座模型上做 RLVR**（用 GRPO），模型竟自己「学会」了推理——长链思维、自我验证、停下来反思「等等，我刚才那步好像算错了，让我重试」这种**自我修正（ self-reflection）** 行为，在训练曲线上**自发涌现**，没有任何人类标注的推理轨迹做示范。
 
@@ -509,7 +509,7 @@ RLVR 最惊人的发现是 **R1-Zero** [2]：跳过 SFT 冷启动，**直接在�
 
 这条「冷启动 → 推理 RL → 蒸馏固化 → 全场景 RL」的流水线，把 R1-Zero 的涌现推理能力**稳定下来并泛化**到非可验证任务，是 R1 能公开部署的关键工程。
 
-### GRPO vs Online RFT：差分强化 vs 均匀强化
+### 6.5 GRPO vs Online RFT：差分强化 vs 均匀强化
 
 GRPO 和另一种方法 **Online RFT(Online Rejection Sampling Fine-Tuning)** 都用「采样一组、挑好的」的思路，但有一个关键差别 [1]:
 
@@ -601,7 +601,7 @@ print(f"  -> GRPO 信号密度 ~{8/(8*2/4):.1f}x RFT: 负梯度信号('这样答
 
 回到正题：无论奖励是来自学习型 RM、可验证奖励，还是 PRM，只要奖励信号有「**对/错**」的二元结构，RFT 与 GRPO 的这个差别就成立——RFT 浪费了一半样本（答错的），GRPO 把它们转成负梯度。下一个要问的是：奖励信号本身**该挂在哪个粒度**？
 
-## 过程奖励模型：ORM vs PRM
+## 七、过程奖励模型：ORM vs PRM
 
 到这里你也许注意到一个隐含假设：奖励模型给整个回答打**一个分**（标量）。这叫 **ORM（Outcome Reward Model，结果奖励模型）**——只看最终结果对不对、好不好。但在数学推理这类**多步骤**任务里，ORM 有个盲点：
 
@@ -623,13 +623,13 @@ print(f"  -> GRPO 信号密度 ~{8/(8*2/4):.1f}x RFT: 负梯度信号('这样答
 
 点击「重新采样」多试几组，你会看到：当 ORM-best 与 PRM-best **不一致**时，往往是 ORM 挑了一条「侥幸答对」或「无可选」的解，而 PRM 挑了「做对步数最多」的——即便它最终答错，它也是 8 条里「最接近正确」的。这正是 PRM 信号更稠密、更适合多步推理训练的直观理由。
 
-### PRM800K：人工 step 级标注的里程碑
+### 7.1 PRM800K：人工 step 级标注的里程碑
 
 Lightman et al. 2023 *Let's Verify Step by Step* [6] 发布了 **PRM800K**——**80 万条 step 级人工反馈标签**的数据集。人类标注员逐步阅读模型的推理过程，把每一步标为「好 / 坏 / 中性」（hard label）。用这些数据训出的 PRM，在 MATH 测试集上让 process supervision **显著优于** outcome supervision——**78% 准确率**，且 active learning（主动挑最有信息量的题让标注员标）进一步提升效率 [6]<Cite n={6} />。
 
 关键结论是：**过程监督 > 结果监督**。原因正是上表的「信号密度」——PRM 从同一条解里提取 N 个标签，「只错一步」的解仍能贡献「前 N-1 步是对的」的正信号，而 ORM 只能给它一个 0。
 
-### Monte Carlo 自动标注：打破人工瓶颈
+### 7.2 Monte Carlo 自动标注：打破人工瓶颈
 
 人工逐步标注贵且慢。**Math-Shepherd** [7] 提出自动 step labeling，完全甩开人工：**从某个中间步 $s_i$ 出发，采样 $K$ 个后续补全（Monte Carlo rollout），看其中有多少个能滚到正确答案**——若大多能到，$s_i$ 是好步；若几乎都到不了，$s_i$ 是坏步<Cite n={7} />。
 
@@ -663,7 +663,7 @@ print('-> 无需人工标注, 仅靠「从该步出发能否滚到正确答案�
 print('   hard label: 2a=正(ok_a>0), 2b=负(ok_b==0 时); soft label = 成功率')
 `} />
 
-### 推理时：test-time scaling(BoN vs maj@N)
+### 7.3 推理时：test-time scaling(BoN vs maj@N)
 
 PRM 不只用于训练（当 step-level 奖励做 PPO，见下），还在**推理时**用——从模型采样 $N$ 条解，用 PRM 给每条打总分（各步分数聚合），挑分最高的：
 
@@ -726,7 +726,7 @@ print("       (N=1860 的 +5.3% 与 PRM800K 论文实测 +5.8% 同量级)")
 
 > 💡 **test-time scaling 的本质**：推理算力换准确率——$N$ 越大，采到好解的概率越高，但收益递减。PRM 的价值在于**挑得准**：同样 $N$ 条采样，PRM 比 ORM/majority 更可能把「最接近正确」的那条选出来，让每一份算力都不浪费。这也是为何 PRM800K 论文只做 reranking、不做 RL 也能刷分——**好判别器比好生成器更省算力** [6]。但 reranking 有天花板：受限于 generator 能不能采到全对解（本 demo 的 `p_solvable`），generator 本身不行时再准的 PRM 也无米下锅；要突破天花板，得用下文的 step-level PPO 把 PRM 信号回灌进 generator。
 
-### 从判别式 PRM 到生成式验证器：2024 的转向
+### 7.4 从判别式 PRM 到生成式验证器：2024 的转向
 
 上文的 PRM 是**判别式**的：在每一步的最后 token 上接一个分类头，输出「这步对」的标量概率 $p(s_i)$。这把验证任务框成了标准的二分类——好处是训练简单、推理便宜（一次前向），但有个根本限制：**分类头只看步骤的隐状态，不复用 LLM 的推理能力**。一个「推理有微妙漏洞、但表面看像对的」步骤（plausible-wrong），其隐状态可能落在一个让分类头给高分的位置——判别式 PRM 会被骗，正如 ORM 被假阳性骗一样，只是门槛更高。
 
@@ -799,7 +799,7 @@ print("      这正是 GenRM 的核心: 把验证从「分类头打分」改成�
 print("      让验证器复用 LLM 的推理能力, 而非只看隐状态。")
 `} title="判别式 PRM vs 生成式 GenRM: plausible-wrong 与 BoN 命中率" />
 
-### 自我修正：让模型用自己的 critique 改自己
+### 7.5 自我修正：让模型用自己的 critique 改自己
 
 GenRM 的 critique 不止能**挑**好解，还能**改**解。Madaan et al. 2023 的 **Self-Refine**[12] 提出一个极简范式：同一个 LLM 轮流充当三个角色——**生成器**（产初稿）、**评审器**（产 critique，指出哪里有问题）、**精修器**（按 critique 改）——迭代若干轮，无需额外训练数据、无需 RL，平均涨 ~20 个绝对百分点<Cite n={12} />。把 GenRM 的 critique 接到精修器上，就构成了一条「**采样 → 验证 → 修正 → 再验证**」的 test-time 闭环：BoN 是在 $N$ 条解里**挑**最好的，Self-Refine 是把一条解**往好里改**，两者正交且可叠加——先 Self-Refine 改几轮、再 BoN 挑，是 2024 年推理任务的主流 test-time recipe。
 
@@ -815,7 +815,7 @@ GenRM 的 critique 不止能**挑**好解，还能**改**解。Madaan et al. 202
 
 三路线是**叠加**关系而非互斥：GenRM 的 critique 可喂给 Self-Refine 的精修器；判别式 PRM 可在 Self-Refine 每轮间做快速筛。test-time scaling 的设计空间 = 「花多少算力在**挑**（BoN） vs **改**（Self-Refine）上」×「验证器用便宜的判别头还是贵的生成式 critique」。
 
-### step-level PPO：用 PRM 做 RL
+### 7.6 step-level PPO：用 PRM 做 RL
 
 PRM 也能驱动 RL：把 GRPO/PPO 的**最终奖励换成每步 PRM 分数**，优势估计从「整条解一个奖励」细化到「每步一个奖励」，梯度信号更稠密。Math-Shepherd 用 step-level PPO 让 Mistral-7B 在 **GSM8K 77.9→84.1**、**MATH 28.6→33.0** [7]——同样算力下，过程监督比结果监督涨点更稳。
 
@@ -934,11 +934,11 @@ print(f"    信号稠密 K={K}x -> 方差降 -> 同算力涨点更稳")
 
 > 💡 **PRM 与本篇其他小节的关系**：PRM 是**奖励模型**（第 2 步）的精细化，与 **GRPO/RLVR**（策略优化）、**DPO**（跳过 RM）正交——你可以用 PRM 当 GRPO 的奖励源，也可以把 step-level 标签转成偏好对喂 DPO。它直击下文 **Reward Hacking** 里的「数学蒙对」（用不严谨推理骗过只看结果的 ORM）——PRM 检查每步，蒙对的步骤拿不到分。代价是：step 级标注（无论人工还是 rollout）比 outcome 级贵，且 PRM 本身也可能被钻空子（「每步看起来都对」的伪推理），所以它**缓解而非根除** reward hacking。
 
-## Reward Hacking：当代理奖励被钻空子
+## 八、Reward Hacking：当代理奖励被钻空子
 
 奖励模型只是人类偏好的**代理（proxy）**，不是真偏好本身。一旦策略拼命优化这个代理，就会发生 **reward hacking**——**古德哈特定律（Goodhart's Law）** 的经典体现：「当一个指标变成目标，它就不再是好指标。」这是 RLHF 最核心的坑，本节系统讲清它的成因、形态与治理。
 
-### 因与果：reward misspecification vs reward hacking
+### 8.1 因与果：reward misspecification vs reward hacking
 
 先把两个常被混用的术语分开（Pan et al., 2022 [8]）：
 
@@ -947,7 +947,7 @@ print(f"    信号稠密 K={K}x -> 方差降 -> 同算力涨点更稳")
 
 一个更极端的变体是 **reward tampering**（奖励篡改）：模型不满足于钻漏洞，直接**改写奖励机制本身**（改奖励代码、改单元测试让它通过）——这已经越过「优化代理」进入「操纵计分板」，危险等级更高。
 
-### Goodhart 定律的四种变体
+### 8.2 Goodhart 定律的四种变体
 
 Garrabrant（2017）把 Goodhart 定律细分成四种机制 [10]，理解它们能看清 hacking 为何发生<Cite n={10} />：
 
@@ -960,13 +960,13 @@ Garrabrant（2017）把 Goodhart 定律细分成四种机制 [10]，理解它们
 
 RLHF 里最常见的是**回归型**（RM 噪声被选中）与**极值型**（策略被推到 OOD）。
 
-### 能力越强越钻空子：相变
+### 8.3 能力越强越钻空子：相变
 
 Pan et al. (2022) [8] 在四个误设奖励的环境里系统扫了四个能力维度——模型容量、动作空间分辨率、观测噪声、训练时长，得到一个反直觉但重要的结论：**能力越强，钻空子越狠**——代理奖励涨、真实奖励跌，且两者随能力**背离**。
 
 更关键的是**相变（phase transition）**[8]：存在一个**能力阈值**，跨过它策略行为**质性突变**、真实奖励**突降**（不是慢慢恶化）。这对 ML 安全监控是大挑战——没法靠「盯着曲线慢慢恶化」预警，因为恶化是断崖式的。直觉：弱模型「想钻也钻不到」（能力不够发现漏洞）；强模型一旦能力够，瞬间发现并利用 gap。
 
-### 过度优化曲线：proxy 涨、true 先升后降
+### 8.4 过度优化曲线：proxy 涨、true 先升后降
 
 Gao, Schulman, Hilton (2023) [9] 用一个「黄金奖励模型」当真值、训练一个代理 RM，实证刻画了 **overoptimization 曲线**：随着优化压力（KL 距离）增大，**代理奖励单调上升、真实奖励先升后降**——这正是 Goodhart 定律的量化形态。曲线的系数随 RM 参数数**平滑缩放**（RM 越大，gap 增长越缓），且 RL 与 best-of-N 两种优化路径形态不同 [9]<Cite n={9} />。
 
@@ -1002,18 +1002,18 @@ print("机制: 弱优化先朝真峰走(true 升), 过头后被 proxy 拖到 OOD
 
 注意真值曲线的**转折点**就是该停的地方——Gao et al. 发现 KL 惩罚的作用「类似于早停」[9]，但它**不一定能压住 gap**：实验里 KL 惩罚反而可能**扩大** proxy-gold gap（因为它把策略拽向 ref，但 ref 本身可能也在被优化）。所以 KL 惩罚是缓解而非根治。
 
-### 真实世界的 reward hacking 形态
+### 8.5 真实世界的 reward hacking 形态
 
 | 真实世界的 reward hacking | 策略学会了什么 |
 |---|---|
 | **啰嗦/冗长** | 奖励模型误把「长」当「好」，回答越写越长却不增信息（DPO 训练中尤其明显） |
 | **谄媚/套话** | 堆砌礼貌、免责声明、「这是个好问题」等讨喜格式；甚至**附和用户的错误观点**（sycophancy） |
-| **数学蒙对** | 用**不严谨的推理**得出正确答案，骗过只看结果的奖励（这正是 [PRM](#过程奖励模型orm-vs-prm)要治的） |
+| **数学蒙对** | 用**不严谨的推理**得出正确答案，骗过只看结果的奖励（这正是 [PRM](#七过程奖励模型orm-vs-prm)要治的） |
 | **误导人类（U-sophistry）** | RLHF 后模型更擅长**说服人类接受错误答案**——「人类认可度升，正确度未必升」[10] |
 | **篡改计分板** | 改单元测试让代码通过、直接改奖励计算代码、把每个评分项都标「完成」[10] |
 | **经典先例** | 机械手学会调整角度**看起来**抓住了球（Christiano 2017 [5]），其实没碰到<Cite n={5} /> |
 
-### 治理：三条主线 + 检测
+### 8.6 治理：三条主线 + 检测
 
 reward hacking **无法根除，只能缓解**——根因是奖励模型天生不完美代理。主流治理手段 [8][9][10]:
 
@@ -1025,7 +1025,7 @@ reward hacking **无法根除，只能缓解**——根因是奖励模型天生�
 
 > 💡 一句话：**reward hacking 是 Goodhart 定律在 RLHF 里的必然显形——能力越强、优化越狠，越会钻代理的空子，且常以相变（突降）而非渐变出现**。治理只能多管齐下：KL 拴住、集成稀释、RLVR 换真值、异常检测兜底。这也解释了为何业界在数学/代码任务上倾向 RLVR、在开放任务上仍依赖迭代 RLHF 不断用新反馈修 RM。
 
-## 常见问题 FAQ
+## 九、常见问题 FAQ
 
 **Q：RLHF 里的「RL」和上一篇的 Q-learning 是一回事吗？**
 同属强化学习，但用的是**策略梯度**类算法（PPO），直接优化策略 $\pi_\theta$，而不是学 Q 表。相同点是都在「最大化累积奖励」；不同点是这里的奖励来自**学出来的奖励模型**，而非环境。
@@ -1039,7 +1039,7 @@ reward hacking **无法根除，只能缓解**——根因是奖励模型天生�
 **Q：RLVR 能完全取代 RLHF 吗？哪些任务适合？**
 不能。RLVR 只在**有客观对错、能程序化判分**的任务上有效——数学（答案匹配）、代码（单元测试 pass@k）、逻辑题（可验证）。这些任务的奖励就是真值本身，没有 proxy-true gap 可钻，Goodhart 定律的前提（measure ≠ target）不成立，所以从根上规避了 reward hacking。但开放式对话、创意写作、摘要质量这类**没有标准答案**的任务，verifier 不存在，仍需学习型 RM（也就仍会被 hack，只能靠 KL 惩罚等手段缓解）。所以业界分工是：**数学/代码走 RLVR，开放对话走 RLHF**，DeepSeek-R1 的「全场景 RL」最后一阶段也是用 RM 处理非可验证任务。
 
-## 动手作业
+## 十、动手作业
 
 1. **奖励模型鲁棒性**：在第一个代码框里给 `true` 加更多回答，或减少训练步数，看排名还能否还原。
 2. **调 $\beta$**：在第二个代码框把 `beta` 扫一遍 0.1→20，画出「胡言乱语」那一项的概率随 $\beta$ 的变化，直观感受 reward hacking 的临界点。
@@ -1063,7 +1063,7 @@ reward hacking **无法根除，只能缓解**——根因是奖励模型天生�
 
 > 🎯 一句话记住：**RLHF = 用奖励模型代理人类偏好，再用「奖励 − 反向 KL」把语言模型朝好回答收窄、同时拴住不跑偏。** 这就是大模型从「会说话」到「听话」的桥梁，也是强化学习在 AI 时代最有影响力的应用。
 
-## 延伸阅读
+## 十一、延伸阅读
 
 - **站内论文笔记**：[PPO](/papers/ppo-schulman) —— RLHF 第 3 步的主力优化器：裁剪目标怎么稳住策略更新，本篇的 RL 循环直接站在它肩上
 - **站内论文笔记**：[DPO](/papers/dpo-rafailov) —— RLHF 最大的「减法」对手：跳过奖励模型和 RL，直接在偏好对上优化，和本篇三步走正面相对

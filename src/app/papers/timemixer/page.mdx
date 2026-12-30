@@ -79,7 +79,7 @@ $$
 <figure className="my-6">
   <img src="./fig1-architecture.svg" alt="TimeMixer 架构：(a) 输入序列经平均池化得到多尺度序列；(b) 每个 PDM 块先把各尺度分解为季节和趋势，季节自下而上混合、趋势自上而下混合，再加前馈与残差；(c) 每个尺度各有一个预测器，输出相加得到最终预测" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TimeMixer 的三个部分：多尺度下采样、过去可分解混合（季节自下而上、趋势自上而下）、未来多预测器混合（各尺度预测相加）</span>
+    <span className="figure-caption-main">图 1：TimeMixer 的三个部分：多尺度下采样、过去可分解混合（季节自下而上、趋势自上而下）、未来多预测器混合（各尺度预测相加）</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting</em>（ICLR 2024，arXiv:2405.14616）Figure 1</span>
   </figcaption>
 </figure>
@@ -134,7 +134,7 @@ TimeMixer 是完全的 MLP 架构，没有 $O(N^2)$ 的注意力。论文在 ETT
 <figure className="my-6">
   <img src="./fig5-efficiency.svg" alt="TimeMixer 与 PatchTST、TimesNet、Crossformer、MICN、DLinear、FEDformer、Autoformer 在不同序列长度下的 GPU 显存和运行时间对比；TimeMixer 的两条曲线始终最低且随长度增长最慢" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">效率对比：在 192 到 3072 的序列长度上，TimeMixer（蓝线）的显存和单步运行时间都最低，且随长度增长最平缓</span>
+    <span className="figure-caption-main">图 2：效率对比：在 192 到 3072 的序列长度上，TimeMixer（蓝线）的显存和单步运行时间都最低，且随长度增长最平缓</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting</em>（ICLR 2024，arXiv:2405.14616）Figure 5</span>
   </figcaption>
 </figure>
@@ -157,7 +157,7 @@ TimeMixer 是完全的 MLP 架构，没有 $O(N^2)$ 的注意力。论文在 ETT
 <figure className="my-6">
   <img src="./fig3-mixing-weights.svg" alt="TimeMixer 的可视化：(a) 季节混合权重呈现周期性重复，(b) 趋势混合权重集中在局部对角线，(c) 不同尺度下季节项与趋势项的预测对比，说明细尺度季节与粗尺度趋势对最终预测最重要" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">混合权重的可视化：季节混合呈现周期结构，趋势混合以局部聚合为主；细尺度的季节项与粗尺度的趋势项对预测贡献最大</span>
+    <span className="figure-caption-main">图 3：混合权重的可视化：季节混合呈现周期结构，趋势混合以局部聚合为主；细尺度的季节项与粗尺度的趋势项对预测贡献最大</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer: Decomposable Multiscale Mixing for Time Series Forecasting</em>（ICLR 2024，arXiv:2405.14616）Figure 3</span>
   </figcaption>
 </figure>

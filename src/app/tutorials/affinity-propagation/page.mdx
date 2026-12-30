@@ -10,7 +10,7 @@ K-means、GMM、DBSCAN 都或多或少要你先回答「分几群」或「密度
 
 它的思想很像「投票」：每个点既告诉别人「我有多想选你当代表」，也告诉别人「我有多适合当代表」。消息来回传几轮，稳定的代表点就浮现出来。
 
-## 相似度与 preference
+## 一、相似度与 preference
 
 AP 的输入是一张相似度矩阵 $s(i,k)$，表示「点 $k$ 作为点 $i$ 的代表有多合适」。最常用的是负平方距离：
 
@@ -24,7 +24,7 @@ $$
 - preference 越低，大家越倾向于投靠少数代表，簇越少；
 - 常见做法是把 preference 设成所有相似度的中位数（`scikit-learn` 的默认行为）<Cite n={3} />。
 
-## 两种消息：responsibility 与 availability
+## 二、两种消息：responsibility 与 availability
 
 AP 在每对点之间维护两个消息<Cite n={1} />：
 
@@ -52,7 +52,7 @@ r_{\text{new}}=\lambda r_{\text{old}}+(1-\lambda)r_{\text{target}},
 a_{\text{new}}=\lambda a_{\text{old}}+(1-\lambda)a_{\text{target}}.
 $$
 
-## 怎么从消息得到簇
+## 三、怎么从消息得到簇
 
 当 $a(k,k)+r(k,k)>0$ 时，点 $k$ 就被选为 **exemplar**。其余点 $i\) 选择让 $a(i,k)+r(i,k)$ 最大的 exemplar $k$，并归入它的簇<Cite n={1} />。
 
@@ -61,7 +61,7 @@ $$
 - **exemplar 列表**：真实样本点，可直接解释为「代表」；
 - **每个点的归属**：跟着哪个 exemplar。
 
-## 亲手调 preference
+## 四、亲手调 preference
 
 下面的数据是六个两两靠近的子群。拖动 `preference`，观察 exemplar 数量和簇数怎么变：
 
@@ -75,7 +75,7 @@ $$
 
 这就是 AP 的典型行为：它不需要预设 K，但 **preference 实际上在控制 K**，只是换了一个「代表点门槛」的形式。
 
-## 用 scikit-learn 实现
+## 五、用 scikit-learn 实现
 
 `AffinityPropagation` 的接口很直接，`cluster_centers_indices_` 就是 exemplar 的下标：
 
@@ -101,13 +101,13 @@ for pref in [-50, -20, -5]:
 
 `damping` 默认 0.5，范围必须在 $[0.5,1)$；数据有震荡时通常调到 0.9 左右。`preference` 不填时，`scikit-learn` 用相似度中位数<Cite n={3} />。
 
-## 复杂度和规模
+## 六、复杂度和规模
 
 AP 要在每对样本之间维护 responsibility 和 availability，时间和内存都是 $O(n^2)$。$n$ 到几千还可以，上万就比较吃力；大规模场景通常先用抽样、降维或稀疏相似度矩阵<Cite n={[1,3]} />。
 
 它还有一个特点：**不需要随机初始化**。消息从 0 开始，结果主要由相似度和 preference 决定，所以可复现性比 K-means 好（阻尼和数值细节仍可能带来微小差异）。
 
-## 和其他方法对比
+## 七、和其他方法对比
 
 | | K-means | GMM | Affinity Propagation |
 |---|---|---|---|
@@ -120,7 +120,7 @@ AP 要在每对样本之间维护 responsibility 和 availability，时间和内
 
 一句话选型：**要「代表点」且样本量不大 → AP；要速度和可扩展 → K-means / MiniBatch K-means；要概率和椭圆 → GMM。**
 
-## 常见问题 FAQ
+## 八、常见问题 FAQ
 
 **Q：preference 怎么选？**
 默认用相似度中位数是一个稳妥的起点；想要更多簇就调高，想要更少簇就调低。可以扫几个值，画「preference–簇数」曲线，再结合业务选<Cite n={[1,3]} />。
@@ -137,14 +137,14 @@ AP 要在每对样本之间维护 responsibility 和 availability，时间和内
 **Q：为什么结果里有些 exemplar 很近？**
 AP 允许多个 exemplar 共存，preference 高时相邻点可能都成为代表。可以通过降低 preference、提高 damping，或对相似度做平滑来减少重复代表。
 
-## 典型应用
+## 九、典型应用
 
 - **代表点选择**：从样本里挑出「典型用户 / 典型文档 / 典型细胞」，exemplar 本身就是可解释的对象。
 - **图像与生物数据**：人脸、基因表达、单细胞数据里常需要一组代表样本。
 - **设施选址**：把 exemplar 看成「选中的站点」，相似度看成覆盖关系。
 - **文本摘要**：把句子当样本，exemplar 作为摘要句的候选。
 
-## 动手作业
+## 十、动手作业
 
 1. **扫 preference**：在交互演示里记录 preference = -15、-8、-3、0 时的簇数。
 2. **调 damping**：把 `damping` 改成 0.5、0.7、0.9，观察迭代次数和结果稳定性。
@@ -160,7 +160,7 @@ AP 允许多个 exemplar 共存，preference 高时相邻点可能都成为代�
 
 > 💡 下一篇可以接着看 [PCA 降维](/tutorials/pca-dimensionality-reduction)：聚类回答「哪些点一组」，PCA 回答「哪些方向承载最多变化」，是无监督学习的另一条主线。
 
-## 延伸阅读
+## 十一、延伸阅读
 
 - **站内教程**：[K-means 聚类](/tutorials/kmeans-clustering)、[GMM 与 EM 算法](/tutorials/gmm-em)、[BIRCH](/tutorials/birch)。
 - **原始论文**：Frey & Dueck (2007), *Clustering by Passing Messages Between Data Points* —— AP 的提出与消息传递框架。

@@ -12,7 +12,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./alg-1-gkd.svg" alt="GKD 训练算法伪代码：每步以概率 λ 让学生采样输入并自回归生成输出（on-policy 分支），否则从固定数据集采样；然后在批次上最小化老师与学生 token 级分布的散度 D，更新学生参数 θ" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GKD 训练算法：以概率 λ 在学生自生成数据（on-policy）与固定数据集间切换，逐 token 最小化老师—学生散度</span>
+    <span className="figure-caption-main">图 1：GKD 训练算法：以概率 λ 在学生自生成数据（on-policy）与固定数据集间切换，逐 token 最小化老师—学生散度</span>
     <span className="figure-caption-source">图源：Agarwal et al., <em>On-policy Distillation of Language Models</em>（arXiv:2306.13649）Algorithm 1</span>
   </figcaption>
 </figure>
@@ -44,7 +44,7 @@ OPD 的反问是：**如果学生总会犯自己的错，那为什么不让老�
 <figure className="my-6">
   <img src="./fig-1-main-results.svg" alt="GKD 主结果：在 XSum 摘要、WMT 翻译、GSM8K 推理三类任务上，不同学生规模（T5-Small/Base/Large）经 on-policy GKD 蒸馏后的性能提升柱状图，横向虚线为 T5-XL 老师水平，on-policy GKD 相对基线提升最大" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GKD 主结果：XSum / WMT / GSM8K 上不同学生规模的蒸馏对比，横虚线为 T5-XL 老师水平</span>
+    <span className="figure-caption-main">图 2：GKD 主结果：XSum / WMT / GSM8K 上不同学生规模的蒸馏对比，横虚线为 T5-XL 老师水平</span>
     <span className="figure-caption-source">图源：Agarwal et al., <em>On-policy Distillation of Language Models</em>（arXiv:2306.13649）Figure 1</span>
   </figcaption>
 </figure>
@@ -85,14 +85,14 @@ OPD 最容易理解的方式，是把“状态来源”和“监督密度”分�
     <figure className="m-0">
       <img src="./fig-2-xsum-baselines.svg" alt="XSum 蒸馏基线对比：温度采样与贪心采样两种评测下，on-policy GKD（JSD 0.9 或 Forward KL）相对 Supervised KD、ImitKD、f-distill 的 ROUGE-2 得分" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
       <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-        <span className="figure-caption-main">XSum 上 GKD 与蒸馏基线对比（贪心 / 温度采样）</span>
+        <span className="figure-caption-main">图 3：XSum 上 GKD 与蒸馏基线对比（贪心 / 温度采样）</span>
         <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 2</span>
       </figcaption>
     </figure>
     <figure className="m-0">
       <img src="./fig-3-data-scaling.svg" alt="XSum 数据规模实验：训练数据从 0.5% 到 100% 缩放时，on-policy GKD 与基线的 ROUGE-2 曲线，on-policy GKD 用 5% 数据即超过全量数据的基线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
       <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-        <span className="figure-caption-main">数据效率：5% 数据的 on-policy GKD 超过 100% 数据的离线基线</span>
+        <span className="figure-caption-main">图 4：数据效率：5% 数据的 on-policy GKD 超过 100% 数据的离线基线</span>
         <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 3</span>
       </figcaption>
     </figure>
@@ -102,7 +102,7 @@ OPD 最容易理解的方式，是把“状态来源”和“监督密度”分�
 <figure className="my-6">
   <img src="./fig-opd-taxonomy.svg" alt="OPD 在训练范式中的位置：SFT/KD 提供密集监督但状态来自离线数据，RLVR 使用学生 on-policy 状态但奖励稀疏，OPD 同时使用学生 rollout 和逐 token 老师信号，MOPD 进一步加入多老师路由" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">OPD 在训练范式中的位置：SFT/KD 提供密集监督但状态来自离线数据，RLVR 使用学生 on-policy 状态但奖励稀疏，OPD 同时使用学生 rollout 和逐 token 老师信号，MOPD 进一步加入多老师路由</span>
+    <span className="figure-caption-main">图 5：OPD 在训练范式中的位置：SFT/KD 提供密集监督但状态来自离线数据，RLVR 使用学生 on-policy 状态但奖励稀疏，OPD 同时使用学生 rollout 和逐 token 老师信号，MOPD 进一步加入多老师路由</span>
     <span className="figure-caption-source">图源：根据 Agarwal et al., <em>On-policy Distillation of Language Models</em>（arXiv:2306.13649）与 veRL OPD 文档重绘</span>
   </figcaption>
 </figure>
@@ -215,7 +215,7 @@ print("平均 token reward:   ", reward.mean().round(3))
 <figure className="my-6">
   <img src="./fig-4-divergence-diversity.svg" alt="散度选择对质量—多样性权衡的影响：横轴为生成相似度 Self-BLEU，纵轴为 ROUGE-2，不同散度（Forward KL、JSD 0.1/0.5/0.9、Reverse KL）与采样温度的组合；从 forward KL 到 reverse KL 多样性下降而质量上升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">散度决定行为：从 forward KL 到 reverse KL，多样性下降、高温下质量上升</span>
+    <span className="figure-caption-main">图 6：散度决定行为：从 forward KL 到 reverse KL，多样性下降、高温下质量上升</span>
     <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 4</span>
   </figcaption>
 </figure>
@@ -255,14 +255,14 @@ MOPD 的风险也很明确：如果 routing key 脏了，学生会在错老师�
     <figure className="m-0">
       <img src="./fig-7-gsm8k-ablation.svg" alt="GSM8K 消融：散度（Forward KL、JSD、Reverse KL）× 学生数据比例（100%、50%、0%）的准确率提升矩阵，100% on-policy 最优" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
       <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-        <span className="figure-caption-main">GSM8K 散度 × 数据来源消融：纯 on-policy 最优</span>
+        <span className="figure-caption-main">图 7：GSM8K 散度 × 数据来源消融：纯 on-policy 最优</span>
         <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 7</span>
       </figcaption>
     </figure>
     <figure className="m-0">
       <img src="./fig-8-onpolicy-fraction.svg" alt="GSM8K 上 on-policy 数据比例从 0% 到 100% 变化时测试准确率曲线，超过 25% 后性能随比例上升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
       <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-        <span className="figure-caption-main">on-policy 比例扫描：超过 25% 后性能随比例单调上升</span>
+        <span className="figure-caption-main">图 8：on-policy 比例扫描：超过 25% 后性能随比例单调上升</span>
         <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 8</span>
       </figcaption>
     </figure>
@@ -272,7 +272,7 @@ MOPD 的风险也很明确：如果 routing key 脏了，学生会在错老师�
 <figure className="my-6">
   <img src="./fig-6-wmt-ablation.svg" alt="WMT 英德翻译消融：T5-XL→Small 与 T5-XL→Base 两组学生下，五种散度 × 三档学生数据比例的 BLEU 提升矩阵，100% on-policy 列整体最优" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">WMT 消融：两种学生规模下，100% on-policy（最左列）整体优于 mixed 与 supervised</span>
+    <span className="figure-caption-main">图 9：WMT 消融：两种学生规模下，100% on-policy（最左列）整体优于 mixed 与 supervised</span>
     <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 6</span>
   </figcaption>
 </figure>
@@ -303,7 +303,7 @@ distillation:
 <figure className="my-6">
   <img src="./fig-5-rlaif-gkd.svg" alt="RLAIF 与 on-policy GKD 组合实验：横轴为摘要质量提升 ΔROUGE-2，纵轴为事实一致性提升 ΔEntailment，不同 α 值的权衡曲线；GKD+RL 相对 RLEF 基线在两个维度上均更优" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">RLAIF + on-policy GKD：α 控制蒸馏强度，GKD+RL 比 RLEF\* 和老师本身更事实一致</span>
+    <span className="figure-caption-main">图 10：RLAIF + on-policy GKD：α 控制蒸馏强度，GKD+RL 比 RLEF\* 和老师本身更事实一致</span>
     <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 5</span>
   </figcaption>
 </figure>
@@ -366,7 +366,7 @@ top-k 分支还会记录一组诊断指标：
 <figure className="my-6">
   <img src="./fig-9-gsm8k-baselines.svg" alt="GSM8K 上 on-policy GKD 与各蒸馏基线在不同学生规模下的测试准确率对比，横排参照 davinci-002 175B 与 PaLM 540B 的 few-shot 水平" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GSM8K 全基线对比：on-policy GKD 学生逼近更大模型的 few-shot 水平</span>
+    <span className="figure-caption-main">图 11：GSM8K 全基线对比：on-policy GKD 学生逼近更大模型的 few-shot 水平</span>
     <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 9</span>
   </figcaption>
 </figure>
@@ -374,7 +374,7 @@ top-k 分支还会记录一组诊断指标：
 <figure className="my-6">
   <img src="./fig-10-flan-task-agnostic.svg" alt="FLAN 任务无关蒸馏：held-out MMLU 与 BBH 基准上各蒸馏方法的准确率提升，on-policy GKD（Reverse KL）最优" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">FLAN 指令蒸馏：on-policy + reverse KL 在 held-out MMLU / BBH 上泛化最好</span>
+    <span className="figure-caption-main">图 12：FLAN 指令蒸馏：on-policy + reverse KL 在 held-out MMLU / BBH 上泛化最好</span>
     <span className="figure-caption-source">图源：Agarwal et al.（arXiv:2306.13649）Figure 10</span>
   </figcaption>
 </figure>

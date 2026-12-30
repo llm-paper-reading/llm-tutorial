@@ -66,7 +66,7 @@ $$
 <figure className="my-6">
   <img src="./fig1-architecture.svg" alt="TimesFM 架构：输入时间序列切成 32 点 patch，经 residual block 变成 token 加位置编码，进入多层因果自注意力 Transformer，每个输出 token 再经 residual block 预测 128 点的输出 patch" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TimesFM 的训练架构：输入 patch 长度 32，输出 patch 长度 128；每个输出 token 负责预测它后面的一段未来，整段上下文可以并行训练</span>
+    <span className="figure-caption-main">图 1：TimesFM 的训练架构：输入 patch 长度 32，输出 patch 长度 128；每个输出 token 负责预测它后面的一段未来，整段上下文可以并行训练</span>
     <span className="figure-caption-source">图源：Das et al., <em>A Decoder-only Foundation Model for Time-series Forecasting</em>, Figure 1（arXiv:2310.10688）</span>
   </figcaption>
 </figure>
@@ -104,7 +104,7 @@ TimesFM 在三组未见数据集上做零样本评测<Cite n={1} />：
 <figure className="my-6">
   <img src="./fig2-zeroshot.svg" alt="TimesFM 零样本结果：Monash 18 个数据集上平均 scaled MAE 最低，Darts 上与 ARIMA/llmtime 相当，ETT 的 8 个任务上与 PatchTST 并列最好" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">零样本结果：TimesFM（绿色）在 Monash 上平均 scaled MAE 最低；Darts 上落在 ARIMA/llmtime 的显著性范围内；ETT 上与 PatchTST 并列最好。所有基线中只有 TimesFM 和 llmtime 是零样本</span>
+    <span className="figure-caption-main">图 2：零样本结果：TimesFM（绿色）在 Monash 上平均 scaled MAE 最低；Darts 上落在 ARIMA/llmtime 的显著性范围内；ETT 上与 PatchTST 并列最好。所有基线中只有 TimesFM 和 llmtime 是零样本</span>
     <span className="figure-caption-source">图源：Das et al., <em>A Decoder-only Foundation Model for Time-series Forecasting</em>, Figure 2（arXiv:2310.10688）</span>
   </figcaption>
 </figure>
@@ -124,7 +124,7 @@ TimesFM 在三组未见数据集上做零样本评测<Cite n={1} />：
 <figure className="my-6">
   <img src="./fig3-ablation.svg" alt="TimesFM 消融：参数量/FLOPS 增加时误差单调下降；输出 patch 从 8 增到 128 时 MAE 单调下降；输入 patch 16/32 最好；去掉合成数据后 Monash 与 15 分钟 ETTm 变差" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">四组消融：scaling 随 FLOPS 单调改善；输出 patch 越长越好；输入 patch 16/32 最佳；合成数据对 Monash 和 15 分钟 ETTm 有明显帮助</span>
+    <span className="figure-caption-main">图 3：四组消融：scaling 随 FLOPS 单调改善；输出 patch 越长越好；输入 patch 16/32 最佳；合成数据对 Monash 和 15 分钟 ETTm 有明显帮助</span>
     <span className="figure-caption-source">图源：Das et al., <em>A Decoder-only Foundation Model for Time-series Forecasting</em>, Figure 3（arXiv:2310.10688）</span>
   </figcaption>
 </figure>

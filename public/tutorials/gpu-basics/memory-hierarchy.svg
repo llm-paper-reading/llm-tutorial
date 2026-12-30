@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" role="img" aria-labelledby="title desc">
+  <title id="title">GPU 存储层级：HBM、L2、Shared Memory 与 Register File</title>
+  <desc id="desc">以 NVIDIA H100 SXM5 为例的 GPU 存储层级：HBM 80 GiB、3.35 TB/s；L2 50 MiB、12 TB/s；每个 SM 的 Shared Memory 228 KiB、整卡约 31 TB/s；每 SM 的 Register File 256 KiB。容量从下到上变小，带宽和速度变高。</desc>
+  <rect width="960" height="520" fill="#ffffff"/>
+  <text x="480" y="34" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="20" font-weight="700" fill="#111827">GPU 存储层级（以 H100 SXM5 为例）</text>
+  <text x="480" y="58" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#6b7280">越往上：容量越小、带宽越高、延迟越低；越往下：容量越大、带宽越低</text>
+
+  <!-- Left axis -->
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#6b7280">
+    <text x="70" y="132" text-anchor="middle">容量小</text>
+    <text x="70" y="152" text-anchor="middle">速度快</text>
+    <path d="M70 112 V410" stroke="#cbd5e1" stroke-width="2" fill="none"/>
+    <path d="M70 112 L63 126 L77 126 Z" fill="#cbd5e1"/>
+    <text x="70" y="450" text-anchor="middle">容量大</text>
+    <text x="70" y="470" text-anchor="middle">带宽低</text>
+    <path d="M70 470 V430" stroke="#cbd5e1" stroke-width="2" fill="none"/>
+  </g>
+
+  <!-- Layer 1: Register File -->
+  <rect x="120" y="92" width="760" height="74" rx="16" fill="#ede9fe" stroke="#a78bfa" stroke-width="2"/>
+  <text x="150" y="122" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#4c1d95">Register File（寄存器）</text>
+  <text x="150" y="145" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#5b21b6">每个 SM 约 256 KiB；线程私有；最快但容量最小</text>
+  <text x="850" y="132" text-anchor="end" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#4c1d95">容量极小 / 延迟最低</text>
+
+  <!-- Layer 2: Shared Memory -->
+  <rect x="120" y="190" width="760" height="86" rx="16" fill="#e0f2fe" stroke="#38bdf8" stroke-width="2"/>
+  <text x="150" y="222" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#075985">L1 Data Cache / Shared Memory（统一 SRAM）</text>
+  <text x="150" y="246" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#0369a1">每 SM 256 KiB 统一 SRAM（SMEM 最高 228 KiB）；L1 由硬件缓存，SMEM 由程序员显式管理</text>
+  <text x="850" y="232" text-anchor="end" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#075985">SMEM 整卡约 31 TB/s</text>
+
+  <!-- Layer 3: L2 -->
+  <rect x="120" y="302" width="760" height="74" rx="16" fill="#dcfce7" stroke="#4ade80" stroke-width="2"/>
+  <text x="150" y="332" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#166534">L2 Cache（二级缓存）</text>
+  <text x="150" y="355" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#15803d">跨 SM 共享；缓存访问过的数据，减少重复 HBM 读取</text>
+  <text x="850" y="342" text-anchor="end" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#166534">50 MiB · 约 12 TB/s</text>
+
+  <!-- Layer 4: HBM -->
+  <rect x="120" y="402" width="760" height="74" rx="16" fill="#fee2e2" stroke="#f87171" stroke-width="2"/>
+  <text x="150" y="432" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#991b1b">HBM / GMEM（显存）</text>
+  <text x="150" y="455" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#b91c1c">全局内存；权重、KV cache、激活和输出都住在这里</text>
+  <text x="850" y="442" text-anchor="end" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#991b1b">80 GiB · 约 3.35 TB/s</text>
+
+  <text x="480" y="506" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#9ca3af">数据来源：FlashAttention-3（arXiv:2407.08608）Table 1；不同 GPU 型号数值不同，重点是数量级关系。</text>
+</svg>

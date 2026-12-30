@@ -26,7 +26,7 @@ Vidu S3 不是一个模型，而是一个家族：
 <figure className="my-6">
   <img src="./fig-1-overview.png" alt="Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图</span>
+    <span className="figure-caption-main">图 1：Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 1</span>
   </figcaption>
 </figure>
@@ -71,7 +71,7 @@ DiT 的 FFN 结构<Cite n={3} />是刻意不对称的：视频流第一个 block
 <figure className="my-6">
   <img src="./fig-4-avatar-arch.svg" alt="Vidu S3-Avatar 流式架构：视频、语音、文本分别经 token projection 进入 DiT；视频流由参考 latent 图、带噪 latent 帧与扩散时间步条件化，语音流由外部语音经 DAC 与 Wav2Vec2 编码，文本流由 T5 Gemma 编码；DiT 用块因果联合注意力混合三路 token，并接收缓存历史；视频 FFN 首块为 dense、后续为 MoE，音频与文本 FFN 全程 dense" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Vidu S3-Avatar 流式架构：视频、语音、文本分别经 token projection 进入 DiT；视频流由参考 latent 图、带噪 latent 帧与扩散时间步条件化，语音流由外部语音经 DAC 与 Wav2Vec2 编码，文本流由 T5 Gemma 编码；DiT 用块因果联合注意力混合三路 token，并接收缓存历史；视频 FFN 首块为 dense、后续为 MoE，音频与文本 FFN 全程 dense</span>
+    <span className="figure-caption-main">图 2：Vidu S3-Avatar 流式架构：视频、语音、文本分别经 token projection 进入 DiT；视频流由参考 latent 图、带噪 latent 帧与扩散时间步条件化，语音流由外部语音经 DAC 与 Wav2Vec2 编码，文本流由 T5 Gemma 编码；DiT 用块因果联合注意力混合三路 token，并接收缓存历史；视频 FFN 首块为 dense、后续为 MoE，音频与文本 FFN 全程 dense</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 4</span>
   </figcaption>
 </figure>
@@ -121,7 +121,7 @@ $$
 <figure className="my-6">
   <img src="./fig-5-srf.svg" alt="Self-Replay Forcing 训练流程：第一阶段无梯度自回归 rollout，采样窗口 [a,b] 并重新加噪，窗口前的上下文 h&lt;a 被 stop-grad 固定；第二阶段用一次可微块因果前向重放窗口内 chunk，梯度只在窗口内从后向前传播；第三阶段用 DMD 分布匹配（冻结教师真实分数与在线 critic 假分数之差）加 LPIPS/DINOv2 感知损失监督恢复出的干净 latent" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Self-Replay Forcing 训练流程：第一阶段无梯度自回归 rollout，采样窗口 [a,b] 并重新加噪，窗口前的上下文 h&lt;a 被 stop-grad 固定；第二阶段用一次可微块因果前向重放窗口内 chunk，梯度只在窗口内从后向前传播；第三阶段用 DMD 分布匹配（冻结教师真实分数与在线 critic 假分数之差）加 LPIPS/DINOv2 感知损失监督恢复出的干净 latent</span>
+    <span className="figure-caption-main">图 3：Self-Replay Forcing 训练流程：第一阶段无梯度自回归 rollout，采样窗口 [a,b] 并重新加噪，窗口前的上下文 h&lt;a 被 stop-grad 固定；第二阶段用一次可微块因果前向重放窗口内 chunk，梯度只在窗口内从后向前传播；第三阶段用 DMD 分布匹配（冻结教师真实分数与在线 critic 假分数之差）加 LPIPS/DINOv2 感知损失监督恢复出的干净 latent</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 5</span>
   </figcaption>
 </figure>
@@ -159,7 +159,7 @@ $$
 <figure className="my-6">
   <img src="./fig-7-inference.svg" alt="Vidu S3-Avatar 推理基础设施的四个组件：高效注意力、线性层量化、kernel fusion 与 launch 优化、多 GPU 并行；目标是在消费级 GPU 上以 130B+ MoE 模型实时输出 1080p" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Vidu S3-Avatar 推理基础设施的四个组件：高效注意力、线性层量化、kernel fusion 与 launch 优化、多 GPU 并行；目标是在消费级 GPU 上以 130B+ MoE 模型实时输出 1080p</span>
+    <span className="figure-caption-main">图 4：Vidu S3-Avatar 推理基础设施的四个组件：高效注意力、线性层量化、kernel fusion 与 launch 优化、多 GPU 并行；目标是在消费级 GPU 上以 130B+ MoE 模型实时输出 1080p</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 7</span>
   </figcaption>
 </figure>

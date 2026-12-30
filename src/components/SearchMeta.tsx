@@ -20,6 +20,7 @@ export default function SearchMeta({ section, slug }: { section: Section; slug: 
   let title: string | undefined;
   let desc: string | undefined;
   let tags: string[] = [];
+  let searchKeywords: string[] = [];
 
   if (section === "papers") {
     const paper = getPaper(slug);
@@ -28,6 +29,7 @@ export default function SearchMeta({ section, slug }: { section: Section; slug: 
     title = paper.paperTitle ? `${paper.title} ${paper.paperTitle}` : paper.title;
     desc = paper.desc;
     tags = paper.tags;
+    searchKeywords = paper.searchKeywords ?? [];
   } else if (section === "tutorials") {
     const tutorial = getTutorial(slug);
     if (!tutorial) return null;
@@ -42,6 +44,7 @@ export default function SearchMeta({ section, slug }: { section: Section; slug: 
     title = report.title;
     desc = report.desc;
     tags = report.tags;
+    searchKeywords = report.searchKeywords ?? [];
   }
 
   return (
@@ -52,6 +55,7 @@ export default function SearchMeta({ section, slug }: { section: Section; slug: 
       <span data-pagefind-meta="title">{title}</span>
       <span data-pagefind-meta="desc">{desc}</span>
       {tags.length > 0 ? <span data-pagefind-meta="tags">{tags.join(" ")}</span> : null}
+      {searchKeywords.length > 0 ? <span>{searchKeywords.join(" ")}</span> : null}
     </div>
   );
 }

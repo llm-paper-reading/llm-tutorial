@@ -38,7 +38,7 @@ export const metadata = frontierMetadata("model-reasoning-planning");
 <figure className="my-6">
   <img src="./fig-stack.svg" alt="2026 年推理/规划能力方法栈：自底向上分模型架构层（MoE 稀疏化、长上下文、混合注意力、Muon）、数据层（可验证轨迹合成、课程、拒绝采样）、训练层（RLVR→Agentic RL、蒸馏、自我改进）、产品层（系统提示词、工具循环、规划工具、子代理、上下文压缩、沙箱、CLAUDE.md/AGENTS.md）四层，每层标注对应章节" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">2026 年推理 / 规划能力方法栈：自底向上四层，右侧标注各层对应的章节</span>
+    <span className="figure-caption-main">图 1：2026 年推理 / 规划能力方法栈：自底向上四层，右侧标注各层对应的章节</span>
     <span className="figure-caption-source">图源：本站整理</span>
   </figcaption>
 </figure>
@@ -64,7 +64,7 @@ export const metadata = frontierMetadata("model-reasoning-planning");
 <figure className="my-6">
   <img src="./fig-reward-density.svg" alt="奖励密集化对比：上图为 outcome 奖励，八步轨迹只在末端有一个 0/1 信号；下图为 Cliff 式过程奖励，在第一个错误处切分，正确前缀每步受奖励、错误后缀每步受惩罚" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">奖励密集化：outcome 奖励只在轨迹末端有一个 0/1 信号；Cliff 式过程奖励在第一个错误处切分，前缀受奖励、后缀受惩罚</span>
+    <span className="figure-caption-main">图 2：奖励密集化：outcome 奖励只在轨迹末端有一个 0/1 信号；Cliff 式过程奖励在第一个错误处切分，前缀受奖励、后缀受惩罚</span>
     <span className="figure-caption-source">图源：本站整理（依据 Cliff, arXiv:2609.02817 与奖励粒度对照实验, arXiv:2607.02869 的描述绘制）</span>
   </figcaption>
 </figure>
@@ -145,7 +145,7 @@ The Horizon Gap 综述给出的三大失败模式（丢决策、假完成、目�
 <figure className="my-6">
   <img src="./fig-horizon-taxonomy.svg" alt="长程任务六环节（规划与分解、记忆与上下文管理、执行控制、训练方法、评测、基础与安全）交叉三种视野承载位置（上下文内、任务内超出上下文、跨任务持久）的分类网格，每格列出代表系统；基础与安全行的上下文内格子按构造为空" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">The Horizon Gap 的分类网格：六环节 × 三种视野承载位置，每格列出代表系统；基础与安全行的「上下文内」格子按构造为空——退化与监督现象预设任务已超出单次前向</span>
+    <span className="figure-caption-main">图 3：The Horizon Gap 的分类网格：六环节 × 三种视野承载位置，每格列出代表系统；基础与安全行的「上下文内」格子按构造为空——退化与监督现象预设任务已超出单次前向</span>
     <span className="figure-caption-source">图源：Mingguang Chen et al., <em>The Horizon Gap</em>（arXiv:2608.06663）Figure 1，本站重绘（有简化）</span>
   </figcaption>
 </figure>
@@ -164,7 +164,7 @@ The Horizon Gap 综述给出的三大失败模式（丢决策、假完成、目�
 <figure className="my-6">
   <img src="./fig-planning-spectrum.svg" alt="规划策略谱系：先规划后执行、交错推理-行动（ReAct 式）、搜索式（MCTS/树搜索）、世界模型前瞻四种策略，沿环境不确定性与动作空间规模递增方向排布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">规划策略谱系：四种策略沿「环境不确定性与动作空间规模」排布——早承诺买全局连贯（代价是对未预见情况脆弱），延迟承诺买稳健（代价是算力）</span>
+    <span className="figure-caption-main">图 4：规划策略谱系：四种策略沿「环境不确定性与动作空间规模」排布——早承诺买全局连贯（代价是对未预见情况脆弱），延迟承诺买稳健（代价是算力）</span>
     <span className="figure-caption-source">图源：Mingguang Chen et al., <em>The Horizon Gap</em>（arXiv:2608.06663）Figure 3，本站重绘（有简化）</span>
   </figcaption>
 </figure>
@@ -182,7 +182,7 @@ The Horizon Gap 明确区分：**长视野（任务步数）≠ 长上下文（�
 <figure className="my-6">
   <img src="./fig-memory-tiers.svg" alt="记忆的三层权衡：上下文窗口（高保真、会话内持久）、外部存储（中等保真、跨会话持久）、权重（低即时保真、跨任务持久），沿保真度与持久性两轴排布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">记忆的三层：上下文窗口（高保真 · 会话内）、外部存储（中等 · 跨会话）、权重（低即时保真 · 跨任务）——沿箭头持久性上升、即时保真下降</span>
+    <span className="figure-caption-main">图 5：记忆的三层：上下文窗口（高保真 · 会话内）、外部存储（中等 · 跨会话）、权重（低即时保真 · 跨任务）——沿箭头持久性上升、即时保真下降</span>
     <span className="figure-caption-source">图源：Mingguang Chen et al., <em>The Horizon Gap</em>（arXiv:2608.06663）Figure 4，本站重绘（有简化）</span>
   </figcaption>
 </figure>
@@ -233,7 +233,7 @@ Agent Loop 官方三阶段：**gather context → take action → verify results
 <figure className="my-6">
   <img src="./fig-agent-loop.svg" alt="Claude Code 的 Agent Loop：收集上下文（只读工具并发）、采取行动（写状态工具串行）、验证结果（测试/构建/截图对比）三阶段循环；终止条件为无工具调用的纯文本响应；护栏为 max_turns 与 max_budget_usd" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Claude Code 的 Agent Loop：gather → act → verify 三阶段循环，直到出现无工具调用的纯文本响应；护栏是 max_turns 与 max_budget_usd——预算即护栏</span>
+    <span className="figure-caption-main">图 6：Claude Code 的 Agent Loop：gather → act → verify 三阶段循环，直到出现无工具调用的纯文本响应；护栏是 max_turns 与 max_budget_usd——预算即护栏</span>
     <span className="figure-caption-source">图源：本站整理（依据 Claude Code 官方文档与 Agent SDK 文档描述绘制）</span>
   </figcaption>
 </figure>
@@ -344,7 +344,7 @@ Codex 的项目指令体系（对应 CLAUDE.md）有明确的**发现与合并�
 <figure className="my-6">
   <img src="./fig-model-harness.svg" alt="模型侧（API 训练：RLVR→Agentic RL、on-policy 蒸馏、effort 分档）与 Harness 侧（产品工程：持久规划、上下文经济学、验证闭环、安全边界）合成编码 Agent（Claude Code / Codex）的分工示意" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">两条路线的分工：模型侧把推理与工具使用做进权重，Harness 侧堵住模型做不到的四件事，合成编码 Agent；两家系统提示词主体都刻意不足百行</span>
+    <span className="figure-caption-main">图 7：两条路线的分工：模型侧把推理与工具使用做进权重，Harness 侧堵住模型做不到的四件事，合成编码 Agent；两家系统提示词主体都刻意不足百行</span>
     <span className="figure-caption-source">图源：本站整理</span>
   </figcaption>
 </figure>

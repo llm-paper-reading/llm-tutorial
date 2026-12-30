@@ -1,0 +1,196 @@
+import { frontierMetadata } from "@/lib/posts";
+
+export const metadata = frontierMetadata("llm-ensemble");
+
+<SearchMeta section="posts" slug="llm-ensemble" />
+
+
+# LLM Ensemble：从 Self-Consistency 到 Mixture-of-Agents
+
+单个 LLM 的能力边界是固定的：同一个 query，不同模型可能各有胜负——有的擅长数学，有的擅长代码，有的更听话，有的更便宜。**LLM Ensemble** 研究的就是：在推理的哪个阶段、以什么粒度，把多个模型组合起来，用它们的差异换质量、稳定性或成本<Cite n={1} />。
+
+它和随机森林那类经典 ensemble 有相似的内核——**多样性带来收益**——但工程形态完全不同：模型异构、词表不同、输出是开放文本、成本按 token 计费。2025 年的系统综述把这类工作统一归到「ensemble-before-inference / during-inference / after-inference」三层，并维护了一份持续更新的论文列表：[Awesome-LLM-Ensemble](https://github.com/junchenzhi/Awesome-LLM-Ensemble)<Cite n={1} />。
+
+## 一、先分清：LLM ensemble 和随机森林不是一回事
+
+| 维度 | 经典 ensemble（随机森林 / GBDT） | LLM ensemble |
+|---|---|---|
+| 基模型 | 同构、同分布，通常是同一算法的不同随机种子 | 异构模型，架构、tokenizer、价格都不同 |
+| 输出 | 类别或数值 | 开放文本，长度、格式、风格都不固定 |
+| 融合方式 | 平均、投票、残差相加 | 路由、选择、重写、token/span 融合、级联 |
+| 主要成本 | 训练与推理算力 | API 费用、延迟、上下文长度 |
+| 评估 | 准确率 / MSE 等单一指标 | 正确性、事实性、帮助性、成本、延迟多目标 |
+
+因此 LLM ensemble 的核心问题不是「怎么把输出平均」，而是：
+
+1. **选谁**：哪个模型最适合这个 query？
+2. **什么时候融合**：推理前、推理中，还是拿到完整回答之后？
+3. **融合到什么粒度**：整条回答、片段、token，还是推理步骤？
+4. **值不值**：多花的 token 和延迟，是否换来了足够的质量提升？
+
+## 二、三层 taxonomy：融合发生在什么时候
+
+<figure className="my-6">
+  <img src="./llm-ensemble-taxonomy.svg" alt="LLM Ensemble 三层分类：推理前用 router 选一个模型；推理中融合多个模型的 token、span 或推理过程；推理后对完整回答做投票、重写或级联。底部列出参数合并、多智能体与检索融合等相邻路线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：LLM Ensemble 的三层分类：推理前路由、推理中融合、推理后选择/重写/级联。参数合并、多智能体与检索融合是相邻但不同的路线。</span>
+    <span className="figure-caption-source">图源：本站根据 Chen et al. (2025), <em>Harnessing Multiple Large Language Models: A Survey on LLM Ensemble</em> 的三层分类重绘。</span>
+  </figcaption>
+</figure>
+
+| 时机 | 做什么 | 代表工作 | 主要代价 / 难点 |
+|---|---|---|---|
+| **推理前** | 用 router 给 query 选一个最合适的模型 | RouteLLM | router 训练、分布漂移；本质是「选一个」 |
+| **推理中** | 在 decoding 过程中融合 token / span / 推理步骤 | GaC、DeePEn、EVA、UniTe；SweetSpan、SpaceFuse；process-level MCTS | 词表对齐、实现复杂、延迟高 |
+| **推理后·非级联** | 对多个完整回答做投票、选择、排序后重写 | Self-Consistency、LLM-Blender、Mixture-of-Agents | N 倍调用成本；模型同质化时收益小 |
+| **推理后·级联** | 小模型先答，不确定再升级到强模型 | FrugalGPT、EcoAssistant | 阈值校准、级联判断 |
+
+## 三、推理前：路由，而不是融合
+
+推理前的方法在模型调用之前就做出选择：用一个 **router** 预测每个候选模型在这个 query 上的效用（准确率、成本、延迟），然后只调用最合适的那个<Cite n={1} />。
+
+**RouteLLM** 是最有代表性的工作之一：训练一个路由器，在强模型和弱模型之间动态选择，目标是在不明显损失质量的前提下降低成本。论文报告在某些场景下成本降低 **2 倍以上**，并且 router 在强/弱模型替换后仍有一定迁移能力<Cite n={6} />。
+
+它的优点是简单、延迟低、只调用一个模型；缺点是：
+
+- **router 会分布漂移**：模型池、价格、流量分布变化后需要重新校准；
+- **它不融合输出**：本质更接近「模型选择 / 硬投票」，不是严格的输出级 ensemble；
+- **上限受模型池限制**：候选模型里没有能解决问题的模型，router 也变不出来。
+
+适合：请求量大、API 成本敏感、模型池里有明显的「强/弱」分层。
+
+## 四、推理中：token、span 与 process 级融合
+
+这是粒度最细、也最研究导向的一类。综述把它分成三层<Cite n={1} />：
+
+### 4.1 Token 级
+
+每个 decoding step 融合多个模型的 token 概率分布。最大的障碍是**词表不一致**：不同 tokenizer 的 token 空间不同，不能直接平均。
+
+- **GaC**：构造多个模型词表的并集，把各模型分布投影到并集上再平均；
+- **DeePEn / EVA**：把分布投影到共享的 pivot 空间，再做平均或加权；
+- **UniTe**：只融合每个模型的 top-k 分布，降低计算开销；
+- 还有按 perplexity 动态加权、按任务目标加权等变体。
+
+优点是最细粒度；缺点是工程复杂度高、推理慢，而且效果高度依赖词表对齐质量。生产环境里不如「推理后融合」常见。
+
+### 4.2 Span 级
+
+先生成一小段文本（span），再让多个模型给候选片段打分，选累计得分最高的片段。代表工作有 **SweetSpan、SpaceFuse、Gool-Fusion**。它比 token 级容易实现，但仍然需要多次调用和打分。
+
+### 4.3 Process 级
+
+面向复杂推理：在每一步推理上，从多个模型给出的候选步骤中选择最优的，例如用 Monte Carlo Tree Search 在推理链上搜索。它更像是「多模型的推理过程搜索」，成本和延迟都高。
+
+## 五、推理后：投票、重写与级联
+
+拿到完整回答之后再融合，是工业界最常见的一类。它又分两条路：**非级联**与**级联**。
+
+### 5.1 同模型多采样：Self-Consistency
+
+对同一个 LLM 采样多条思维链，再对最终答案做多数投票或边缘化选择。它不需要多个模型，是成本最低的 ensemble 入口<Cite n={2} />。
+
+论文在 GSM8K 上报告 **+17.9%**，SVAMP **+11.0%**，AQuA **+12.2%**，StrategyQA **+6.4%**，ARC-challenge **+3.9%**<Cite n={2} />。这些数字来自论文的特定模型与评测设置，不能直接外推到所有任务。
+
+开放式生成没有唯一答案，标准投票不适用；**Universal Self-Consistency（USC）** 让 LLM 自己从多个候选里选最一致的那个，把方法扩展到摘要、代码、开放问答<Cite n={9} />。
+
+适合：数学、代码、事实问答等**答案可验证或可解析**的任务；单模型、预算有限时的首选。
+
+### 5.2 多模型选择与重写：LLM-Blender
+
+**LLM-Blender** 把「选」和「写」拆成两步<Cite n={3} />：
+
+1. **PairRanker**：对多个模型的候选回答做 pairwise 比较和排序；
+2. **GenFuser**：把排名靠前的候选交给生成器，重写成一个更好的回答。
+
+论文还发布了 MixInstruct 基准，用于评估多模型混合场景。它的价值在于：不同模型在不同样本上各有胜负，先排序再融合比简单投票更细。
+
+### 5.3 分层多智能体：Mixture-of-Agents
+
+**Mixture-of-Agents（MoA）** 是分层结构：每一层有多个 LLM agent，每个 agent 把上一层所有输出作为辅助信息，再生成自己的回答<Cite n={4} />。
+
+论文报告，仅使用开源模型的 MoA 在 AlpacaEval 2.0 上达到 **65.1%**，高于 GPT-4 Omni 的 **57.5%**<Cite n={4} />。这是论文在其评测设置下的结果，不能直接说明 MoA 在所有任务上都更强；但它说明「多层聚合」可以显著放大多个模型的集体能力。
+
+MoA 的代价也直接：层数 × 每层 agent 数，调用成本和延迟都是乘法的。
+
+### 5.4 级联：FrugalGPT
+
+级联不是「同时问多个模型」，而是「按顺序问，够好就停」：先问便宜模型，用置信度、一致性或学习到的打分判断是否要升级到更强模型<Cite n={5} />。
+
+**FrugalGPT** 报告可以匹配 GPT-4 的表现，同时降低最多 **98%** 的成本；或者在同等成本下比 GPT-4 高 **4%** 的准确率<Cite n={5} />。这些是论文在其基准上的结果，实际收益取决于任务分布和 deferral 规则。
+
+适合：成本/延迟敏感、请求难度分布不均、可以接受「大部分请求走小模型」的场景。
+
+其他推理后方案还有 **Agent-Forest、Smoothie、LLM-PeerReview**：它们用回答相似度、图模型或 LLM-as-a-Judge 来做选择，本质上都是「从多个候选里挑一个」<Cite n={1} />。
+
+## 六、参数空间与多智能体：两条相邻路线
+
+### 6.1 参数合并：Model Soups
+
+**Model Soups** 不融合输出，而是把多个 fine-tuned 模型的**权重**平均<Cite n={7} />。论文强调：最终只部署一个模型，因此**不增加推理时间和显存成本**；在 CLIP、ViT 等模型上，权重平均能超过超参搜索里的最佳单模型。
+
+对 LLM 场景，类似路线还包括 LoRA 组合、task arithmetic、mergekit 等。它适合「只能部署一个模型、又想把多个微调模型的能力合在一起」的场景。
+
+### 6.2 多智能体辩论：Multiagent Debate
+
+多个 LLM 实例分别给出答案和推理过程，经过多轮互相质疑、修正，最后收敛到共同答案。论文报告它能提升数学与策略推理，并降低幻觉/事实错误<Cite n={8} />。
+
+它更接近「协作」而不是「独立投票」：模型之间有角色和信息交换，成本通常是多轮 × 多模型。
+
+### 6.3 不要混淆的概念
+
+- **MoE（Mixture-of-Experts）**：单个模型内部的稀疏专家路由，推理时只激活部分专家，不是多模型输出 ensemble；
+- **Speculative Decoding**：draft model 生成候选 token、target model 验证，属于加速技术，不是 ensemble；
+- **RAG 多路召回**：检索层的融合（如 RRF），和生成层的 LLM ensemble 是两件事，但在 RAG 系统里经常一起用<Cite n={10} />。
+
+## 七、怎么选：先问三个问题
+
+1. **你有几个模型？** 只有一个模型 → Self-Consistency / USC；有多个异构模型 → LLM-Blender / MoA。
+2. **能接受几倍成本？** 输出级 ensemble 通常是 N 倍调用；级联/路由接近 1 倍。
+3. **答案可验证吗？** 数学/代码/事实题适合投票；开放写作更适合选择、重写或 LLM-as-a-Judge。
+
+| 目标 / 约束 | 首选方案 | 备注 |
+|---|---|---|
+| 单模型、答案可验证、预算低 | Self-Consistency | 多次采样 + 投票，落地最简单 |
+| 单模型、开放生成 | Universal Self-Consistency | 让 LLM 自己选最一致的候选 |
+| 多模型、质量优先 | LLM-Blender、Mixture-of-Agents | 成本高，适合离线/高价值请求 |
+| 成本 / 延迟敏感 | RouteLLM、FrugalGPT | 路由或级联，不是严格输出融合 |
+| 只部署一个模型 | Model Soups、模型合并、蒸馏 | 参数空间融合，无额外推理成本 |
+| 事实性 / 推理需要多视角 | Multiagent Debate | 多轮交互，成本高 |
+| RAG 多路召回 | RRF / RAG-Fusion | 检索层融合 |
+
+一个实用的落地顺序是：
+
+> **Self-Consistency（ cheapest）→ 路由/级联（控成本）→ LLM-Blender / MoA（冲质量）→ 参数合并（减部署复杂度）**。
+
+## 八、常见坑
+
+1. **模型太像，收益很小**：同源模型、同数据微调的模型错误高度相关，投票无法抵消。多样性比数量更重要——这和随机森林里「树之间要去相关」是同一个道理。
+2. **成本是乘法的**：N 个模型、M 轮 debate，调用成本是 N×M；MoA 还有层数因子。先算预算，再选方案。
+3. **token 级融合受词表限制**：不同 tokenizer 的 token 空间不一致，需要对齐/投影，工程复杂度远高于「投票」。
+4. **router 会漂移**：训练时的模型池、价格、流量分布变化后，router 需要重新校准；不要把它当成一次训练永久有效。
+5. **评测口径要统一**：不同论文的 harness、token budget、judge 不同；AlpacaEval 分数、GSM8K 提升、成本下降不能直接横向排名。
+6. **区分「选」与「融」**：routing / cascade 是选一个模型，merging 是合参数，MoE 是模型内路由，speculative decoding 是加速；它们都能提升系统表现，但不是同一种 ensemble。
+
+## 小结
+
+LLM 场景的 ensemble 可以记成一条光谱：
+
+**同模型多采样投票（Self-Consistency）→ 多模型排序/重写（LLM-Blender）→ 分层多智能体（MoA）→ 路由/级联控成本（RouteLLM / FrugalGPT）→ 参数合并只部署一个模型（Model Soups）**。
+
+选择时不要先问「哪个方法最强」，而要先问：**我的模型池有多大、预算有多少、答案能不能验证、延迟能不能接受**。Ensemble 本质上是一次预算分配：把额外的 token 花在最能降低错误的地方。
+
+## 参考资料
+
+<References>
+1. Chen, Z., Lu, X., Li, J., et al. (2025). *Harnessing Multiple Large Language Models: A Survey on LLM Ensemble*. arXiv:2502.18036. [arxiv.org/abs/2502.18036](https://arxiv.org/abs/2502.18036). —— LLM Ensemble 的三层 taxonomy、代表方法与研究问题；本文分类框架的主要来源。
+2. Wang, X., Wei, J., Schuurmans, D., Le, Q., Chi, E., Narang, S., Chowdhery, A., Zhou, D. (2022). *Self-Consistency Improves Chain of Thought Reasoning in Language Models*. arXiv:2203.11171. [arxiv.org/abs/2203.11171](https://arxiv.org/abs/2203.11171). —— 多路径采样 + 边缘化投票；GSM8K +17.9% 等报告。
+3. Jiang, D., Ren, X., Lin, B. Y. (2023). *LLM-Blender: Ensembling Large Language Models with Pairwise Ranking and Generative Fusion*. ACL 2023. arXiv:2306.02561. [arxiv.org/abs/2306.02561](https://arxiv.org/abs/2306.02561). —— PairRanker + GenFuser 与 MixInstruct 基准。
+4. Wang, J., et al. (2024). *Mixture-of-Agents Enhances Large Language Model Capabilities*. arXiv:2406.04692. [arxiv.org/abs/2406.04692](https://arxiv.org/abs/2406.04692). —— 分层 MoA 与 AlpacaEval 2.0 的 65.1% 报告。
+5. Chen, L., Zaharia, M., Zou, J. (2023). *FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance*. arXiv:2305.05176. [arxiv.org/abs/2305.05176](https://arxiv.org/abs/2305.05176). —— LLM cascade、deferral 规则与最高 98% 成本下降的报告。
+6. Ong, I., et al. (2024). *RouteLLM: Learning to Route LLMs with Preference Data*. arXiv:2406.18665. [arxiv.org/abs/2406.18665](https://arxiv.org/abs/2406.18665). —— 强/弱模型 router 与成本降低报告。
+7. Wortsman, M., Ilharco, G., Gadre, S. Y., et al. (2022). *Model Soups: Averaging Weights of Multiple Fine-tuned Models Improves Accuracy without Increasing Inference Time*. ICML 2022. arXiv:2203.05482. [arxiv.org/abs/2203.05482](https://arxiv.org/abs/2203.05482). —— 权重平均、无额外推理/显存成本。
+8. Du, Y., Li, S., Torralba, A., Tenenbaum, J. B., Mordatch, I. (2023). *Improving Factuality and Reasoning in Language Models through Multiagent Debate*. arXiv:2305.14325. [arxiv.org/abs/2305.14325](https://arxiv.org/abs/2305.14325). —— 多智能体多轮辩论提升推理与事实性。
+9. Chen, X., Aksitov, R., Alon, U., et al. (2023). *Universal Self-Consistency for Large Language Model Generation*. arXiv:2311.17311. [arxiv.org/abs/2311.17311](https://arxiv.org/abs/2311.17311). —— 用 LLM 自己选择最一致答案，把 self-consistency 扩展到自由文本。
+10. Cormack, G. V., Clarke, C. L. A., Buettcher, S. (2009). *Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods*. SIGIR 2009. [doi.org/10.1145/1571941.1572114](https://doi.org/10.1145/1571941.1572114). —— RRF：多路检索结果融合的经典方法。
+</References>

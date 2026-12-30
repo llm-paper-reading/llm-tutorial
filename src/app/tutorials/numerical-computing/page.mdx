@@ -9,7 +9,7 @@ export const metadata = tutorialMetadata("numerical-computing");
 
 你照着公式写了 softmax，测试时一切正常，上线后却突然算出一片 `NaN`；交叉熵损失训练到一半变成 `inf`——这些不是逻辑 bug，而是**数值计算**的坑。计算机的浮点数精度有限，天真地照搬数学公式，常常会**上溢、下溢、或丢失精度**。这一篇把机器学习里最常见的数值陷阱和对应的修复技巧一次讲清。
 
-## 万恶之源：浮点数的表示范围有限
+## 一、万恶之源：浮点数的表示范围有限
 
 计算机用有限的位数（常见 32 位 `float32` 或 64 位 `float64`）存储实数。这带来两个后果：
 
@@ -31,7 +31,7 @@ print("exp(89)    =", np.float32(np.exp(89.0)))  # float32 下 → inf
 
 > 💡 关键认知：**数学上成立的公式，在浮点运算里未必成立。** 剩下的技巧，本质都是「在数学等价的前提下，换一种不会爆的算法」。
 
-## 陷阱一：softmax 的上溢 —— 减去最大值
+## 二、陷阱一：softmax 的上溢 —— 减去最大值
 
 Softmax 把一组分数变成概率：$\text{softmax}(x)_i = \dfrac{e^{x_i}}{\sum_j e^{x_j}}$。当分数很大时，$e^{x_i}$ 直接上溢成 `inf`，`inf/inf` = `NaN`。
 
@@ -68,7 +68,7 @@ print("普通值下两者相等:", np.allclose(softmax_naive(z), softmax_stable(
 
 > 💡 **看点**：减最大值是**零代价**的——它数学上恒等（分子分母同乘 $e^{-c}$），数值上却把 $e^x$ 的参数从「可能上千」压到「必然 $\le 0$」，于是 $e^{x-c}\in(0,1]$ 永不溢出。这个「平移到安全区间再算」的思路，正是下面 log-sum-exp、log 空间连乘等所有技巧的共同内核。
 
-## 陷阱二：log-sum-exp —— 把 max 提到 log 外面
+## 三、陷阱二：log-sum-exp —— 把 max 提到 log 外面
 
 统计建模里经常要算 $\log\sum_i e^{x_i}$（比如求 softmax 的归一化常数、隐马尔可夫模型、CRF）。直接算，内部的 $e^{x_i}$ 又会上溢。
 
@@ -102,7 +102,7 @@ print("小数值上两者相等:", np.isclose(lse_naive(y), lse_stable(y)))
 
 > 🔗 这正是 PyTorch 里**为什么用 `LogSoftmax` + `NLLLoss`（或直接 `CrossEntropyLoss`）而不是 `Softmax` 再取 log** 的原因：框架把 log-sum-exp 融进了一个数值稳定的算子里，避免你先算出 softmax 概率再取对数（那样既慢又容易下溢）。
 
-## 陷阱三：概率连乘下溢 —— 搬到 log 空间
+## 四、陷阱三：概率连乘下溢 —— 搬到 log 空间
 
 朴素贝叶斯、语言模型、HMM 都要把很多概率**连乘**。每个概率 $<1$，乘几百上千个，结果迅速下溢成 0，后续全错。
 
@@ -121,7 +121,7 @@ print("需要时再 exp:", np.exp(logp))            # 仍是 0,但过程中比�
 
 这也是为什么朴素贝叶斯的实现里，总是累加 `log(P(词|类))` 而不是连乘 `P(词|类)`——比较不同类别的对数概率大小，和比较原始概率大小是等价的。
 
-## 陷阱四：log（0） 与交叉熵的 inf —— 裁剪或加 epsilon
+## 五、陷阱四：log（0） 与交叉熵的 inf —— 裁剪或加 epsilon
 
 交叉熵损失 $-\log(p)$ 在 $p\to 0$ 时趋于 $+\infty$。如果模型「自信地预测错」，输出概率恰好是 0，损失就变成 `inf`，梯度也跟着崩。
 
@@ -143,7 +143,7 @@ print("真实=1, 预测 p=0.0 裁剪:", ce_safe(1, 0.0))    # 约 27.6,一个大
 
 > ⚠️ 加 epsilon 是权宜之计，更根本的做法是**不要先算概率再取 log**。用 `LogSoftmax`/`log_softmax` 直接得到对数概率，或用框架的 `BCEWithLogitsLoss`——它们在内部用 log-sum-exp 保证了稳定性，从源头避免 $\log 0$。
 
-## 陷阱五：灾难性抵消 —— 两个相近的大数相减
+## 六、陷阱五：灾难性抵消 —— 两个相近的大数相减
 
 当两个非常接近的大数相减时，有效数字会大量丢失，这叫**灾难性抵消（catastrophic cancellation）**。经典案例是「方差的一遍公式」$\text{Var}(x)=E[x^2]-E[x]^2$：当数据均值很大时，$E[x^2]$ 和 $E[x]^2$ 都是巨大且相近的数，相减后精度几乎全丢。
 
@@ -173,12 +173,12 @@ print("稳定  先减均值:      ", var_stable)
 <figure className="my-6">
   <img src="./float-precision-shift.png" alt="方差计算正确位数随平移指数的变化：横轴为平移指数 1-15，纵轴为正确十进制位数，六条曲线中两遍法 Two Pass 始终保持约 16 位正确数字，教科书一遍公式 Textbook1Pass 随平移增大从 15 位以上急剧跌向 0" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">方差计算正确位数随平移指数的变化：横轴为平移指数 1-15，纵轴为正确十进制位数，六条曲线中两遍法 Two Pass 始终保持约 16 位正确数字，教科书一遍公式 Textbook1Pass 随平移增大从 15 位以上急剧跌向 0</span>
+    <span className="figure-caption-main">图 1：方差计算正确位数随平移指数的变化：横轴为平移指数 1-15，纵轴为正确十进制位数，六条曲线中两遍法 Two Pass 始终保持约 16 位正确数字，教科书一遍公式 Textbook1Pass 随平移增大从 15 位以上急剧跌向 0</span>
     <span className="figure-caption-source">图源：Kamat & Nandi, <em>A Closer Look at Variance Implementations in Modern Database Systems</em>(arXiv:1509.04349)Figure 3</span>
   </figcaption>
 </figure>
 
-## 陷阱六：log1p / expm1 —— 专为「接近 1」和「接近 0」设计
+## 七、陷阱六：log1p / expm1 —— 专为「接近 1」和「接近 0」设计
 
 当 $x$ 极小时，$\log(1+x)$ 和 $e^x-1$ 会因为「先算出接近 1 的数、再和 1 做加减」而丢精度。标准库提供了 `log1p(x)=log(1+x)` 和 `expm1(x)=exp(x)-1` 两个专用函数，内部用泰勒展开保住精度：
 
@@ -195,7 +195,7 @@ print("expm1(x):     ", np.expm1(x))
 
 > 💡 记忆法：凡是式子里出现 `log(1 + 很小的数)` 或 `exp(很小的数) - 1`，就换成 `log1p` / `expm1`。这在计算复利、KL 散度、某些损失函数时都会用到。
 
-## 陷阱七：sigmoid 的上溢 —— 按符号分支
+## 八、陷阱七：sigmoid 的上溢 —— 按符号分支
 
 $\sigma(x)=\dfrac{1}{1+e^{-x}}$ 在 $x$ 是很大的负数时，$e^{-x}$ 上溢。稳定实现按 $x$ 的符号选择等价公式，保证指数的输入永远 $\le 0$：
 
@@ -218,7 +218,7 @@ print("稳定 sigmoid:", sigmoid_stable(xs))
 
 实际项目里你几乎不用自己写——`scipy.special.expit`、`torch.sigmoid`、`BCEWithLogitsLoss` 都已内置稳定实现。理解原理是为了会**排查**问题。
 
-## 典型案例：梯度爆炸与梯度裁剪
+## 九、典型案例：梯度爆炸与梯度裁剪
 
 数值问题不只出现在前向计算。深层网络（尤其 RNN）反向传播时，梯度可能逐层放大，最终变成 `inf`/`NaN`，一步更新就把权重毁掉——这就是**梯度爆炸**。
 
@@ -243,7 +243,7 @@ print("方向不变:", np.allclose(clipped / np.linalg.norm(clipped),
 
 > 对应 PyTorch 的 `torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)`。此外，**合理的权重初始化**（Xavier/He）、**Batch/Layer Normalization**、**残差连接**也都从不同角度缓解梯度问题。
 
-## 常见问题 FAQ
+## 十、常见问题 FAQ
 
 **Q：为什么 softmax 减去最大值不改变结果？**
 因为分子分母同时乘以 $e^{-c}$：$\frac{e^{x_i}}{\sum_j e^{x_j}}=\frac{e^{x_i}e^{-c}}{\sum_j e^{x_j}e^{-c}}=\frac{e^{x_i-c}}{\sum_j e^{x_j-c}}$。这是恒等变形，数学上完全相等，只是让指数输入变小、避免上溢。
@@ -260,7 +260,7 @@ print("方向不变:", np.allclose(clipped / np.linalg.norm(clipped),
 **Q：出现 NaN 了怎么排查？**
 常见顺序：① 检查有没有 `log(0)`、`0/0`、`sqrt(负数)`；② 学习率是否过大导致梯度爆炸（试试梯度裁剪或调小 lr）；③ 输入数据里有没有 `NaN`/`inf`（脏数据）；④ 是否该用稳定算子（logsumexp、log_softmax）而手写了朴素版本。PyTorch 可用 `torch.autograd.set_detect_anomaly(True)` 定位。
 
-## 动手作业
+## 十一、动手作业
 
 1. **复现 softmax 崩溃**：构造一个包含大数的向量，分别用朴素和稳定 softmax 计算，观察 `NaN` 的出现；再验证两者在普通数值上完全相等。
 2. **log 空间比较**：用朴素贝叶斯的思路，给两个类别各一串 `P(词|类)`，分别用「直接连乘」和「log 求和」比较哪个类别概率更大，看直接连乘在词数多时如何失效。
@@ -269,7 +269,7 @@ print("方向不变:", np.allclose(clipped / np.linalg.norm(clipped),
 5. **梯度裁剪**：实现按范数裁剪的函数，构造一个范数为 100 的梯度，裁剪到 `max_norm=1`，验证裁剪后范数为 1 且方向不变。
 6. **思考题**：为什么 `log1p(x)` 比 `log(1+x)` 在 $x$ 很小时更准？提示：想想 `1 + 1e-16` 在 `float64` 里会发生什么。
 
-## 延伸阅读
+## 十二、延伸阅读
 
 - **站内教程**：[实战损失](/tutorials/ml-losses)—— 交叉熵在真实模型里如何触发本文的各个陷阱
 - **经典文献**：Goldberg (1991). *What Every Computer Scientist Should Know about Floating-Point Arithmetic*. [ACM Computing Surveys, 原文 HTML](https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html) —— 浮点数表示、舍入误差、灾难性抵消的权威综述，本篇所有陷阱背后的原理都在此文有严格论述

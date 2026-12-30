@@ -186,7 +186,7 @@ $$
 <figure className="my-6">
   <img src="./fig4-post-trained-teacher.svg" alt="两个模型家族中，同管线 teacher 与额外 RL 后训练 teacher 的 OPD 曲线对比；后训练 teacher 的 gap recovery 明显更高" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">同管线 teacher 与额外 RL 后训练 teacher 的对比：DeepSeek 家族的 gap recovery 从 5.3% 提升到 16.9%，Qwen 家族从 15.6% 提升到 58.6%</span>
+    <span className="figure-caption-main">图 1：同管线 teacher 与额外 RL 后训练 teacher 的对比：DeepSeek 家族的 gap recovery 从 5.3% 提升到 16.9%，Qwen 家族从 15.6% 提升到 58.6%</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 4（arXiv:2604.13016）</span>
   </figcaption>
 </figure>
@@ -207,7 +207,7 @@ $$
 <figure className="my-6">
   <img src="./fig5-reverse-distillation.svg" alt="反向蒸馏实验：JustRL-1.5B 分别向 R1-Distill-1.5B 与 R1-Distill-7B 蒸馏，两条曲线都回退到相近水平，尽管 7B teacher 的 benchmark 更高" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">反向蒸馏：更强的 R1-Distill-7B 与更弱的 R1-Distill-1.5B 把同一个 student 带到几乎相同的回退水平，说明 OPD 的动态由思考模式而非 benchmark 分数主导</span>
+    <span className="figure-caption-main">图 2：反向蒸馏：更强的 R1-Distill-7B 与更弱的 R1-Distill-1.5B 把同一个 student 带到几乎相同的回退水平，说明 OPD 的动态由思考模式而非 benchmark 分数主导</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 5（arXiv:2604.13016）</span>
   </figcaption>
 </figure>
@@ -237,7 +237,7 @@ $$
 <figure className="my-6">
   <img src="./fig6-mechanism-signature.svg" alt="成功与失败 OPD 的训练动力学：成功 run 的 overlap ratio 持续上升、overlap-token advantage 靠近零、entropy gap 收窄；失败 run 三条曲线停滞" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">成功与失败 OPD 的动力学签名：同一个 student，JustRL-1.5B teacher 带来 overlap 上升、advantage 归零、entropy gap 收窄；R1-Distill-7B teacher 三条曲线均停滞</span>
+    <span className="figure-caption-main">图 3：成功与失败 OPD 的动力学签名：同一个 student，JustRL-1.5B teacher 带来 overlap 上升、advantage 归零、entropy gap 收窄；R1-Distill-7B teacher 三条曲线均停滞</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 6（arXiv:2604.13016）</span>
   </figcaption>
 </figure>
@@ -259,7 +259,7 @@ $$
 <figure className="my-6">
   <img src="./fig7-overlap-ablation.svg" alt="Top-k OPD 支持集消融：Overlap Top-k 与 Student Top-k 几乎重合，Non-Overlap Top-k 明显更弱" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">支持集消融：只在 overlap token 上优化就能追平标准 Student Top-k，非重叠 token 单独优化明显更弱</span>
+    <span className="figure-caption-main">图 4：支持集消融：只在 overlap token 上优化就能追平标准 Student Top-k，非重叠 token 单独优化明显更弱</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 7（arXiv:2604.13016）</span>
   </figcaption>
 </figure>
@@ -288,7 +288,7 @@ $$
 <figure className="my-6">
   <img src="./fig8-cold-start.svg" alt="cold start 前后对比：从 Qwen3-1.7B-SFT 出发的 OPD 在准确率、overlap ratio、overlap-token advantage 与 entropy gap 上都优于直接从 base 出发" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">off-policy cold start 的效果：SFT 初始化让 overlap 从更高水平起步、entropy gap 更小，最终准确率也更高</span>
+    <span className="figure-caption-main">图 5：off-policy cold start 的效果：SFT 初始化让 overlap 从更高水平起步、entropy gap 更小，最终准确率也更高</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 8（arXiv:2604.13016）</span>
   </figcaption>
 </figure>
@@ -312,7 +312,7 @@ $$
 <figure className="my-6">
   <img src="./fig9-prompt-template.svg" alt="prompt 模板对齐的效果：teacher-aligned 模板在平均验证准确率和 overlap ratio 上都优于原始 DAPO 模板" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">只替换 prompt 模板，不换题目：teacher-aligned 模板带来更高的平均准确率与更快的 overlap 增长</span>
+    <span className="figure-caption-main">图 6：只替换 prompt 模板，不换题目：teacher-aligned 模板带来更高的平均准确率与更快的 overlap 增长</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 9（arXiv:2604.13016）</span>
   </figcaption>
 </figure>
@@ -338,7 +338,7 @@ OPD 的吸引力在于 dense supervision：每个 token 都有 teacher 给的奖
 <figure className="my-6">
   <img src="./fig11-reward-depth.svg" alt="响应长度甜点区与 teacher continuation 增益随 student 前缀长度衰减：1K 前缀增益约 0.37，16K 前缀仅约 0.02" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：不同最大响应长度下的验证准确率，3K 与 7K 最好，10K/15K 不再提升；右：让 teacher 从 student 前缀继续作答，前缀越长，teacher 的相对增益越小</span>
+    <span className="figure-caption-main">图 7：左：不同最大响应长度下的验证准确率，3K 与 7K 最好，10K/15K 不再提升；右：让 teacher 从 student 前缀继续作答，前缀越长，teacher 的相对增益越小</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 11（arXiv:2604.13016）</span>
   </figcaption>
 </figure>
@@ -354,7 +354,7 @@ OPD 的吸引力在于 dense supervision：每个 token 都有 teacher 给的奖
 <figure className="my-6">
   <img src="./fig14-global-reward.svg" alt="正确与错误 rollout 的序列平均奖励分布：JustRL-1.5B teacher 的 AUROC 为 0.7333，R1-Distill-7B teacher 为 0.7511，两者都能区分对错" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">失败 run 的 teacher 并未失去全局判别力：两个 teacher 都给正确 rollout 更高奖励，AUROC 接近（0.7333 vs 0.7511）</span>
+    <span className="figure-caption-main">图 8：失败 run 的 teacher 并未失去全局判别力：两个 teacher 都给正确 rollout 更高奖励，AUROC 接近（0.7333 vs 0.7511）</span>
     <span className="figure-caption-source">图源：Li et al., <em>Rethinking On-Policy Distillation of Large Language Models</em>, Figure 14（arXiv:2604.13016）</span>
   </figcaption>
 </figure>

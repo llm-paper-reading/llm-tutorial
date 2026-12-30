@@ -68,11 +68,9 @@ export default function TableOfContents() {
     };
 
     scheduleScan();
-    window.addEventListener("tutorial-section-numbers-ready", scheduleScan);
 
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("tutorial-section-numbers-ready", scheduleScan);
       observer?.disconnect();
     };
   }, [pathname]);
@@ -90,26 +88,38 @@ export default function TableOfContents() {
   };
 
   return (
-    <nav className="text-sm">
-      <div className="mb-3 px-2 text-xs font-semibold text-zinc-400 dark:text-zinc-500">
+    <nav className="text-xs" aria-label="本页目录">
+      <div className="mb-2 px-2 text-[13px] font-medium text-[#8491a5] dark:text-zinc-500">
         本页目录
       </div>
-      <ul className="space-y-0.5 border-l border-zinc-200 dark:border-zinc-800">
+      <ul className="relative space-y-0.5">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[2px] rounded-full bg-gradient-to-b from-zinc-200/40 via-zinc-200/90 to-zinc-200/40 dark:from-zinc-800/40 dark:via-zinc-700 dark:to-zinc-800/40"
+        />
         {headings.map((h) => {
           const active = activeId === h.id;
+          const isSub = h.level === 3;
           return (
-            <li key={h.id}>
+            <li key={h.id} className="relative">
               <a
                 href={`#${h.id}`}
                 onClick={(e) => handleClick(e, h.id)}
-                className={`-ml-px block border-l-2 py-1 no-underline transition ${
-                  h.level === 3 ? "pl-6" : "pl-3"
+                title={h.text}
+                className={`relative block truncate rounded-r-lg py-[5px] pr-2 text-[12px] leading-5 no-underline transition-all duration-150 ${
+                  isSub ? "pl-6" : "pl-3.5"
                 } ${
                   active
-                    ? "border-emerald-500 font-medium text-emerald-700 dark:text-emerald-400"
-                    : "border-transparent text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                    ? "bg-gradient-to-r from-emerald-100/95 via-emerald-50/90 to-transparent font-semibold text-emerald-800 dark:from-emerald-500/25 dark:via-emerald-500/10 dark:text-emerald-300"
+                    : "text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100"
                 }`}
               >
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-px top-1/2 h-5 w-[4px] -translate-y-1/2 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.14)] dark:bg-emerald-400 dark:shadow-[0_0_0_3px_rgba(52,211,153,0.16)]"
+                  />
+                ) : null}
                 {h.text}
               </a>
             </li>

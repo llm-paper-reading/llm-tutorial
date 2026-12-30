@@ -9,7 +9,7 @@ export const metadata = tutorialMetadata("cross-entropy-kl");
 
 上一篇[熵与信息](/tutorials/information-theory)度量的是**单个分布**的不确定性。这一篇引入第二个分布——**模型的预测** $Q$，看用它去描述**真实世界** $P$ 要付多大代价。这正是分类损失函数的来源。
 
-## 交叉熵：用「错误的信念」编码真相的代价
+## 一、交叉熵：用「错误的信念」编码真相的代价
 
 假设：
 
@@ -28,7 +28,7 @@ $$
 
 <CrossEntropyExplorer />
 
-## KL 散度：两个分布差多少
+## 二、KL 散度：两个分布差多少
 
 **KL 散度（相对熵）** 衡量分布 $Q$ 相对真实分布 $P$ 的「差距」：
 
@@ -49,7 +49,7 @@ $$
 <figure className="my-6">
   <img src="./renyi-divergence-vs-p.png" alt="四种不同阶数 α 的 Rényi 散度随分布参数 p 变化的曲线族：所有曲线在 p=1/3（即 P=Q 处）取最小值 0，α 越大曲线越陡" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">四种不同阶数 α 的 Rényi 散度随分布参数 p 变化的曲线族：所有曲线在 p=1/3（即 P=Q 处）取最小值 0，α 越大曲线越陡</span>
+    <span className="figure-caption-main">图 1：四种不同阶数 α 的 Rényi 散度随分布参数 p 变化的曲线族：所有曲线在 p=1/3（即 P=Q 处）取最小值 0，α 越大曲线越陡</span>
     <span className="figure-caption-source">图源：van Erven & Harremoës, <em>Rényi Divergence and Kullback-Leibler Divergence</em>(arXiv:1206.2459)Figure 2</span>
   </figcaption>
 </figure>
@@ -71,7 +71,7 @@ print("D_KL(P || 较差预测) =", round(kl_divergence(P, Q_bad), 4))
 print("D_KL(P || P)        =", round(kl_divergence(P, P), 4), "  (完全相同 → 0)")
 `} />
 
-## 对数似然与最大似然：交叉熵的另一副面孔
+## 三、对数似然与最大似然：交叉熵的另一副面孔
 
 前面我们从「编码代价」的角度得到交叉熵。换个入口——**统计学的最大似然**——会走到同一个终点。
 
@@ -139,11 +139,11 @@ print("\\nbatch 平均 NLL (= mean BCE) =", round(nll(y, p).mean(), 4))
 
 > 💡 一句话：**似然回答「参数有多解释得通数据」，NLL 把它翻成损失，而 NLL 就是交叉熵。** 从香农的编码代价，到统计学的最大似然，殊途同归。
 
-## 进阶：KL 的方向很重要
+## 四、进阶：KL 的方向很重要
 
 上面一直说「最小化 KL」，但没提朝哪个方向。KL **不对称**:$D_{KL}(P\parallel Q)\neq D_{KL}(Q\parallel P)$,**朝不同方向优化会学出完全不同的模型**——前向「铺得广」覆盖所有峰，反向「抓得准」择一收窄。这是 VAE、RLHF、知识蒸馏的分水岭，单独用一篇讲透：[前向 KL vs 反向 KL](/tutorials/forward-reverse-kl)。
 
-## 常见问题 FAQ
+## 五、常见问题 FAQ
 
 **Q：交叉熵和 KL 散度，训练时到底优化哪个？**
 两者等价。因为 $H(P,Q)=H(P)+D_{KL}(P\|Q)$，而真实分布的熵 $H(P)$ 是常数，**最小化交叉熵 = 最小化 KL 散度**。代码里实现交叉熵更简单，所以损失函数通常写成交叉熵。
@@ -154,14 +154,14 @@ print("\\nbatch 平均 NLL (= mean BCE) =", round(nll(y, p).mean(), 4))
 **Q：为什么分类损失用交叉熵而不是准确率？**
 准确率是阶梯函数，几乎处处梯度为 0，无法用梯度下降优化。交叉熵处处可导、且对「自信地错」惩罚很重，提供了平滑且有意义的梯度信号。
 
-## 动手作业
+## 六、动手作业
 
 1. **不对称性**：用代码计算 $D_{KL}(P\|Q)$ 和 $D_{KL}(Q\|P)$，取一组 $P \neq Q$，亲眼确认两者不相等。
 2. **交叉熵 = 熵 + KL**：取一组 $P, Q$，分别算出 $H(P,Q)$、$H(P)$、$D_{KL}(P\|Q)$，验证 $H(P,Q)=H(P)+D_{KL}(P\|Q)$。
 3. **自信地预测错**：把交叉熵里正确类的预测概率逐步调向 0，观察损失如何趋于无穷大——思考这对训练是好处（强梯度）还是风险（数值爆炸）。
 4. **对数似然**：取一批伯努利样本与预测概率，验证「平均 NLL」等于「负的平均对数似然」，并等于二元交叉熵。
 
-## 延伸阅读
+## 七、延伸阅读
 
 - **站内教程**：[前向 KL vs 反向 KL](/tutorials/forward-reverse-kl)—— KL 不对称,朝哪个方向优化会学出不同的模型;[交叉熵 = KL = NLL](/tutorials/ce-kl-nll-equivalence)—— one-hot 标签下三者合一的推导;[信息论基础](/tutorials/information-theory)—— 熵与互信息的地基;[实战损失](/tutorials/ml-losses)—— 交叉熵在真实模型里的用法
 - **奠基文献**：Kullback & Leibler (1951). *On Information and Sufficiency*. Annals of Math. Statist. 22(1):79-86. —— KL 散度的原始出处（早于 arXiv，可通过 [Project Euclid](https://projecteuclid.org/journals/annals-of-mathematical-statistics/volume-22/issue-1/On-Information-and-Sufficiency/10.1214/aoms/1177729694.full) 免费获取）；Gibbs 不等式（$D_{KL}\ge 0$）的证明见任何信息论教材

@@ -17,7 +17,7 @@ MARL 不是「把单智能体 RL 跑 N 遍」那么简单。它要回答三个�
 
 本篇沿着这条主线，从博弈论形式化走到 CTDE 范式，再到自博弈与社交困境——把 RL 从单智能体推向多智能体的主干一次讲清。
 
-## 从 MDP 到随机博弈：多人世界的形式化
+## 一、从 MDP 到随机博弈：多人世界的形式化
 
 单智能体 MDP 由 $(S, A, P, r, \gamma)$ 刻画：状态集 $S$、动作集 $A$、转移 $P(s'|s,a)$、奖励 $r(s,a)$、折扣 $\gamma$。智能体最大化 $V^\pi(s)=\mathbb{E}\bigl[\sum_t \gamma^t r(s_t,a_t)\bigr]$。
 
@@ -39,7 +39,7 @@ $$V_i^{\boldsymbol{\pi}^*}(s) \geq V_i^{(\pi_i',\,\boldsymbol{\pi}_{-i}^*)}(s)$$
 
 其中 $\boldsymbol{\pi}_{-i}^*$ 表示除 $i$ 外其他人的策略。注意：纳什均衡**不一定**是全局最优——囚徒困境里双方都坦白是纳什均衡，却劣于双方都抵赖。这是多智能体与单智能体的根本分野：单智能体只有「最优 vs 非最优」，多智能体有「均衡」这个更微妙的概念。
 
-## 三种设定：竞争、合作、混合
+## 二、三种设定：竞争、合作、混合
 
 按奖励结构，随机博弈分三类：
 
@@ -51,7 +51,7 @@ $$V_i^{\boldsymbol{\pi}^*}(s) \geq V_i^{(\pi_i',\,\boldsymbol{\pi}_{-i}^*)}(s)$$
 
 零和博弈有最干净的理论保证：双人零和博弈的极小极大值等于纳什均衡值（von Neumann 极小极大定理），且 Littman 1994 证明极小极大 Q-learning 在这类博弈下收敛[Littman， 1994][2]<Cite n={2} />。但真实世界大多是混合或合作场景，理论保证弱得多。
 
-## 非平稳困境：为什么独立 Q-learning 会失败
+## 三、非平稳困境：为什么独立 Q-learning 会失败
 
 最朴素的多智能体思路是**独立 Q-learning**(Independent Q-learning, IQL)：每个智能体假装别人不存在，把自己看到的一切（别人动作造成的状态转移）当成环境的一部分，各自跑 Q-learning:
 
@@ -114,11 +114,11 @@ print("这正是非平稳困境: 对手在学 => P1 眼里的「环境」在变 
 - **收敛到均衡**类算法：WoLF-IGA、Foerster 的 lenient Q-learning 等，试图保证收敛到某种均衡概念，但多限于小状态空间；
 - **换范式**类：干脆放弃「每个智能体独立学一个 Q」的框架，改用下面要讲的 **CTDE**——这是深度 MARL 的主流路线。
 
-## 极小极大 Q：零和博弈的收敛保证
+## 四、极小极大 Q：零和博弈的收敛保证
 
-上面说 IQL 在竞争场景「基本必然震荡」，但零和博弈其实有一类**有收敛保证**的算法——最奠基的就是 **极小极大 Q-learning**(Minimax-Q,Littman 1994 [2])<Cite n={2} />。前面 [三种设定](#三种设定竞争合作混合) 一节提到过「零和博弈有最干净的理论保证」，这里把它展开：在双人零和随机博弈中，Minimax-Q 收敛到纳什均衡。
+上面说 IQL 在竞争场景「基本必然震荡」，但零和博弈其实有一类**有收敛保证**的算法——最奠基的就是 **极小极大 Q-learning**(Minimax-Q,Littman 1994 [2])<Cite n={2} />。前面 [三种设定](#二三种设定竞争合作混合) 一节提到过「零和博弈有最干净的理论保证」，这里把它展开：在双人零和随机博弈中，Minimax-Q 收敛到纳什均衡。
 
-### 算法：把 max 换成 minimax
+### 4.1 算法：把 max 换成 minimax
 
 IQL 失败的根因是它用 $\max_{a_i'} Q_i(s',a_i')$ 估未来价值——这等于「假设对手会给我最**利己**的动作」。但零和博弈里对手的收益是我的负数，对手绝不会利己于我，反而会选最**不利己于我**的动作。Minimax-Q 修正这一点：智能体 $i$ 学的是**联合动作** Q 值 $Q_i(s,a_i,a_{-i})$，更新目标里的 $\max$ 换成**极小极大**：
 
@@ -130,7 +130,7 @@ $$V_i(s') = \max_{\pi_i}\min_{a_{-i}} \sum_{a_i} \pi_i(a_i\mid s')\, Q_i(s',a_i,
 
 > **von Neumann 极小极大定理**：双人零和博弈里，极小极大值 = 纳什均衡值。即「我保底能拿的」正好等于「纳什均衡下我能拿的」。所以 Minimax-Q 把估值目标对齐到纳什值，在零和博弈下收敛到纳什均衡 [2]。这正是 line 49 那句「Littman 1994 证明极小极大 Q-learning 收敛」的形式化。
 
-### 同一匹配硬币上跑 Minimax-Q：IQL 震荡 vs Minimax-Q 收敛
+### 4.2 同一匹配硬币上跑 Minimax-Q：IQL 震荡 vs Minimax-Q 收敛
 
 下面在**同一个匹配硬币环境**（上节 IQL toy 用的）上跑 Minimax-Q，直接对比「max 假设对手利己 → 震荡」与「minimax 假设对手最坏 → 收敛」。2×2 零和矩阵博弈的极小极大混合策略有解析解（$\pi=(p,1-p)$ 在两列值相等处取内部解），无需线性规划，代码很轻 [2]。
 
@@ -233,9 +233,9 @@ print("  在双人零和博弈下, minimax-Q 收敛到纳什均衡 (Littman 1994
 2. **pi1[0] 全程稳定在 0.5**：Minimax-Q 一开始就按极小极大混合策略出招，不固定某个动作——这正是纳什均衡策略（固定动作会被对手利用，混合 0.5/0.5 让对手无机可乘）。
 3. **V1 全程稳定在 ~0**：$V_1$ 是「我保底能拿的极小极大值」，零和博弈里它等于纳什均衡值 0（von Neumann 极小极大定理）。Q 从全 0 开始时 $V_1=0$，Q 学到真值后 $V_1$ 仍≈0——因为匹配硬币的纳什值就是 0.
 
-> 💡 **Minimax-Q 的边界**：它只在**双人零和**博弈下有收敛保证。真实世界大多是混合或合作场景（三种设定里零和只是其一），极小极大值 ≠ 纳什值，Minimax-Q 不再收敛——这就是为什么深度 MARL 主流转向上面的 CTDE 路线。但作为「零和博弈有理论保证」的奠基算法，它是 MARL 博弈论根基的起点，也是 AlphaZero 自博弈、PSRO 等现代方法的远祖（后面 [自博弈](#自博弈与自动课程) 一节会回到这条线）。
+> 💡 **Minimax-Q 的边界**：它只在**双人零和**博弈下有收敛保证。真实世界大多是混合或合作场景（三种设定里零和只是其一），极小极大值 ≠ 纳什值，Minimax-Q 不再收敛——这就是为什么深度 MARL 主流转向上面的 CTDE 路线。但作为「零和博弈有理论保证」的奠基算法，它是 MARL 博弈论根基的起点，也是 AlphaZero 自博弈、PSRO 等现代方法的远祖（后面 [自博弈](#十一自博弈与自动课程) 一节会回到这条线）。
 
-## CTDE：集中训练，分布执行
+## 五、CTDE：集中训练，分布执行
 
 **集中训练，分布执行**（Centralized Training, Decentralized Execution, CTDE）是深度 MARL 的事实标准范式<Cite n={[5,7,13]} />。核心思想：
 
@@ -247,7 +247,7 @@ CTDE 之所以成立，关键在于训练时的「集中」并不污染执行时
 1. **价值分解**（value decomposition）：合作任务，把团队 $Q_{\text{tot}}$ 分解成各智能体的 $Q_i$；
 2. **集中式 critic 的策略梯度**：合作或混合任务，actor 用局部观测，critic 用全局信息。
 
-## 价值分解：VDN 与 QMIX
+## 六、价值分解：VDN 与 QMIX
 
 价值分解专攻**完全合作**任务（所有智能体同一奖励 $r$）。目标是学一个联合动作价值 $Q_{\text{tot}}(s, \mathbf{a})$，但要保证每个智能体能**独立**地用自己的 $Q_i(s, a_i)$ 选出贪婪动作，且这些局部贪婪动作拼起来恰是全局贪婪动作：
 
@@ -274,12 +274,12 @@ QMIX 论文的 Figure 2 画出了整套结构：下方各智能体的 $Q_i$ 独�
 <figure className="my-6">
   <img src="./qmix-mixing.png" alt="QMIX 混合网络结构：底部为各智能体独立的效用网络 Q1 到 Qn，顶部红色超网络以全局状态为输入生成混合网络的非负权重与偏置，把各智能体的 Q 值单调合成为总价值 Qtot，保证局部 argmax 拼起来等于全局 argmax" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">QMIX 混合网络结构：底部为各智能体独立的效用网络 Q1 到 Qn，顶部红色超网络以全局状态为输入生成混合网络的非负权重与偏置，把各智能体的 Q 值单调合成为总价值 Qtot，保证局部 argmax 拼起来等于全局 argmax</span>
+    <span className="figure-caption-main">图 1：QMIX 混合网络结构：底部为各智能体独立的效用网络 Q1 到 Qn，顶部红色超网络以全局状态为输入生成混合网络的非负权重与偏置，把各智能体的 Q 值单调合成为总价值 Qtot，保证局部 argmax 拼起来等于全局 argmax</span>
     <span className="figure-caption-source">图源：Rashid et al., <em>QMIX: Monotonic Value Function Factorisation for Deep Multi-Agent Reinforcement Learning</em>(arXiv:1803.11485)Figure 2</span>
   </figcaption>
 </figure>
 
-### 动手看：VDN 与 QMIX 的表达力边界
+### 6.1 动手看：VDN 与 QMIX 的表达力边界
 
 先用一个可交互面板把「加法分解」的表达力边界一眼看清：切换三个 2×2 合作任务，左边是真实联合价值 $Q^*(a_1,a_2)$（热力矩阵，橙框标全局最优格），右边是 VDN 最优可加拟合 $q_1+q_2$（绿/红框标去中心化贪婪 $\arg\max q_i$ 拼出的联合动作）:
 
@@ -373,7 +373,7 @@ print("QPLEX: 进一步放松单调性, 兼顾非单调交互")
 
 > 💡 **看图要点**：任务 1（协同削弱）是 VDN 的灾难——可加性检查一行就能预判（增量 4 vs −3 不等），VDN 最小二乘拟合后 $Q_1=[0,0.5]$、$Q_2=[1.75,2.25]$，两个智能体各自 $\arg\max$ 都选动作 1，拼出联合 $(1,1)$——恰好是真实 $Q^*=1$ 的**最差格**，而真实最优 $(0,1)/(1,0)$ 的 $Q^*=4$ 完全错过。这就是「加法分解太强」的代价：它强行把不可加的 $Q^*$ 压进可加的形状，扭曲了局部 $Q_i$ 的排序，导致分布执行错位。任务 2（协同放大）是 QMIX 的主场——交互项 $w_3 Q_1 Q_2$（$w_3=7>0$）精确拟合「双赢超线性放大」，且非负权重保证 $\arg\max$ 可分解。但任务 1 里 QMIX 解出 $w_3=-7<0$ 违反单调性——**QMIX 用「排除协同削弱」换「argmax 可分解」**，这正是 QPLEX 等后续工作放松单调性的动机。一句话：VDN 加法太弱（协同放大削弱都表达不了），QMIX 单调非线性能表达放大但排除削弱，QPLEX 进一步松绑。
 
-## 策略梯度方法：MADDPG、COMA、MAPPO
+## 七、策略梯度方法：MADDPG、COMA、MAPPO
 
 合作任务有价值分解这条干净路线，但**混合博弈**（竞争+合作并存，或一般和博弈）里没有「团队总奖励」可分解，得回到策略梯度。
 
@@ -390,7 +390,7 @@ MADDPG 论文 Figure 1 的概览图就是这个「分散 actor、集中 critic�
 <figure className="my-6">
   <img src="./maddpg-ctde.svg" alt="MADDPG 概览图：N 个智能体各自有分散的 actor（只用局部观测）与集中的 critic（训练时输入全局状态与所有智能体的动作），critic 更新用所有人的动作与奖励，actor 用各自 critic 的梯度更新，执行时只用分散策略" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">MADDPG 概览图：N 个智能体各自有分散的 actor（只用局部观测）与集中的 critic（训练时输入全局状态与所有智能体的动作），critic 更新用所有人的动作与奖励，actor 用各自 critic 的梯度更新，执行时只用分散策略</span>
+    <span className="figure-caption-main">图 2：MADDPG 概览图：N 个智能体各自有分散的 actor（只用局部观测）与集中的 critic（训练时输入全局状态与所有智能体的动作），critic 更新用所有人的动作与奖励，actor 用各自 critic 的梯度更新，执行时只用分散策略</span>
     <span className="figure-caption-source">图源：Lowe et al., <em>Multi-Agent Actor-Critic for Mixed Cooperative-Competitive Environments</em>(arXiv:1706.02275)Figure 1</span>
   </figcaption>
 </figure>
@@ -424,7 +424,7 @@ for i in range(N):                          # 对每个智能体
 
 **MAPPO(Multi-Agent PPO)**[Yu et al.， 2022][7] 则把单智能体 PPO 直接搬到多智能体：分散 actor $\pi_i(a_i\mid o_i)$ + **单一共享的集中 critic** $V(s)$<Cite n={7} />。结构极简，但 Yu et al. 2022 发现它在 SMAC 上**出人意料地强**——精心调参后超越 QMIX 等专门设计的算法。这篇文章的启示是：MARL 的很多「专门设计」可能是在补单智能体基线没调好的坑；把 PPO 调好，简单的集中 critic 就够了。
 
-## 超越 CTDE：对对手学习建模（LOLA）
+## 八、超越 CTDE：对对手学习建模（LOLA）
 
 CTDE（MADDPG/MAPPO）用一个**集中的 critic** 绕开了非平稳性：训练时 critic 看到所有人的动作，面对的是平稳学习问题。但 CTDE 有个微妙的假设——它把对手策略当成**训练时固定的**数据分布来拟合，并不主动建模「对手下一步会怎么学」。这在对手也在学的场景下会吃亏：你学到的最优反应，对手一调整就过时了。
 
@@ -553,11 +553,11 @@ LOLA 与 CTDE 的关系：CTDE 用集中 critic 把对手策略当**固定分布
 
 **进阶方向（简要）**：当智能体间需要**学习通信协议**,**RIAL/DIAL**（Foerster et al., 2016）把通信当离散 RL 动作（RIAL）或训练时可微的信道（DIAL，梯度跨智能体流动），**CommNet**（Sukhbaatar et al., 2016）则是连续广播的另一路线。这两条都是 MARL 的活跃前沿，本篇点到为止。
 
-## 平均场 MARL：当智能体数量巨大
+## 九、平均场 MARL：当智能体数量巨大
 
 前面所有方法（MADDPG / QMIX / MAPPO）面对的智能体数量都不大——SMAC 通常是十几个智能体，因此联合动作 $\mathbf a=(a_1,\ldots,a_N)$ 虽然大，集中 critic 还勉强学得动。但当 $N$ 上涨到**数十、数百甚至上千**（交通流、人群疏散、大规模无人机集群、化学反应分子），联合动作空间 $|A|^N$ **指数爆炸**：50 个二值动作的智能体就有 $2^{50}\approx 10^{15}$ 种联合动作，任何集中式方法都无能为力<Cite n={12} />。这时需要一个完全不同的近似——**平均场 MARL**(Mean Field MARL, Yang et al., 2018)[12]。
 
-### 平均场近似：把「对所有人」换成「对均值」
+### 9.1 平均场近似：把「对所有人」换成「对均值」
 
 直觉来自统计物理：**当粒子数极多时，单个粒子感受到的不是每个其它粒子的精确作用，而是它们的平均效应**。Yang et al. 2018 把这个思想搬进 MARL：智能体 $i$ 不再与全联合动作 $\mathbf a_{-i}$ 交互，而是与**邻居动作的均值** $\bar a_i$ 交互[12]<Cite n={12} />:
 
@@ -569,7 +569,7 @@ $$Q_i(s,\,a_i,\,\bar a_i)$$
 
 ——只条件化自己的动作 $a_i$ 和邻居均值 $\bar a_i$。Q 表项数从 $O(|S||A|^N)$ 降到 $O(|S||A||\bar A|)$（其中 $\bar A$ 是均值动作的离散化网格），**从指数降到线性**。
 
-### 平均场贝尔曼与双时间尺度更新
+### 9.2 平均场贝尔曼与双时间尺度更新
 
 平均场 Q-learning 的贝尔曼更新：
 
@@ -577,7 +577,7 @@ $$Q_i(s,a_i,\bar a_i) \;\leftarrow\; r_i + \gamma\,\mathbb E\!\left[Q_i(s',\,a_i
 
 关键在于 $\bar a_i$ 本身也是所有智能体策略的函数——你学 $Q_i$，别人也在学，均值 $\bar a_i$ 随之漂移。这是非平稳性的另一种化身。Yang et al. 用**双时间尺度**（two-timescale）更新处理：Q 用较快的学习率更新（假设 $\bar a_i$ 短期近似不变），$\bar a_i$ 用较慢的学习率跟踪种群策略变化。这种「快学 Q、慢跟均值」的结构类似博弈论里的 **fictitious play**（虚拟博弈），并在此基础上证明了 mean-field Q-learning 在温和条件下**收敛到纳什均衡**[12](理论框架沿用 Hu 2003 的 Nash Q-learning,把全联合条件换成均值条件)。
 
-### 与统计物理同构：Ising model
+### 9.3 与统计物理同构：Ising model
 
 Yang et al. 的招牌实验是把平均场 MARL 用来解 **Ising model**——统计物理里自旋对齐的经典模型，并声称是**首个 model-free RL 解 Ising model**[12]<Cite n={12} />。Ising model 里每个智能体是一个自旋 $a_i\in\{+1,-1\}$，奖励鼓励与邻居对齐（铁磁耦合 $J$）+ 外场 $h$ 偏向某方向：
 
@@ -644,17 +644,17 @@ print(f"复杂度降低倍数: ~{2**N / (2*NB):.1e}")
 
 运行这段代码，你会看到 Q 表只有 $2\times21=42$ 项（对比全联合的 $2^{50}\approx10^{15}$），而自洽性扫描会找到**自旋全部对齐**的自洽固定点（$\bar a=\pm1$，贪婪策略在该均值下再生该均值）——这就是 Ising model 的铁磁基态，对应统计物理的低温相。Yang et al. 2018 在 Gaussian Squeeze、Ising model、battle game 三个环境上验证了 mean-field Q-learning 的有效性，并证明收敛到纳什均衡[12]。
 
-### 平均场的边界
+### 9.4 平均场的边界
 
 平均场近似的代价是**假设智能体同质或弱异质**——所有智能体共享同一个 Q、面对同一个均值 $\bar a_i$。当智能体间差异显著（异质能力、对立目标），「均值」失去意义，平均场失效，得回到 QMIX/MADDPG 这类显式建模每个智能体的方法。它的适用场景是**大规模同质群体的集体行为建模**（交通流、人群、分子、细胞），而非小规模强异质团队的精细协同。
 
 **后续**：平均场 MARL 之后，一条线扩展到连续动作（Gaussian Squeeze 已用）、连续时间；另一线与 CTDE 结合，用神经网络参数化 $Q_i(s,a_i,\bar a_i;\theta)$（而非离散查表），使均值动作网格可微。当智能体必须**显式通信**而非靠均值隐式协调时，就进入下一节的主题——涌现通信。
 
-## 涌现通信：智能体如何学会对话
+## 十、涌现通信：智能体如何学会对话
 
 平均场靠「邻居动作均值」做**隐式**协调，但很多合作任务要求智能体**显式交换信息**：只有侦察兵看到了敌人位置，作战单元得靠侦察兵「说」出来才能协同进攻。问题是：**通信协议从哪来？** 人工预设协议（「第 3 bit 表示坐标 x」）既费工程又不通用——环境一变协议就废。**涌现通信**（emergent communication）让智能体**自己学出一套通信协议**：通信动作/信道与策略一同端到端学习，奖励只看任务完成，不规定「该说什么」。
 
-### RIAL：通信当作离散 RL 动作
+### 10.1 RIAL：通信当作离散 RL 动作
 
 最朴素的思路是 **RIAL(Reinforced Inter-Agent Learning, Foerster et al., 2016)**[13]：把「发什么消息」当成和「做什么动作」一样的**离散动作**，用 deep Q-learning 学<Cite n={13} />。智能体 $i$ 的 Q 函数条件化于自己的观测 $o_i$ 和**收到的消息**，输出既选实际动作 $a_i$ 也选发送的消息 $m_i$：
 
@@ -662,7 +662,7 @@ $$Q_i(o_i,\,m_{\text{recv}},\,a_i,\,m_i) \;\xrightarrow{\text{DQN}}\; r_i$$
 
 团队奖励回传到 Q，智能体逐渐学会「发哪条消息能让队友做对动作」。这把通信塞进标准 RL 框架，简单但有个硬伤：**消息是离散的，信道不可微**—— listener 没法把「这条消息让我做对了」的梯度**回传**给 speaker,speaker 只能靠奖励信号试错，样本效率低、协议难收敛（离散动作的信用分配本就难）。
 
-### DIAL：可微信道，梯度跨智能体流动
+### 10.2 DIAL：可微信道，梯度跨智能体流动
 
 **DIAL(Differentiable Inter-Agent Learning, Foerster et al., 2016)**[13] 的洞察是：**训练时**不必要离散化<Cite n={13} />。speaker 输出消息的**连续概率分布/连续向量**，$\tilde m_i\in\mathbb R^d$，listener 直接用这个连续向量算动作，于是误差能从 listener 的损失**反向传播穿过信道**到 speaker:
 
@@ -672,7 +672,7 @@ $$\tilde m_i = f_{\text{speaker}}(o_i;\theta_i),\qquad a_i = f_{\text{listener}}
 
 这套「**训练时集中（可微、共享梯度）、执行时分布（离散、独立）**」正是 **CTDE 范式的早期来源之一**——DIAL 论文比 MADDPG 更早提出了「centralised learning, decentralised execution」这个表述。代价是训练时的可微信道假设了 listener 的网络对 speaker 可微，要求两端网络与信道一起训练（集中训练）。
 
-### CommNet：连续广播，无显式协议
+### 10.3 CommNet：连续广播，无显式协议
 
 **CommNet(Sukhbaatar et al., 2016)**[14] 走另一条路：**全程连续广播通信**，没有离散消息<Cite n={14} />。每个智能体每步输出一个**通信向量** $h_i\in\mathbb R^d$，广播给邻居；邻居的通信向量**取平均**后注入自己的隐藏状态更新[14]:
 
@@ -680,7 +680,7 @@ $$h_i^{t+1} \;=\; \sigma\!\left(W_1\, h_i^t \;+\; W_2\,\frac{1}{|N_i|}\sum_{j\in
 
 通信向量 $h_i$ 与策略**一同**端到端学出，无需预定义协议。CommNet 的可微信道天然可微（连续平均），梯度跨智能体流动，但牺牲了**可解释性**——连续向量 $h_i$ 不像离散消息那样能读出「这是在说『敌人左边』」。CommNet 在交通路口协同、bAbI 任务等多智能体合作场景上验证了自发涌现通信的价值。
 
-### 三种范式对比与协议涌现
+### 10.4 三种范式对比与协议涌现
 
 | 方法 | 信道类型 | 梯度跨智能体？ | 可解释性 | 代表场景 |
 | --- | --- | --- | --- | --- |
@@ -791,11 +791,11 @@ print("      DIAL 论文优势在部分可观测序列任务的协调探索, 单
 
 机制对照的看点不在「谁更快」（本 toy 规模太小，RIAL 的 Q-learning 协调探索就够，DIAL 的可微信道优势要在部分可观测序列任务里才显现），而在**信用分配的方向性**：RIAL 的 speaker 只收到「发 msg k 后团队拿到 r」的标量信号，不知 listener 怎么用 msg k，只能靠 ε-探索试错；DIAL 的 speaker 梯度是 `QL[:,t] - q_eff[t]`——即 listener 对各消息的灵敏度，直接告诉 speaker「把消息往哪个方向调能让 listener 选对 t」，梯度跨信道流动。这正是 line 499 那条公式 $\nabla_{\theta_j} J \propto \frac{\partial a_i}{\partial \tilde m}\cdot\frac{\partial \tilde m}{\partial \theta_j}$ 的最小化实例。DIAL 论文（Foerster et al., 2016）[13] 在 switches riddle 等序列任务上验证了这种梯度跨智能体流动带来的样本效率优势。
 
-### 涌现通信的难点与前沿
+### 10.5 涌现通信的难点与前沿
 
 涌现通信看起来美好，但有三个公认难点：① **协议非唯一性**——智能体可能收敛到任意一套自洽的双射，且不同 seed 下协议不同，跨群体不可互通（类似「巴别塔」）；② **离散信道的稀疏梯度**（RIAL 的硬伤）导致样本效率低，DIAL/CommNet 的可微信道缓解但引入集中训练假设；③ **可解释性 vs 可微性的张力**——离散消息可读但不可微、连续向量可微但难解读。前沿工作探索：基于群体博弈的协议标准化（Neural Emergent Communication）、利用预训练语言模型给消息加先验（LM-grounded communication）、以及信息论正则化（约束消息互信息）引导协议结构化。这些是 MARL 与 NLP 交叉的活跃前沿[13][14]。
 
-## 自博弈与自动课程
+## 十一、自博弈与自动课程
 
 另一条主线是**自博弈**（self-play）：智能体与自己的历史版本（或自己的拷贝）对练。AlphaGo/AlphaZero 的核心就是自博弈——没有人类对手数据时，自己跟自己下出超越人类的棋。
 
@@ -803,7 +803,7 @@ print("      DIAL 论文优势在部分可观测序列任务的协调探索, 单
 
 自博弈也有风险：**策略循环**（strategy cycling,A 克制 B,B 克制 C,C 克制 A）和**灾难性遗忘**（forgetting，学了新策略忘了怎么应对旧策略）。主流对策是保留历史模型池，训练时随机采样历史对手（Fictitious Self-Play / PSRO 等算法）。
 
-### PSRO：策略池 + 元 Nash + best response 的自博弈算法
+### 11.1 PSRO：策略池 + 元 Nash + best response 的自博弈算法
 
 上面一句话带过的「PSRO 历史策略池」其实是自博弈最系统化的算法框架。**PSRO**(Policy-Space Response Oracles,Lanctot et al., 2017)[15] 把自博弈变成一个**博弈论求解流程**：不直接让两个智能体互相对练，而是**逐步扩张一个策略池**，直到池上的元博弈（meta-game）的纳什均衡就是原博弈的近似均衡<Cite n={15} />。
 
@@ -920,7 +920,7 @@ print("Double Oracle: pool stops growing when no new BR is found -> pool = suppo
 
 > 📌 **PSRO 的位置**：它是 MARL 里「博弈论求解」与「深度 RL」的接口——博弈论给出「池 + 元 Nash + best response」的收敛框架，深度 RL 给出「在大状态空间近似 best response」的工具。后续 **Deep Cognitive Hierarchies**（DCH，层级化 PSRO）、**Pipeline-PSRO**（并行训多个 oracle）、**Neural Fictitious Self-Play**（NFSP，用 DRL 实现 FSP 的连续版）都是 PSRO 的工程化变体；AlphaStar(StarCraft)的 league trainer 本质上也是 PSRO 思路——维护一个「主智能体 + 利用者种群」的池，用联盟 Nash 调度对手。自博弈从此不再是「两个网络互打」的野蛮生长，而是「博弈论保证收敛 + DRL 逼近 BR」的可控流程。
 
-## 社交困境：当个体理性撞上集体最优
+## 十二、社交困境：当个体理性撞上集体最优
 
 多智能体里有一类结构性的两难：**社交困境**（social dilemma）——每个智能体理性地追求个体利益，却导致集体最差的结果。最经典的是三个矩阵博弈：
 
@@ -932,7 +932,7 @@ print("Double Oracle: pool stops growing when no new BR is found -> pool = suppo
 
 这些是**单步**社交困境。Leibo et al. 2017 把它们推广到**序贯**（sequential）设定——多智能体在时间延伸的环境里反复交互——提出**序贯社交困境**（Sequential Social Dilemma, SSD）[Leibo et al.， 2017][9]<Cite n={9} />。SSD 里「合作 vs 背叛」不再是单次选择，而是在整个回合中累积：比如苹果采集场景里，智能体可以合作维持苹果树再生，也可以互相劈树抢光（短期高收益、长期枯竭）。SSD 揭示了 MARL 智能体天然倾向于剥削公共资源（公地悲剧），需要专门的合作激励机制（如社会惩罚、声誉）才能维持合作。
 
-## 典型案例
+## 十三、典型案例
 
 | 算法 | 设定 | 关键机制 | 代表场景 |
 | --- | --- | --- | --- |
@@ -946,7 +946,7 @@ print("Double Oracle: pool stops growing when no new BR is found -> pool = suppo
 | AlphaZero 自博弈 | 双人零和 | 自博弈 + MCTS + 神经网络 | 围棋、国际象棋 |
 | PSRO | 双人零和 | 策略池 + 虚拟自博弈 | 一般博弈 |
 
-## 常见问题 FAQ
+## 十四、常见问题 FAQ
 
 **Q： 独立 Q-learning(IQL)在多智能体下到底能不能用？**
 A： 看任务。完全合作且智能体同质时，IQL 因为大家目标一致，非平稳性「同向」，常常能跑出还行的结果（这正是 MAPPO 那篇论文的发现之一：简单基线调好就够）。但竞争/混合场景下 IQL 基本必败——对手会主动 exploit 你的滞后策略。教学和快速原型可以用 IQL，正式任务建议上 CTDE。
@@ -963,7 +963,7 @@ A： 会，这是自博弈的主要风险。两个等强度智能体可能在一
 **Q： 集中训练时能看全局信息，执行时却只用局部观测，这公平吗？**
 A： 这是 CTDE 最常被问的问题。关键澄清：集中训练用的是**梯度信息**（critic 用全局状态算 TD 误差），学到的 actor 仍是 $\pi_i(a_i\mid o_i)$ 只依赖局部观测。训练时多看的信息用来**更好地估计梯度**，不进入执行策略。可以类比为「教练有全局视角指导训练，运动员上场只能靠自己」——训练时的额外信息是教学辅助，不违反分布执行的约束。
 
-## 动手作业
+## 十五、动手作业
 
 1. **匹配硬币变体**：把上面 IQL 代码里的学习率 $\alpha$ 从 0.1 改成 0.01 和 0.5，观察震荡幅度如何变化。再尝试**WoLF**（Win or Learn Fast）思路：赢的时候用小学习率、输的时候用大学习率，看能否减小震荡。
 2. **合作博弈对比**：构造一个 2×2 合作矩阵博弈（如 $\{(2,2),(0,0),(0,0),(1,1)\}$，两个纯策略纳什均衡），跑两个独立 Q-learner，看它们会收敛到哪个均衡，还是会震荡。这是协调博弈（coordination game）的经典难点。
@@ -989,7 +989,7 @@ A： 这是 CTDE 最常被问的问题。关键澄清：集中训练用的是**�
 | 自博弈 | 与历史版本对练，自动生成课程（AlphaGo、捉迷藏） |
 | 社交困境 | 个体理性导致集体最差（囚徒困境、公地悲剧） |
 
-## 延伸阅读
+## 十六、延伸阅读
 
 - **站内论文笔记**：[GRPO 与 DeepSeek-R1](/papers/grpo-deepseek-r1) —— 多智能体的「个体相对优势」近亲：GRPO 的组内比较思想与 MARL 信用分配（谁该为团队奖励负责）一脉相通
 

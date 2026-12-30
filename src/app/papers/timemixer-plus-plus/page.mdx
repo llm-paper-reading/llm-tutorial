@@ -32,7 +32,7 @@ Figure 1 右侧给出四组任务的结果：在预测和异常检测上，较�
 <figure className="my-6">
   <img src="./fig1-benchmark.svg" alt="TimeMixer++ 在 8 类时序任务上的总体表现雷达图，以及四组任务的 CKA 表征分析：预测与异常检测的相似度较高，插补与分类的相似度较低且随模型变化" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：8 类任务的综合表现雷达图，TimeMixer++ 在多数轴上位于最外圈；右：四组任务的首末层 CKA 相似度，说明不同任务对层间表征一致性的需求不同</span>
+    <span className="figure-caption-main">图 1：左：8 类任务的综合表现雷达图，TimeMixer++ 在多数轴上位于最外圈；右：四组任务的首末层 CKA 相似度，说明不同任务对层间表征一致性的需求不同</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis</em>（ICLR 2025，arXiv:2410.16032）Figure 1</span>
   </figcaption>
 </figure>
@@ -104,7 +104,7 @@ $$
 <figure className="my-6">
   <img src="./fig2-architecture.svg" alt="TimeMixer++ 框架：多尺度输入经下采样与通道混合投影后进入 L 个 MixerBlock；每个块先把多尺度序列转成多分辨率时间图像，用双轴注意力分解季节与趋势，再做多尺度混合与多分辨率混合，最后由各尺度的预测头集成输出" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TimeMixer++ 的 MixerBlock：多分辨率时间成像 → 双轴注意力分解季节/趋势 → 跨尺度混合 → 跨分辨率混合；整个主干被多个任务头共享</span>
+    <span className="figure-caption-main">图 2：TimeMixer++ 的 MixerBlock：多分辨率时间成像 → 双轴注意力分解季节/趋势 → 跨尺度混合 → 跨分辨率混合；整个主干被多个任务头共享</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis</em>（ICLR 2025，arXiv:2410.16032）Figure 2</span>
   </figcaption>
 </figure>
@@ -160,7 +160,7 @@ $$
 <figure className="my-6">
   <img src="./fig4-representation.svg" alt="TimeMixer++ 在 Traffic 数据集上的时间图像表征：原始序列与频谱选出前三个频率，对应周期 12、8、6；每个尺度和周期生成时间图像，再经列轴注意力得到季节项、行轴注意力得到趋势项" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">时间图像与双轴分解：第一行是原始 Traffic 序列与 FFT 选出的前三个周期；下面两行分别是尺度 0（长度 192）和尺度 1（长度 96）的时间图像、列轴注意力（季节）与行轴注意力（趋势）</span>
+    <span className="figure-caption-main">图 3：时间图像与双轴分解：第一行是原始 Traffic 序列与 FFT 选出的前三个周期；下面两行分别是尺度 0（长度 192）和尺度 1（长度 96）的时间图像、列轴注意力（季节）与行轴注意力（趋势）</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis</em>（ICLR 2025，arXiv:2410.16032）Figure 4</span>
   </figcaption>
 </figure>

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="580" viewBox="0 0 1200 580" role="img" aria-labelledby="title desc">
+  <title id="title">LLM Ensemble 的三层分类：推理前、推理中、推理后</title>
+  <desc id="desc">推理前用 router 选一个模型；推理中融合多个模型的 token、span 或推理过程；推理后对完整回答做投票、重写或级联。参数合并、多智能体与检索融合是相邻路线。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+    </marker>
+    <style>
+      .panel { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; }
+      .box { fill: #ecfdf5; stroke: #10b981; stroke-width: 1.3; }
+      .alt { fill: #eef2ff; stroke: #818cf8; stroke-width: 1.3; }
+      .panel-title { font: 700 19px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #0f172a; }
+      .sub { font: 12px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #64748b; }
+      .label { font: 600 15px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #0f172a; }
+      .small { font: 12px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #475569; }
+      .edge { stroke: #64748b; stroke-width: 1.4; fill: none; }
+      .foot { font: 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #475569; }
+      .head { font: 700 22px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #0f172a; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="580" fill="#ffffff" />
+  <text class="head" x="600" y="42" text-anchor="middle">LLM Ensemble：融合发生在什么时机？</text>
+
+  <!-- panels -->
+  <rect class="panel" x="30" y="72" width="360" height="398" rx="14" />
+  <rect class="panel" x="420" y="72" width="360" height="398" rx="14" />
+  <rect class="panel" x="810" y="72" width="360" height="398" rx="14" />
+
+  <text class="panel-title" x="60" y="108">推理前</text>
+  <text class="sub" x="60" y="130">ensemble-before-inference</text>
+  <text class="panel-title" x="450" y="108">推理中</text>
+  <text class="sub" x="450" y="130">ensemble-during-inference</text>
+  <text class="panel-title" x="840" y="108">推理后</text>
+  <text class="sub" x="840" y="130">ensemble-after-inference</text>
+
+  <!-- panel 1 -->
+  <rect class="box" x="60" y="160" width="300" height="52" rx="10" />
+  <text class="label" x="210" y="192" text-anchor="middle">用户 Query</text>
+  <path class="edge" d="M 210 212 L 210 246" marker-end="url(#arrow)" />
+  <rect class="box" x="60" y="250" width="300" height="58" rx="10" />
+  <text class="label" x="210" y="276" text-anchor="middle">Router / 模型选择</text>
+  <text class="small" x="210" y="296" text-anchor="middle">按能力、成本、延迟打分</text>
+  <path class="edge" d="M 210 308 L 210 342" marker-end="url(#arrow)" />
+  <rect class="alt" x="60" y="346" width="300" height="52" rx="10" />
+  <text class="label" x="210" y="378" text-anchor="middle">只调用一个最合适的模型</text>
+  <text class="small" x="60" y="430">代表：RouteLLM</text>
+  <text class="small" x="60" y="450">本质是「选一个」，不融合输出</text>
+
+  <!-- panel 2 -->
+  <rect class="box" x="450" y="160" width="300" height="52" rx="10" />
+  <text class="label" x="600" y="192" text-anchor="middle">多个 LLM 并行解码</text>
+  <path class="edge" d="M 600 212 L 600 246" marker-end="url(#arrow)" />
+  <rect class="box" x="450" y="250" width="300" height="58" rx="10" />
+  <text class="label" x="600" y="276" text-anchor="middle">token / span / process 融合</text>
+  <text class="small" x="600" y="296" text-anchor="middle">分布平均、片段选择、步骤搜索</text>
+  <path class="edge" d="M 600 308 L 600 342" marker-end="url(#arrow)" />
+  <rect class="alt" x="450" y="346" width="300" height="52" rx="10" />
+  <text class="label" x="600" y="378" text-anchor="middle">拼回一条生成结果</text>
+  <text class="small" x="450" y="430">代表：GaC、EVA、UniTe、SweetSpan</text>
+  <text class="small" x="450" y="450">难点：不同模型的词表要对齐</text>
+
+  <!-- panel 3 -->
+  <rect class="box" x="840" y="160" width="300" height="52" rx="10" />
+  <text class="label" x="990" y="192" text-anchor="middle">多个 LLM 的完整回答</text>
+  <path class="edge" d="M 990 212 L 990 246" marker-end="url(#arrow)" />
+  <rect class="box" x="840" y="250" width="300" height="58" rx="10" />
+  <text class="label" x="990" y="276" text-anchor="middle">投票 / 排序重写 / 级联</text>
+  <text class="small" x="990" y="296" text-anchor="middle">选择、融合，或按置信度升级</text>
+  <path class="edge" d="M 990 308 L 990 342" marker-end="url(#arrow)" />
+  <rect class="alt" x="840" y="346" width="300" height="52" rx="10" />
+  <text class="label" x="990" y="378" text-anchor="middle">选一个或合成一个答案</text>
+  <text class="small" x="840" y="430">代表：Self-Consistency、LLM-Blender</text>
+  <text class="small" x="840" y="450">MoA、FrugalGPT、Agent-Forest</text>
+
+  <!-- footer adjacent routes -->
+  <line x1="60" y1="500" x2="1140" y2="500" stroke="#e2e8f0" stroke-width="1.2" />
+  <text class="foot" x="600" y="528" text-anchor="middle">相邻路线：参数空间 Model Soups / 模型合并　·　多智能体 Debate / Collaboration　·　检索层 RRF / RAG-Fusion</text>
+  <text class="foot" x="600" y="552" text-anchor="middle">MoE 是模型内稀疏路由，speculative decoding 是 draft-target 加速，都不是输出级 ensemble</text>
+</svg>

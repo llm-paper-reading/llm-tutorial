@@ -260,6 +260,26 @@ export const KEYWORDS: PaperTag[] = [
     },
   },
   {
+    name: "GPU 算子",
+    english: "GPU Kernels",
+    icon: "⚙️",
+    hint: "CUDA / Triton kernel 设计：IO 感知、分块、融合、低精度与硬件原语",
+    reference: {
+      label: "Wikipedia：CUDA",
+      url: "https://en.wikipedia.org/wiki/CUDA",
+    },
+  },
+  {
+    name: "编译器优化",
+    english: "Compiler Optimization",
+    icon: "🧰",
+    hint: "深度学习编译器、图优化、调度与代码生成：TVM、XLA、MLIR、TorchInductor 等",
+    reference: {
+      label: "Wikipedia：Compiler",
+      url: "https://en.wikipedia.org/wiki/Compiler",
+    },
+  },
+  {
     name: "时间序列",
     english: "Time Series",
     icon: "📈",
@@ -277,6 +297,56 @@ export const KEYWORDS: PaperTag[] = [
     reference: {
       label: "Wikipedia：Transformer (deep learning architecture)",
       url: "https://en.wikipedia.org/wiki/Transformer_(deep_learning_architecture)",
+    },
+  },
+  {
+    name: "梯度提升",
+    english: "Gradient Boosting",
+    icon: "🌲",
+    hint: "逐步拟合负梯度，把许多弱学习器加成一个强模型",
+    reference: {
+      label: "Wikipedia：Gradient boosting",
+      url: "https://en.wikipedia.org/wiki/Gradient_boosting",
+    },
+  },
+  {
+    name: "树模型",
+    english: "Tree Models",
+    icon: "🌳",
+    hint: "决策树、随机森林、GBDT 等基于树结构的模型",
+    reference: {
+      label: "Wikipedia：Decision tree learning",
+      url: "https://en.wikipedia.org/wiki/Decision_tree_learning",
+    },
+  },
+  {
+    name: "集成学习",
+    english: "Ensemble Learning",
+    icon: "🌿",
+    hint: "Bagging、Boosting、Stacking：组合多个模型降低方差或偏差",
+    reference: {
+      label: "Wikipedia：Ensemble learning",
+      url: "https://en.wikipedia.org/wiki/Ensemble_learning",
+    },
+  },
+  {
+    name: "稀疏学习",
+    english: "Sparse Learning",
+    icon: "🕳️",
+    hint: "在缺失值、零值与 one-hot 稀疏输入上高效学习",
+    reference: {
+      label: "Wikipedia：Sparse matrix",
+      url: "https://en.wikipedia.org/wiki/Sparse_matrix",
+    },
+  },
+  {
+    name: "可扩展系统",
+    english: "Scalable Systems",
+    icon: "🏭",
+    hint: "列块并行、缓存、外存与分布式，把算法扩展到大数据",
+    reference: {
+      label: "Wikipedia：Distributed computing",
+      url: "https://en.wikipedia.org/wiki/Distributed_computing",
     },
   },
   {

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" role="img" aria-labelledby="title desc">
+  <title id="title">GEMM 的分块计算：A tile 与 B tile 在 SMEM 中复用，累加到 C tile</title>
+  <desc id="desc">C = A × B 的矩阵乘法中，输出矩阵 C 的一个 BM×BN tile 由 A 的 BM×BK tile 和 B 的 BK×BN tile 相乘得到；沿 K 方向循环，每次加载一个 K tile，在片上累加到寄存器，最后写回 C。</desc>
+  <rect width="1000" height="540" fill="#ffffff"/>
+  <text x="500" y="32" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="20" font-weight="700" fill="#111827">GEMM 的 Tiling：一次算一个 C tile，沿 K 循环累积</text>
+  <text x="500" y="56" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#6b7280">C[BM × BN] += A[BM × BK] × B[BK × BN]</text>
+
+  <!-- Matrix A -->
+  <text x="150" y="95" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#1d4ed8">A（M × K）</text>
+  <rect x="50" y="110" width="200" height="220" fill="#eff6ff" stroke="#93c5fd" stroke-width="2"/>
+  <g stroke="#bfdbfe" stroke-width="1">
+    <path d="M50 154 H250 M50 198 H250 M50 242 H250 M50 286 H250"/>
+    <path d="M90 110 V330 M130 110 V330 M170 110 V330 M210 110 V330"/>
+  </g>
+  <!-- A tile highlighted top-left BMxBK -->
+  <rect x="50" y="110" width="80" height="88" fill="#fde68a" stroke="#f59e0b" stroke-width="3"/>
+  <text x="90" y="162" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" font-weight="700" fill="#92400e">A tile</text>
+  <text x="90" y="177" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#92400e">BM × BK</text>
+  <text x="270" y="226" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#1e40af">K →</text>
+
+  <!-- Matrix B -->
+  <text x="450" y="95" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#166534">B（K × N）</text>
+  <rect x="350" y="110" width="200" height="220" fill="#f0fdf4" stroke="#86efac" stroke-width="2"/>
+  <g stroke="#bbf7d0" stroke-width="1">
+    <path d="M350 154 H550 M350 198 H550 M350 242 H550 M350 286 H550"/>
+    <path d="M390 110 V330 M430 110 V330 M470 110 V330 M510 110 V330"/>
+  </g>
+  <!-- B tile highlighted top-left BKxBN -->
+  <rect x="350" y="110" width="80" height="88" fill="#bbf7d0" stroke="#22c55e" stroke-width="3"/>
+  <text x="390" y="158" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" font-weight="700" fill="#166534">B tile</text>
+  <text x="390" y="173" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#166534">BK × BN</text>
+  <text x="450" y="356" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#166534">对每个 K tile 重复加载</text>
+
+  <!-- Matrix C -->
+  <text x="800" y="95" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="16" font-weight="700" fill="#9a3412">C（M × N）</text>
+  <rect x="700" y="110" width="200" height="220" fill="#fff7ed" stroke="#fdba74" stroke-width="2"/>
+  <g stroke="#fed7aa" stroke-width="1">
+    <path d="M700 154 H900 M700 198 H900 M700 242 H900 M700 286 H900"/>
+    <path d="M740 110 V330 M780 110 V330 M820 110 V330 M860 110 V330"/>
+  </g>
+  <!-- C tile highlighted top-left -->
+  <rect x="700" y="110" width="80" height="88" fill="#fed7aa" stroke="#f97316" stroke-width="3"/>
+  <text x="740" y="158" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" font-weight="700" fill="#9a3412">C tile</text>
+  <text x="740" y="173" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#9a3412">BM × BN</text>
+  <text x="800" y="356" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#9a3412">累积在寄存器，最后写回</text>
+
+  <!-- Arrows between matrices -->
+  <path d="M255 150 C290 120 310 120 345 150" stroke="#f59e0b" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <text x="300" y="115" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#92400e">×</text>
+  <path d="M555 150 C610 120 650 120 695 150" stroke="#f97316" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <text x="625" y="122" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#9a3412">累加</text>
+
+  <!-- Loop / note box -->
+  <rect x="90" y="405" width="820" height="100" rx="14" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="115" y="435" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a">循环结构</text>
+  <text x="115" y="460" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#334155">for each C tile (m, n):</text>
+  <text x="150" y="480" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#334155">acc = 0；for k_tile: load A_tile, B_tile into SMEM → acc += A_tile × B_tile；store C_tile</text>
+  <text x="115" y="500" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="11" fill="#64748b">tile 越大，A/B 的复用越高，但受 SMEM / 寄存器容量限制；TMA / async copy 可让下一块加载与当前计算重叠。</text>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <text x="500" y="528" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="10" fill="#9ca3af">示意：tile 大小 BM、BN、BK 需结合 GPU 的 SMEM、寄存器与 Tensor Core 指令形状选择。</text>
+</svg>

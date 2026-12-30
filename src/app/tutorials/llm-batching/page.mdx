@@ -1,0 +1,160 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("llm-batching");
+
+<SearchMeta section="tutorials" slug="llm-batching" />
+
+# 📦 Batching 与 Chunked Prefill：静态、动态与连续批处理
+
+GPU 的算力很强，但 LLM 推理经常吃不满它：decode 阶段每生成一个 token 都要把模型权重从 HBM 读一遍，很多时间花在内存带宽上<Cite n={1} />。**Batching 的核心就是让多个请求共享同一次权重加载**：与其一次服务一个请求，不如把多个请求组成 batch，让同一份模型参数同时服务多个 token 生成。
+
+这篇教程讲清三种 batching 策略（static / dynamic / continuous），以及专门解决「长 prompt 阻塞 decode」的 chunked prefill。页面内有两个可交互模拟器，可以直接观察请求如何被等待、组批、处理和释放。
+
+> 📌 前置：[LLM 推理优化总览](/tutorials/llm-inference-optimization/) 的四、六节；连续 batching 的显存基础见 [vLLM](/papers/vllm/)。
+
+## 一、为什么 Batching 能提速
+
+GPU 的设计目标是高度并行计算，但 LLM decode 的每一步通常只生成 1 个 token：
+
+- 大部分计算量是 memory-bound：模型权重、KV cache 要从 HBM 搬到片上；
+- batch=1 时，Tensor Core 和显存带宽都吃不满；
+- **把多个请求组成 batch 后，模型权重只需加载一次，就可以服务 batch 内多个请求**，吞吐通常显著提升<Cite n={1} />。
+
+代价是：请求之间会相互等待，batch size 越大、延迟和显存压力越高。所以 batching 的优化目标不是「batch 越大越好」，而是**在吞吐、延迟、显存之间做调度**。
+
+## 二、三种 Batching 策略
+
+<BatchingSimulator />
+
+看模拟器时重点观察：
+
+- **Static**：R1、R2 到达后还要等 R3，攒满 3 个才启动；启动后全部等最慢请求结束才一起返回；
+- **Dynamic**：等一个时间窗口；窗口到期就发车，不再强制等满；但批内仍然是「同生共死」；
+- **Continuous**：每个请求在槽位可用时立刻启动，完成时间彼此独立；GPU 空出的槽位马上被下一个请求占用<Cite n={1} />。
+
+## 三、Static Batching：简单，但浪费
+
+Static batching 是最简单的做法：服务器先等固定数量的请求到达，再把它们作为一个 batch 一起处理<Cite n={1} />。
+
+它的两个主要问题是：
+
+1. **第一个请求被迫等待最后一个请求**：批里第一请求可能早就到了，但为了凑满固定 batch size，只能一直等；
+2. **同批请求长度不同**：有的请求只要生成很短答案，有的要做长篇推理；但整个 batch 必须等最慢的请求结束，短请求白白占着位置。
+
+一个类比是打印机：它非要等你凑齐固定页数才开始打印，最后一页迟迟不来，前面已经准备好的页也只能干等<Cite n={1} />。
+
+## 四、Dynamic Batching：用时间窗口换延迟
+
+Dynamic batching 不再要求固定 batch size，而是设置一个**等待时间窗口**：窗口内到达的请求一起组成 batch，窗口到期或者 batch 达到上限就立即启动<Cite n={1} />。
+
+可以把它想成公交车：按点发车，或者坐满就走，哪个先发生就按哪个发车。
+
+- 优点：早到的请求不会被无限期拖延；batch 大小更灵活；
+- 缺点：batch 可能没坐满，GPU 利用率不总是最高；而且批内最慢请求仍然决定整批完成时间，短请求还要等<Cite n={1} />。
+
+## 五、Continuous Batching：按迭代组 Batch
+
+LLM 的输出长度差异很大：有人问一句就能结束，有人要生成几千个 token。Static / dynamic batching 都要求**整批完成后才能换下一批**，短请求被长请求拖住，GPU 资源利用不充分。
+
+**Continuous batching**（也叫 in-flight batching）改变的是调度粒度<Cite n={1} />：
+
+- 不再等整个 batch 完成，而是**每个序列独立结束**；
+- 某个序列完成后，它的槽位立即被新请求替换；
+- 每个 **decoding iteration** 都重新决定 batch 组成，所以又叫 **iteration-level scheduling**<Cite n={[1,2]} />。
+
+这样 GPU 能持续保持高占用，不会被 batch 内最慢的序列拖住<Cite n={1} />。Orca 是这条路线的重要代表工作，它把调度从请求级降到迭代级，在 GPT-3 175B 上相对 FasterTransformer 报告同延迟下 **36.9×** 吞吐提升<Cite n={2} />。
+
+主流推理框架 vLLM、SGLang、MAX、TensorRT-LLM（in-flight batching）、LMDeploy（persistent batching）都支持 continuous batching 或类似机制<Cite n={1} />。但它对 KV cache 管理要求很高：请求随时进出、长度不同，KV cache 必须能动态分配和回收——这就是 [PagedAttention / vLLM](/papers/vllm/) 要解决的问题<Cite n={4} />。
+
+## 六、Padding 与 Ragged Tensor
+
+Tokenize 后，不同请求的长度天然不同，例如：
+
+```text
+A: "Hello world"        → [15496, 995]        # 2 tokens
+B: "How are you today?" → [2437, 389, 345, 1909]  # 4 tokens
+```
+
+它们不能直接堆成一个矩形张量，因此有两种处理方式：
+
+- **Padding**：给短序列补 PAD token，让 batch 内所有序列长度一致，再用 attention mask 屏蔽 PAD 位置。问题是 padding 会浪费计算和显存：如果 batch 长度为 `[1024, 1000, 50, 20]`，后面两个短请求会被补到 1024，真正有用的 token 很少<Cite n={1} />。
+- **Ragged tensor**：不把序列补齐，而是存真实 token + 元数据（长度、offset、KV cache block 位置等）；配合 paged KV cache，可以更高效地处理混合长度请求和 continuous batching<Cite n={1} />。
+
+## 七、Chunked Prefill：别让长 Prompt 卡住所有 Decode
+
+Continuous batching 引入一个新的调度冲突<Cite n={1} />：
+
+- 新请求到达时，如果一次性把它的整段 prompt 做 prefill，可以最小化它的 TTFT；
+- 但长 prompt 的 prefill 会占用一整轮模型执行，导致所有正在 decode 的请求延迟出 token；
+- 在流式应用中，用户会看到输出突然停顿，只因为另一个用户提交了一个长 prompt。
+
+**Chunked prefill** 把一个 prompt 切成多个 token 区间，分散到多个 iteration<Cite n={1} />：
+
+- 每个 chunk 只处理一部分 prompt，并扩展该请求的 KV cache；
+- 后面的 chunk 会通过 KV cache attend 到前面已经处理的 prompt token；
+- 因为注意力的数学没有变化（每个 token 仍然看到所有更早的 token），chunked prefill 与一次性 prefill 在数学上等价；
+- 首个输出 token 要等最后一个 chunk 处理完才产生<Cite n={1} />。
+
+调度器还可以把**一个 prefill chunk 与活跃请求的 decode token 放在同一个 batch** 中，这种思路被称为 **decode-maximal batching**<Cite n={[1,3]} />：prefill chunk 提供足够的并行计算，decode token 搭同一趟车，几乎不增加额外成本。这样长 prompt 不会独占整个 iteration，也能减少流水线并行下的气泡。
+
+<ChunkedPrefillDemo />
+
+### 7.1 Chunk 大小的权衡
+
+- **小 chunk**：调度器有更多机会插入 decode，活跃请求的 ITL 更平滑；但 chunk 太小会降低 GPU 利用率，而且后续 chunk 要重复读取前面 chunk 的 KV cache，增加调度和 attention 开销；
+- **大 chunk**：新 prompt 处理效率高，通常改善 TTFT；但活跃的 decode 可能要等更久才能出下一个 token；
+- **没有通用最优值**：要结合模型、GPU、prompt 长度分布、并发和延迟目标调；它应该被当作 **workload-specific 的调度参数**，不是固定常量<Cite n={1} />。
+
+不同框架的参数名可能不同，但本质都是用 **token budget / chunk size** 控制每个 iteration 允许多大的 prefill<Cite n={1} />。
+
+## 八、工程上怎么选
+
+| 场景 | 建议 |
+|---|---|
+| 交互式聊天，输出长度差异大 | continuous batching + PagedAttention；限制最大 batch / 排队时间 |
+| 长 prompt 与 decode 混合 | chunked prefill；调小 chunk 降低 ITL 抖动，调大 chunk 改善 TTFT |
+| 大量短请求 | 适当增大 batch 或等待窗口；注意 padding 浪费，考虑 ragged tensor |
+| 长上下文 + 高并发 | continuous batching + paged KV + prefix caching + 可能的 KV 压缩 |
+| 吞吐优先的离线任务 | 大 batch / offline batch inference，延迟约束可以放松 |
+
+实践检查清单：
+
+1. 先测你的请求长度分布（prompt / 输出长度），不要只按平均值调参；
+2. 用 **TTFT p95 / p99、ITL、tokens/s、goodput** 一起评估，不能只看总吞吐；
+3. continuous batching 下要监控 KV cache 压力和显存碎片；
+4. chunked prefill 要分别测试 TTFT 与 ITL，确认长 prompt 不会把交互体验拖崩；
+5. 如果使用多个 serving 实例，还要看 [Inference routing](/tutorials/llm-inference-optimization/) 是否会把共享前缀打散。
+
+## 九、常见问答
+
+**Q1：Static、Dynamic、Continuous 最本质的区别是什么？**
+
+Static 和 Dynamic 都是「整批同生共死」，只是启动时机不同；Continuous 是 **iteration-level scheduling**，每个请求完成即释放槽位，batch 组成每一步都在变化<Cite n={1} />。
+
+**Q2：为什么有了 continuous batching 还需要 chunked prefill？**
+
+continuous batching 解决的是「已完成请求怎么被替换」，但一个长 prompt 的 prefill 仍可能一次性占满一个 iteration；chunked prefill 把 prefill 也切成小块，避免 decode 被长 prefill 阻塞<Cite n={1} />。
+
+**Q3：chunked prefill 会改变 attention 结果吗？**
+
+不会。后面的 chunk 通过 KV cache 看到之前的 prompt token，注意力计算等价于一次性 prefill；但首 token 要等最后一个 chunk 完成，所以 TTFT 可能变差<Cite n={1} />。
+
+**Q4：为什么 continuous batching 常常和 PagedAttention 一起出现？**
+
+请求随时进出、长度各不相同，KV cache 必须支持动态分配、回收和复用；PagedAttention 用分页块管理 KV cache，正好配套 continuous batching<Cite n={[1,4]} />。
+
+## 小结
+
+- **Batching 的本质**：多个请求共享同一次模型权重加载，提高 GPU 利用率与吞吐<Cite n={1} />。
+- **Static** 等满批才启动、短请求等最慢；**Dynamic** 用时间窗口控制等待；**Continuous** 按迭代调度，请求完成即释放槽位<Cite n={1} />。
+- **Padding** 为统一张量形状补 PAD，浪费计算和显存；**ragged tensor** 用长度 / offset / KV 位置表示变长序列<Cite n={1} />。
+- **Chunked prefill** 把长 prompt 切成多个 chunk，和 decode 一起组 batch，降低 ITL 抖动；代价是 chunk 太小可能拖慢 TTFT、增加调度开销<Cite n={[1,3]} />。
+
+## 参考资料
+
+<References>
+1. Modular. *Static, dynamic and continuous batching*. LLM Inference Handbook. [handbook.modular.com/inference-optimization/static-dynamic-continuous-batching](https://handbook.modular.com/inference-optimization/static-dynamic-continuous-batching/). —— batching 三种策略、padding / ragged tensor、chunked prefill 与 decode-maximal batching 的结构与说明。
+2. Gyeong-In Yu, Joo Seong Jeong, Geon-Woo Kim, Soojeong Kim, Byung-Gon Chun (2022). *Orca: A Distributed Serving System for Transformer-Based Generative Models*. OSDI 2022. [usenix.org](https://www.usenix.org/conference/osdi22/presentation/yu). —— iteration-level scheduling / 连续批处理，GPT-3 175B 上 36.9× 吞吐。
+3. Amey Agrawal, Nitin Kedia, Ashish Panwar, et al. (2024). *Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve*. arXiv: [2403.02310](https://arxiv.org/abs/2403.02310). —— chunked prefill 与 decode-maximal batching。
+4. Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*. SOSP 2023. arXiv: [2309.06180](https://arxiv.org/abs/2309.06180). —— PagedAttention 与 vLLM，continuous batching 的 KV cache 基础，站内精读见 [vLLM](/papers/vllm/)。
+</References>

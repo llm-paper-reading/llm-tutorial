@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("logistic-regression");
 
 > 名字里有「回归」，干的却是**分类**的活。别被名字骗了。
 
-## 从线性回归到分类：缺了一步
+## 一、从线性回归到分类：缺了一步
 
 线性回归输出 $z = wx + b$，取值可以是任意实数（负无穷到正无穷）。但分类要的是**概率**（0 到 1 之间）。怎么把一条直线「压」进 [0, 1]?
 
@@ -28,12 +28,12 @@ $$
 <figure className="my-6">
   <img src="./logistic-decision-function.png" alt="二维特征空间中逻辑回归的决策函数：训练散点被一条直线分成两侧，直线一侧的预测概率偏向正类（橙色区域），另一侧偏向负类（蓝色区域），颜色深浅表示概率大小" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">二维特征空间中逻辑回归的决策函数：训练散点被一条直线分成两侧，直线一侧的预测概率偏向正类（橙色区域），另一侧偏向负类（蓝色区域），颜色深浅表示概率大小</span>
+    <span className="figure-caption-main">图 1：二维特征空间中逻辑回归的决策函数：训练散点被一条直线分成两侧，直线一侧的预测概率偏向正类（橙色区域），另一侧偏向负类（蓝色区域），颜色深浅表示概率大小</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>(arXiv:2310.11470)Figure 4</span>
   </figcaption>
 </figure>
 
-## 动手观察 Sigmoid
+## 二、动手观察 Sigmoid
 
 下面拖动**权重 $w$**（控制曲线陡峭程度）和**偏置 $b$**（控制左右平移），再拖动**查询点 $x$**，看它被判为正类的概率如何变化。注意蓝色虚线 —— 那是概率正好等于 0.5 的**决策边界**：
 
@@ -45,7 +45,7 @@ $$
 - **$w$ 为负**：曲线翻转,大的 $x$ 反而判为负类
 - **$b$ 改变**：整条曲线左右平移,决策边界 $x = -b/w$ 随之移动
 
-## 损失函数：为什么不用 MSE?
+## 三、损失函数：为什么不用 MSE?
 
 既然有了概率预测，怎么衡量好坏？直觉上想用线性回归那套均方误差（MSE），但**对逻辑回归 MSE 会导致非凸的损失曲面**，梯度下降容易卡住。
 
@@ -75,7 +75,7 @@ print("真实=1, 预测=0.50 →", round(log_loss(1, 0.50), 4), " (拿不准)")
 print("真实=1, 预测=0.01 →", round(log_loss(1, 0.01), 4), " (自信地错,损失爆炸)")
 `} />
 
-## 手写一个逻辑回归
+## 四、手写一个逻辑回归
 
 把 Sigmoid + 交叉熵 + 梯度下降拼起来，核心也就十几行。下面用梯度下降训练一个分类器，根据「学习时长」预测能否通过考试：
 
@@ -107,7 +107,7 @@ for h in [1.5, 2.5, 4.0]:
 
 > 💡 注意梯度 `(p - y) * x` 形式上和线性回归的梯度**一模一样** —— 只是把预测值换成了 Sigmoid 输出。这不是巧合，而是交叉熵 + Sigmoid 的精妙配合。
 
-## 画出拟合的概率曲线
+## 五、画出拟合的概率曲线
 
 把训练好的 Sigmoid 曲线和原始数据点画在一起，能直观看到模型学到的「概率随学习时长上升」以及 0.5 处的决策边界。**图形直接显示在下方**：
 
@@ -146,7 +146,7 @@ plt.show()
 
 > 📝 图中标签用英文，因为浏览器里的 Pyodide 只自带英文字体（中文会显示成方框）。
 
-## 用 scikit-learn 实现
+## 六、用 scikit-learn 实现
 
 实战中一行搞定。下面顺便引入**决策边界**和**多特征**：
 
@@ -171,7 +171,7 @@ for t, p in zip(tests, model.predict_proba(tests)):
     print(f"  {t} → 通过概率 {p[1]:.1%}")
 `} />
 
-## 典型应用场景
+## 七、典型应用场景
 
 逻辑回归因**简单、快、可解释**，在工业界极其常用：
 
@@ -183,7 +183,7 @@ for t, p in zip(tests, model.predict_proba(tests)):
 
 > 🔗 把逻辑回归的「线性组合 + Sigmoid」堆叠很多层，加上非线性激活，就成了**神经网络**。所以理解它，等于摸到了深度学习的门。
 
-## 常见问题 FAQ
+## 八、常见问题 FAQ
 
 **Q：逻辑回归是线性模型还是非线性模型？**
 它的**决策边界是线性的**（一条直线/超平面），只是用 Sigmoid 把线性输出映射成了概率。想要非线性边界，需要做特征工程或换模型。
@@ -200,7 +200,7 @@ for t, p in zip(tests, model.predict_proba(tests)):
 **Q：需要正则化吗？**
 需要。`scikit-learn` 的 `LogisticRegression` **默认就带 L2 正则**（参数 `C` 控制强度，C 越小正则越强），防止权重过大过拟合。
 
-## 动手作业
+## 九、动手作业
 
 1. **改数据看曲线**：在上面画概率曲线的代码里，把某个样本的标签翻转（如把学 3 小时改成「通过」），重新训练，观察 Sigmoid 曲线和决策边界如何移动。
 2. **改学习率**：把手写代码的 `lr` 改成 `0.01` 和 `3.0`，观察收敛速度与稳定性，记录现象。
@@ -208,7 +208,7 @@ for t, p in zip(tests, model.predict_proba(tests)):
 4. **多分类**：查 `LogisticRegression` 的 `multi_class` 行为，在鸢尾花数据集（`sklearn.datasets.load_iris`）上做三分类。
 5. **思考题**：决策边界 $wx+b=0$ 解出的阈值，和你直觉里数据「分界处」一致吗？如果把阈值从 0.5 调成 0.3，精确率和召回率会怎么变？
 
-## 延伸阅读
+## 十、延伸阅读
 
 - **站内教程**：[线性回归](/tutorials/linear-regression) —— 逻辑回归的「前身」：同样的线性组合 $wx+b$，只是输出从连续值换成了过 Sigmoid 的概率
 - **站内教程**：[朴素贝叶斯](/tutorials/naive-bayes) —— 另一头的对照：生成式 vs 判别式，两个最经典的概率分类器

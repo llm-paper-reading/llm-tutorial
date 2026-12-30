@@ -36,7 +36,7 @@ Medusa 是并行 draft head 的代表工作之一，把多个位置的预测压�
 <figure className="my-6">
   <img src="./fig1-architecture.svg" alt="DSpark 架构与一轮解码：目标模型先产生 anchor token D，并行骨干与轻量顺序头生成 EFGH 及置信度 c1–c4，硬件感知前缀调度器保留 EFG、丢弃低置信的 H，目标模型并行验证后接受 E、F 并纠正 G" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">DSpark 的一轮解码：并行骨干一次生成整块草稿，轻量顺序头注入块内依赖，置信度头给出每个位置的存活概率，调度器再决定哪些 token 值得送去目标模型验证</span>
+    <span className="figure-caption-main">图 1：DSpark 的一轮解码：并行骨干一次生成整块草稿，轻量顺序头注入块内依赖，置信度头给出每个位置的存活概率，调度器再决定哪些 token 值得送去目标模型验证</span>
     <span className="figure-caption-source">图源：Li et al., <em>DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation</em>, Figure 1（arXiv:2607.05147）</span>
   </figcaption>
 </figure>
@@ -133,7 +133,7 @@ $$
 <figure className="my-6">
   <img src="./fig6-calibration.svg" alt="置信度头在 Alpaca 上的可靠性图：位置 1/3/5/7 的原始 ECE 为 5.7%/8.2%/5.8%/3.3%，STS 校准后降到 2.0%/1.7%/0.8%/0.4%，AUC 保持 0.81–0.91" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">校准前后的可靠性图：原始置信度有较强区分度（AUC 0.81–0.91），但明显过度自信（ECE 3%–8%）；STS 逐位置校准后平均 ECE 降到约 1%，累计存活概率才可用于调度</span>
+    <span className="figure-caption-main">图 2：校准前后的可靠性图：原始置信度有较强区分度（AUC 0.81–0.91），但明显过度自信（ECE 3%–8%）；STS 逐位置校准后平均 ECE 降到约 1%，累计存活概率才可用于调度</span>
     <span className="figure-caption-source">图源：Li et al., <em>DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation</em>, Figure 6（arXiv:2607.05147）</span>
   </figcaption>
 </figure>
@@ -215,7 +215,7 @@ Gemma4-12B 上也保持一致的领先，说明收益不是 Qwen 家族特有<Ci
 <figure className="my-6">
   <img src="./fig2-position-acceptance.svg" alt="各草稿位置的条件下接受率：DFlash 在位置 1 明显高于 Eagle3，但随后快速衰减；Eagle3 在 chat 上从 0.53 升到 0.74；DSpark 兼顾高起点与稳定后缀" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">位置级条件下接受率（Qwen3-4B）：DFlash 靠深层并行骨干赢在第一个位置，但后缀快速衰减；Eagle3 起点低却在 chat 上越往后越稳；DSpark 同时保留高起点和稳定后缀</span>
+    <span className="figure-caption-main">图 3：位置级条件下接受率（Qwen3-4B）：DFlash 靠深层并行骨干赢在第一个位置，但后缀快速衰减；Eagle3 起点低却在 chat 上越往后越稳；DSpark 同时保留高起点和稳定后缀</span>
     <span className="figure-caption-source">图源：Li et al., <em>DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation</em>, Figure 2（arXiv:2607.05147）</span>
   </figcaption>
 </figure>
@@ -235,7 +235,7 @@ Gemma4-12B 上也保持一致的领先，说明收益不是 Qwen 家族特有<Ci
 <figure className="my-6">
   <img src="./fig4-length-latency.svg" alt="不同草稿长度下的 accepted length 与延迟：DSpark 在 Math/Code/Chat 上随块长持续领先 DFlash，块长 16 时增益 30%/26%/22%，而顺序头带来的延迟开销仅 0.2%–1.3%" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">块长与延迟：DSpark 的 accepted length 随块长持续增长，相对 DFlash 的增益从 16%/15%/18% 扩大到 30%/26%/22%，而顺序头只增加 0.2%–1.3% 的整轮延迟</span>
+    <span className="figure-caption-main">图 4：块长与延迟：DSpark 的 accepted length 随块长持续增长，相对 DFlash 的增益从 16%/15%/18% 扩大到 30%/26%/22%，而顺序头只增加 0.2%–1.3% 的整轮延迟</span>
     <span className="figure-caption-source">图源：Li et al., <em>DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation</em>, Figure 4（arXiv:2607.05147）</span>
   </figcaption>
 </figure>
@@ -249,7 +249,7 @@ Gemma4-12B 上也保持一致的领先，说明收益不是 Qwen 家族特有<Ci
 <figure className="my-6">
   <img src="./fig5-threshold.svg" alt="置信度阈值扫描：阈值提高后，被拒绝的 token 被提前剪掉，接受率在 Math/Code/Chat 上分别从 76.9%/67.6%/45.7% 升到 92.5%/92.0%/95.7%" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">置信度阈值扫描：阈值越高，越多注定被拒的 token 在验证前被剪掉，chat 的接受率提升最大（45.7%→95.7%），说明固定长度验证在开放式任务上浪费最多</span>
+    <span className="figure-caption-main">图 5：置信度阈值扫描：阈值越高，越多注定被拒的 token 在验证前被剪掉，chat 的接受率提升最大（45.7%→95.7%），说明固定长度验证在开放式任务上浪费最多</span>
     <span className="figure-caption-source">图源：Li et al., <em>DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation</em>, Figure 5（arXiv:2607.05147）</span>
   </figcaption>
 </figure>
@@ -281,7 +281,7 @@ Gemma4-12B 上也保持一致的领先，说明收益不是 Qwen 家族特有<Ci
 <figure className="my-6">
   <img src="./fig7-pareto.svg" alt="生产流量下的吞吐-交互性前沿：DeepSeek-V4-Flash 在 80 TPS SLA 下吞吐 +51%、在 120 TPS 下 +661%；V4-Pro 在 35 TPS 下 +52%、50 TPS 下 +406%，同等吞吐下每用户速度分别快 60%–85% 与 57%–78%" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">线上吞吐–交互性前沿：DSpark 在中等 SLA 下提高 aggregate throughput，在严格 SLA 下避免 MTP-1 的容量塌缩，把原本不可达的交互档位变成可服务</span>
+    <span className="figure-caption-main">图 6：线上吞吐–交互性前沿：DSpark 在中等 SLA 下提高 aggregate throughput，在严格 SLA 下避免 MTP-1 的容量塌缩，把原本不可达的交互档位变成可服务</span>
     <span className="figure-caption-source">图源：Li et al., <em>DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation</em>, Figure 7（arXiv:2607.05147）</span>
   </figcaption>
 </figure>
@@ -300,7 +300,7 @@ Gemma4-12B 上也保持一致的领先，说明收益不是 Qwen 家族特有<Ci
 <figure className="my-6">
   <img src="./fig8-load-adaptive.svg" alt="负载自适应吞吐与验证预算：并发请求增加时 DSpark 的 aggregate throughput 持续高于 MTP，同时每请求验证预算从约 4–6 个 token 随负载平滑下降，而 MTP-1 固定为 2" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">负载自适应验证预算：中等并发时调度器把每请求验证长度从 MTP-1 的固定 2 扩到约 4–6 个 token；并发升高、目标容量饱和后，预算平滑收缩，避免低置信 token 占用关键 batch capacity</span>
+    <span className="figure-caption-main">图 7：负载自适应验证预算：中等并发时调度器把每请求验证长度从 MTP-1 的固定 2 扩到约 4–6 个 token；并发升高、目标容量饱和后，预算平滑收缩，避免低置信 token 占用关键 batch capacity</span>
     <span className="figure-caption-source">图源：Li et al., <em>DSpark: Confidence-Scheduled Speculative Decoding with Semi-Autoregressive Generation</em>, Figure 8（arXiv:2607.05147）</span>
   </figcaption>
 </figure>

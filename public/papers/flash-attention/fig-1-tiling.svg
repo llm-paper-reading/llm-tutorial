@@ -1406,5 +1406,6 @@
 <path fill="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke="rgb(6.47583%, 5.92804%, 5.235291%)" stroke-opacity="1" stroke-miterlimit="10" d="M -0.0010571 -0.000408552 L 17.511232 -0.000408552 " transform="matrix(0.997291, 0, 0, -0.997291, 186.532304, 97.77303)"/>
 </g>
 </defs>
+<rect x="0" y="0" width="433.75776" height="170.5316" fill="#ffffff"/>
 <use xlink:href="#source-5" transform="matrix(1, 0, 0, 1, 23, 13)"/>
 </svg>

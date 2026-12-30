@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-25 0 1345 760" role="img" aria-labelledby="title desc">
+  <title id="title">标准 Attention 与 FlashAttention 的 HBM / SRAM 访问对比</title>
+  <desc id="desc">左侧标准 Attention 在每个阶段反复从 HBM 读取 Q/K、写回 S、读取 S、写回 P、读取 P/V、写回 O；右侧 FlashAttention 把 K/V 与 Q/O/统计量分块加载到片上，在一次融合计算中完成 QK、online softmax 和 PV，最后只写回 O 及统计量。</desc>
+  <rect x="-25" y="0" width="1345" height="760" fill="#ffffff"/>
+
+  <!-- Divider -->
+  <line x1="610" y1="70" x2="610" y2="650" stroke="#e5e7eb" stroke-width="2"/>
+
+  <!-- Left title -->
+  <text x="35" y="38" text-anchor="start" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#111827">Standard Attention Implementation</text>
+  <text x="640" y="38" text-anchor="start" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="22" font-weight="700" fill="#111827">Flash Attention</text>
+
+  <!-- Left Memory bar -->
+  <rect x="35" y="80" width="120" height="560" rx="28" fill="#facc15" stroke="#eab308" stroke-width="2"/>
+  <text x="95" y="345" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#111827">Memory</text>
+  <text x="95" y="370" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#111827">(HBM)</text>
+
+  <!-- Left Compute bar -->
+  <rect x="330" y="80" width="120" height="560" rx="28" fill="#f59e0b" stroke="#d97706" stroke-width="2"/>
+  <text x="390" y="345" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#111827">Compute</text>
+
+  <!-- Left arrows -->
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#111827"/>
+    </marker>
+  </defs>
+  <g stroke="#111827" stroke-width="3" fill="none" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="middle">
+    <path d="M165 130 H315" marker-end="url(#arrow)"/>
+    <text x="240" y="118" stroke="#111827" stroke-width="0.2" fill="#111827">Load Q, K</text>
+
+    <path d="M315 205 H165" marker-end="url(#arrow)"/>
+    <text x="240" y="193" stroke="#111827" stroke-width="0.2" fill="#111827">Write S</text>
+
+    <path d="M165 280 H315" marker-end="url(#arrow)"/>
+    <text x="240" y="268" stroke="#111827" stroke-width="0.2" fill="#111827">Load S</text>
+
+    <path d="M315 355 H165" marker-end="url(#arrow)"/>
+    <text x="240" y="343" stroke="#111827" stroke-width="0.2" fill="#111827">Write P</text>
+
+    <path d="M165 430 H315" marker-end="url(#arrow)"/>
+    <text x="240" y="418" stroke="#111827" stroke-width="0.2" fill="#111827">Load P, V</text>
+
+    <path d="M315 505 H165" marker-end="url(#arrow)"/>
+    <text x="240" y="493" stroke="#111827" stroke-width="0.2" fill="#111827">Write O</text>
+  </g>
+
+  <!-- Left formulas -->
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" text-anchor="start" fill="#374151">
+    <rect x="475" y="170" width="120" height="50" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="535" y="201" text-anchor="middle" font-size="18" font-weight="700">S = QKᵀ</text>
+    <rect x="475" y="318" width="120" height="50" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="535" y="348" text-anchor="middle" font-size="15" font-weight="700">P = softmax(S)</text>
+    <rect x="475" y="460" width="120" height="50" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="535" y="491" text-anchor="middle" font-size="18" font-weight="700">O = PV</text>
+  </g>
+
+  <!-- Right Memory bar -->
+  <rect x="640" y="80" width="120" height="560" rx="28" fill="#facc15" stroke="#eab308" stroke-width="2"/>
+  <text x="700" y="345" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#111827">Memory</text>
+  <text x="700" y="370" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#111827">(HBM)</text>
+
+  <!-- Right Compute bar -->
+  <rect x="935" y="80" width="120" height="560" rx="28" fill="#f59e0b" stroke="#d97706" stroke-width="2"/>
+  <text x="995" y="345" text-anchor="middle" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="17" font-weight="700" fill="#111827">Compute</text>
+
+  <!-- Right arrows -->
+  <g stroke="#111827" stroke-width="3" fill="none" font-family="PingFang SC, Inter, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="middle">
+    <path d="M770 135 H920" marker-end="url(#arrow)"/>
+    <text x="845" y="123" stroke="#111827" stroke-width="0.2" fill="#111827">Load Kⱼ Vⱼ</text>
+
+    <path d="M770 220 H920" marker-end="url(#arrow)"/>
+    <text x="845" y="198" stroke="#111827" stroke-width="0.2" fill="#111827">Load Qᵢ Oᵢ lᵢ mᵢ</text>
+
+    <path d="M920 530 H770" marker-end="url(#arrow)"/>
+    <text x="845" y="518" stroke="#111827" stroke-width="0.2" fill="#111827">Write Oᵢ lᵢ vᵢ</text>
+  </g>
+
+  <!-- Right formula box -->
+  <rect x="1065" y="120" width="195" height="350" rx="18" fill="#f3f4f6" stroke="#d1d5db"/>
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#4b5563">
+    <text x="1080" y="148">Kernel operations fused</text>
+    <text x="1080" y="166">together, reducing</text>
+    <text x="1080" y="184">reads &amp; writes</text>
+  </g>
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" font-weight="600" fill="#1f2937">
+    <text x="1080" y="222">Sᵢⱼ = Qᵢ Kⱼᵀ</text>
+    <text x="1080" y="252">m = rowmax of S</text>
+    <text x="1081" y="242" font-size="13">~</text>
+    <text x="1080" y="282">P = exp(s - m)</text>
+    <text x="1080" y="312">l = rowsum of P</text>
+    <text x="1080" y="342">m = max(mᵢⱼ, m)</text>
+    <text x="1132" y="332" font-size="13">~</text>
+    <text x="1080" y="372">calculate O from l &amp; m</text>
+  </g>
+
+  <!-- Right note -->
+  <g font-family="PingFang SC, Inter, Arial, sans-serif" font-size="12" fill="#4b5563">
+    <text x="640" y="670">Initialize O, l and m matrices with zeroes. m and l are used to calculate</text>
+    <text x="640" y="692">cumulative softmax. Divide Q, K, V into blocks (due to SRAM’s memory limits)</text>
+    <text x="640" y="714">and iterate over them, for i is row &amp; j is column.</text>
+  </g>
+
+</svg>

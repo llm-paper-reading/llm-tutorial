@@ -14,7 +14,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-1-loop-architecture.png" alt="GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head</span>
+    <span className="figure-caption-main">图 1：GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head</span>
     <span className="figure-caption-source">图源：Z.ai, <em>GLM-5.4: Toward Generalized Coding with Our First Loop Transformer</em>（官方博客，2026-11-23）</span>
   </figcaption>
 </figure>
@@ -111,7 +111,7 @@ GLM-5.4 的基座使用稀疏注意力。第二轮直接复用第一轮 indexer 
 <figure className="my-6">
   <img src="./fig-2-30b-ablation.png" alt="30B 同参数量消融：Baseline 与 +Loop 在 AIME25、GPQA-Diamond、AA-LCR、MMLU-Pro、IFBench 上的分数对比，以及平均输出长度变化；循环版在五项基准上均提升，多数任务输出长度下降约 10%–15%" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">30B 同参数量消融：Baseline 与 +Loop 在 AIME25、GPQA-Diamond、AA-LCR、MMLU-Pro、IFBench 上的分数对比，以及平均输出长度变化；循环版在五项基准上均提升，多数任务输出长度下降约 10%–15%</span>
+    <span className="figure-caption-main">图 2：30B 同参数量消融：Baseline 与 +Loop 在 AIME25、GPQA-Diamond、AA-LCR、MMLU-Pro、IFBench 上的分数对比，以及平均输出长度变化；循环版在五项基准上均提升，多数任务输出长度下降约 10%–15%</span>
     <span className="figure-caption-source">图源：Z.ai, <em>GLM-5.4: Toward Generalized Coding with Our First Loop Transformer</em>（官方博客，2026-11-23）</span>
   </figcaption>
 </figure>

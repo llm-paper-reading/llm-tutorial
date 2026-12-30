@@ -16,7 +16,7 @@ export const metadata = paperMetadata(paper);
 <figure className="my-6">
   <img src="./fig-2-training.png" alt="INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图，局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证/世界模型 rollout" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图——局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证 / 世界模型 rollout</span>
+    <span className="figure-caption-main">图 1：INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图——局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证 / 世界模型 rollout</span>
     <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 2</span>
   </figcaption>
 </figure>
@@ -132,7 +132,7 @@ $$
 <figure className="my-6">
   <img src="./intact-fig3-deployment.svg" alt="LeWM 与 INTACT 的部署对比：LeWM 对冻结 rollout 做目标代价搜索；INTACT Direct 模式直接把目标意图与动作历史映射成计划，执行前缀后重新编码并重规划；Guarded A 可选地加入局部 CEM 验证" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">LeWM 与 INTACT 的部署对比：LeWM 对冻结 rollout 做目标代价搜索；INTACT Direct 模式直接把目标意图与动作历史映射成计划，执行前缀后重新编码并重规划；Guarded A 可选地加入局部 CEM 验证</span>
+    <span className="figure-caption-main">图 2：LeWM 与 INTACT 的部署对比：LeWM 对冻结 rollout 做目标代价搜索；INTACT Direct 模式直接把目标意图与动作历史映射成计划，执行前缀后重新编码并重规划；Guarded A 可选地加入局部 CEM 验证</span>
     <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 3</span>
   </figcaption>
 </figure>
@@ -193,7 +193,7 @@ Pure CEM 关闭动作算子，只测编码器—Forward 栈，宏平均 80.86%�
 <figure className="my-6">
   <img src="./intact-fig4-diagnostics.svg" alt="共享编码器 E5 checkpoint 的控制与动作可读性诊断：四组模型的 Pure CEM 30×10 成功率（红）与冻结动作探针 R²×100（蓝）；INTACT 在两项读数上都最高，说明动作结构与控制成功率同向" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">共享编码器 E5 checkpoint 的控制与动作可读性诊断：四组模型的 Pure CEM 30×10 成功率（红）与冻结动作探针 R²×100（蓝）；INTACT 在两项读数上都最高，说明动作结构与控制成功率同向</span>
+    <span className="figure-caption-main">图 3：共享编码器 E5 checkpoint 的控制与动作可读性诊断：四组模型的 Pure CEM 30×10 成功率（红）与冻结动作探针 R²×100（蓝）；INTACT 在两项读数上都最高，说明动作结构与控制成功率同向</span>
     <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 4</span>
   </figcaption>
 </figure>
@@ -240,7 +240,7 @@ Pure CEM 关闭动作算子，只测编码器—Forward 栈，宏平均 80.86%�
 <figure className="my-6">
   <img src="./intact-fig8-clickbell.png" alt="ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景</span>
+    <span className="figure-caption-main">图 4：ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景</span>
     <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 8</span>
   </figcaption>
 </figure>

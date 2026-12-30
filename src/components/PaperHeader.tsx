@@ -1,7 +1,7 @@
 import Link from "next/link";
 import KimiPaperButton from "@/components/KimiPaperButton";
 import PaperFAQSection from "@/components/PaperFAQSection";
-import { getPaper } from "@/lib/papers";
+import { formatPaperVenue, getPaper } from "@/lib/papers";
 import PaperTagIcon from "@/components/PaperTagIcon";
 import SearchMeta from "@/components/SearchMeta";
 import { getTagTitle } from "@/lib/paper-tags";
@@ -10,7 +10,7 @@ export default function PaperHeader({ slug }: { slug: string }) {
   const p = getPaper(slug);
   if (!p) return null;
 
-  const venueYear = [p.venue, p.year].filter(Boolean).join(" · ");
+  const venueYear = formatPaperVenue(p);
   const motivation = splitMotivation(p.motivation);
 
   const arxivId = getArxivId(p.arxivUrl);

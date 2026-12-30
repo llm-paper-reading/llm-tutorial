@@ -11,15 +11,15 @@ export const metadata = tutorialMetadata("meta-rl");
 
 > 📌 前置：策略梯度见 [策略梯度](/tutorials/policy-gradient)；Actor-Critic 见 [Actor-Critic 与 GAE](/tutorials/actor-critic)。
 
-## 问题：任务分布上的快速适配
+## 一、问题：任务分布上的快速适配
 
 前面所有方法——REINFORCE、Actor-Critic、TRPO、PPO——都假设智能体在一个**固定的** MDP 里从零学起，靠成千上万步交互慢慢把策略磨出来。但很多真实场景不是这样：机器人面对新地形、推荐系统面对新用户群、智能体面对新对手——**任务在变，而每个新任务上你没有几百万步可挥霍**。元强化学习（meta-RL）要回答的问题就是：**能不能从一堆过往任务里学到一种「先验」，让面对新任务时几步就适配？** 它不是让单任务学得快，而是**跨任务学到的先验让新任务快速适配**——所谓「学会如何快速学习（learning to learn）」。
 
-### 问题设定：任务分布 p(T)
+### 1.1 问题设定：任务分布 p(T)
 
 元 RL 把「单个 MDP」升级成「**任务分布** $p(\mathcal T)$」。每个任务 $\mathcal T_i$ 是一个 MDP（转移/奖励不同，但共享结构——比如都是迷宫但出口位置不同、都是机器人但质量不同）。训练时从 $p(\mathcal T)$ 采样很多任务，学一个**元参数** $\theta$ 使「在采样的新任务上**几步适配**后回报高」。测试时给一个从未见过的新任务 $\mathcal T_{\text{new}}\sim p(\mathcal T)$，只允许少量交互，看 $\theta$ 能否快速适配。这与监督学习的 few-shot learning 同构——那里是「见几张猫就认新猫」，这里是「玩几局新游戏就上手」。
 
-### 两条路：MAML 学初始化，RL² 学算法
+### 1.2 两条路：MAML 学初始化，RL² 学算法
 
 元 RL 有两大范式，思路截然不同：
 
@@ -40,7 +40,7 @@ export const metadata = tutorialMetadata("meta-rl");
 
 两者本质区别：MAML 显式建模「内循环 = 梯度下降」，meta 学的是**初始化**；RL² 让 RNN 自己学出内循环算法，meta 学的是**算法本身**（藏在 RNN 权重 + 隐藏状态动态里）。MAML 透明但受限于「内循环是梯度下降」这一归纳偏置；RL² 灵活但黑箱、难调试。后续 **PEARL**（[Rakelly et al., 2019]）走第三条路：学一个**上下文变量** $z$ 的后验 $q_\phi(z\mid c)$（$c$ 是任务的一小批 transition），策略 $\pi(a\mid s,z)$ 条件化于 $z$——把「任务身份」显式编码成可推断的潜变量，且是 off-policy（样本效率高）。
 
-### 可运行演示：MAML 内/外循环
+### 1.3 可运行演示：MAML 内/外循环
 
 用一个一维玩具体会 MAML 双层优化的数学：任务族是「找抛物线顶点」$y=-(x-a)^2+1$，每个任务的顶点位置 $a\sim\text{Uniform}(-2,2)$ 不同。模型就一个参数 $a_0$（初始顶点猜测），内循环 1 步梯度下降适配任务 $a_i$，外循环 meta 梯度对 $a_0$ 求导。损失 $\mathcal L_{\mathcal T_i}(a)=(a-a_i)^2$，故内循环 $a'_i=a_0-2\alpha(a_0-a_i)$，meta 目标 $\mathbb E_{\mathcal T_i}[(a'_i-a_i)^2]=(1-2\alpha)^2\mathbb E[(a_0-a_i)^2]$，meta 梯度 $2(1-2\alpha)^2(a_0-\bar a)$ 指向任务族均值 $\bar a$。
 
@@ -100,11 +100,11 @@ meta 训练后: a0=-0.0398 (任务族 a~U(-2,2) 均值=0)
 
 > 💡 **看图要点**：meta 训练把 $a_0$ 从 5.0 拉到 -0.04（趋近任务族均值 0），新任务 1 步适配误差 MAML 0.85 vs naive 4.36——**5.1 倍优势**。但要诚实：这个玩具里 MAML 退化成「学到任务族均值」，因为损失是凸的 $(a-a_i)^2$、任务族对称，最优 $a_0$ 就是均值。真实 MAML 的威力在**非凸的策略神经网络 + 结构更复杂的任务族**（如机器人不同质量/摩擦）：那里「学均值」没用，「学一个几步梯度就到达好解的初始化」才显价值——meta 梯度穿过内循环让 $\theta$ 落在「各任务好解的公共可达邻域」，这是 MAML 区别于「直接在任务族上联合训练取平均」的核心。
 
-> 📌 **MAML vs RL² vs 普通 fine-tune**：普通 fine-tune 在新任务上从随机初始化（或通用预训练初始化）出发走很多步；MAML 从「meta 学到的易微调初始化」出发走几步；RL² 不走梯度，靠 RNN 跨 episode 隐藏状态「记住」新任务的特征。三者对应「不学学先验 / 学初始化先验 / 学算法先验」。MAML 透明可配任意梯度模型但二阶算力贵、受限于梯度下降内循环；RL² 一阶省算力但黑箱、靠 RNN 容量记忆任务。元 RL 与 [课程学习](/tutorials/reinforcement-learning#课程学习从易到难的教学法)、迁移学习同源——都是「用过往任务的结构帮新任务」——但 meta-RL 显式建模任务分布 $p(\mathcal T)$ 与 meta 目标，是「学会学习」的最形式化版本。
+> 📌 **MAML vs RL² vs 普通 fine-tune**：普通 fine-tune 在新任务上从随机初始化（或通用预训练初始化）出发走很多步；MAML 从「meta 学到的易微调初始化」出发走几步；RL² 不走梯度，靠 RNN 跨 episode 隐藏状态「记住」新任务的特征。三者对应「不学学先验 / 学初始化先验 / 学算法先验」。MAML 透明可配任意梯度模型但二阶算力贵、受限于梯度下降内循环；RL² 一阶省算力但黑箱、靠 RNN 容量记忆任务。元 RL 与 [课程学习](/tutorials/reinforcement-learning#十课程学习从易到难的教学法)、迁移学习同源——都是「用过往任务的结构帮新任务」——但 meta-RL 显式建模任务分布 $p(\mathcal T)$ 与 meta 目标，是「学会学习」的最形式化版本。
 
-### FOMAML：把 meta 梯度的二阶项砍掉
+### 1.4 FOMAML：把 meta 梯度的二阶项砍掉
 
-MAML 透明、有原则，但 MAML 的推导里那句「meta 梯度穿过内循环，含二阶 Hessian 项」是它工程上的阿喀琉斯之踵。算 Hessian-向量积 $\nabla^2\mathcal L\,\mathbf v$ 在深度网络里要额外一次反向传播（与 [TRPO 共轭梯度法里的 Hessian-向量积](/tutorials/trpo#二阶近似目标一阶约束二阶)同源），且内循环多步时 Hessian 链式相乘，数值不稳、显存翻倍。Finn et al. 2017 在原论文里就给了一个工程兜底——**FOMAML(first-order MAML)**：把 meta 梯度里的二阶项直接砍掉，只用一阶信息<Cite n={1} />。
+MAML 透明、有原则，但 MAML 的推导里那句「meta 梯度穿过内循环，含二阶 Hessian 项」是它工程上的阿喀琉斯之踵。算 Hessian-向量积 $\nabla^2\mathcal L\,\mathbf v$ 在深度网络里要额外一次反向传播（与 [TRPO 共轭梯度法里的 Hessian-向量积](/tutorials/trpo#15-二阶近似目标一阶约束二阶)同源），且内循环多步时 Hessian 链式相乘，数值不稳、显存翻倍。Finn et al. 2017 在原论文里就给了一个工程兜底——**FOMAML(first-order MAML)**：把 meta 梯度里的二阶项直接砍掉，只用一阶信息<Cite n={1} />。
 
 **完整 meta 梯度怎么来。** 单步内循环 $\theta'_i=\theta-\alpha\nabla_\theta\mathcal L_{\mathcal T_i}(\theta)$，meta 目标是 $\min_\theta\mathbb E_{\mathcal T_i}[\mathcal L_{\mathcal T_i}(\theta'_i)]$。对 $\theta$ 求导要穿过内循环的梯度更新本身——链式法则给
 
@@ -209,7 +209,7 @@ print(f"     深度 RL 实践中 alpha 小 + Adam 自适应步长会进一步吸
 print(f"     这正是 Finn 2017 原论文发现 FOMAML 与 MAML 性能相当的根因 [9]。")
 `} title="FOMAML vs MAML: meta 梯度二阶项偏差" />
 
-> 💡 **与 TRPO→PPO 的跨篇呼应**：MAML 的二阶 Hessian 算力贵，与 [TRPO 的 Fisher-向量积](/tutorials/trpo#二阶近似目标一阶约束二阶)完全同病——两者都要算 Hessian-向量积（二次反向传播）、都对深度网络数值敏感。FOMAML 砍二阶项保留一阶，与 PPO 砍 KL 约束保留裁剪，是**同一类工程哲学**：牺牲一点理论精度换大幅算力节省与数值稳定。差别在 PPO 用 clip 近似 KL 约束，FOMAML 用 $I$ 近似内循环雅可比——前者近似「分布距离」，后者近似「参数依赖」。两者都靠「近似误差主要是幅值缩放、不改方向」兜底，所以工程上鲁棒。
+> 💡 **与 TRPO→PPO 的跨篇呼应**：MAML 的二阶 Hessian 算力贵，与 [TRPO 的 Fisher-向量积](/tutorials/trpo#15-二阶近似目标一阶约束二阶)完全同病——两者都要算 Hessian-向量积（二次反向传播）、都对深度网络数值敏感。FOMAML 砍二阶项保留一阶，与 PPO 砍 KL 约束保留裁剪，是**同一类工程哲学**：牺牲一点理论精度换大幅算力节省与数值稳定。差别在 PPO 用 clip 近似 KL 约束，FOMAML 用 $I$ 近似内循环雅可比——前者近似「分布距离」，后者近似「参数依赖」。两者都靠「近似误差主要是幅值缩放、不改方向」兜底，所以工程上鲁棒。
 
 **FOMAML 何时失准。** 偏差 $\alpha H\mathbf g'$ 在三种情况下不再只是良性的幅值缩放：① **$\alpha$ 大**（内循环走远，$\theta'$ 偏离 $\theta$ 大，Hessian 在两点间变化大，$I$ 近似失真）；② **损失曲面强非凸**（Hessian 方向随 $\theta$ 急剧变化，$H\mathbf g'$ 与 $\mathbf g'$ 不再近似共线，方向偏转出现）；③ **内循环多步**（雅可比链式相乘 $(I-\alpha H_1)\cdots(I-\alpha H_k)$，每步舍掉的 $\alpha H$ 误差累积）。实践中 MAML 用小 $\alpha$ + 1-5 步内循环，这三种失准条件都不严重；但若把内循环步数推到很大或 $\alpha$ 调高，FOMAML 与 MAML 的差距会显现。
 
@@ -221,7 +221,7 @@ print(f"     这正是 Finn 2017 原论文发现 FOMAML 与 MAML 性能相当的
 - 元梯度穿过内循环会产生二阶项，FOMAML 直接忽略二阶项，用一阶近似换算力。
 - RL² 把快速学习算法编码进 RNN 权重，用隐藏状态充当跨 episode 的算法记忆。
 
-## 延伸阅读
+## 二、延伸阅读
 
 - [Actor-Critic 与 GAE](/tutorials/actor-critic)：MAML 内循环常用的策略梯度估计。
 - [持续学习](/tutorials/continual-learning)：另一个「多任务/非平稳」视角。

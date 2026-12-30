@@ -20,6 +20,16 @@ const faq: PaperFAQ = [
     takeaway: "先判断算子是 compute-bound 还是 memory-bound，再谈优化。"
   },
   {
+    id: "sram-20mb",
+    question: "FlashAttention 示意图中的 20MB SRAM 数据来源是什么？能否全部用于一次矩阵乘？",
+    answer: [
+      "这是 NVIDIA A100（40GB 版本）整张卡所有 SM 的片上 SRAM 总量，不是一块连续的 20MB 共享内存。A100 有 108 个 SM，每个 SM 的 L1 / Shared Memory 统一 SRAM 为 192KB：108 × 192KB = 20,736KB ≈ 20.25MB，论文取整写作 20MB。",
+      "真正的 CUDA 编程限制是单个 SM 的容量：A100 每个 SM 最多可配置约 164KB 为 Shared Memory，剩余约 28KB 作为 L1 cache；不同 SM 的 SRAM 不能互相直接访问。所以 tile 大小（Br、Bc）按单 SM 的 164KB 估算，而不是整卡的 20MB。",
+      "论文里的 19TB/s 也是整卡聚合带宽估算：约 128 bytes/cycle × 108 SM × 1.41GHz ≈ 19TB/s。HBM 的 40GB / 1.5TB/s 对应 A100 40GB；80GB 版本为 2TB/s，所以论文写的是 40–80GB、1.5–2.0TB/s。"
+    ],
+    takeaway: "20MB 是 108 个 SM 的 192KB SRAM 总和；单 CTA 实际可用上限是单 SM 的约 164KB Shared Memory。"
+  },
+  {
     id: "tiling",
     question: "tiling 怎么解决 softmax 需要整行的问题？",
     answer: [

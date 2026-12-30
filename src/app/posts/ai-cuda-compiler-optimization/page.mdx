@@ -1,0 +1,220 @@
+import { frontierMetadata } from "@/lib/posts";
+
+export const metadata = frontierMetadata("ai-cuda-compiler-optimization");
+
+<SearchMeta section="posts" slug="ai-cuda-compiler-optimization" />
+
+
+# ⚙️ AI CUDA 算子优化与编译器优化：从 Kernel 到 Graph 的领域地图
+
+AI 系统的推理和训练效率，最终落在两个互相咬合的层面：**算子在 GPU 上怎么写快**，以及**编译器如何把一个或多个算子组织、融合、调度成高效的执行图**。前者以 FlashAttention、CUTLASS、FlashInfer、TileLang 为代表，后者以 TVM、XLA、MLIR、TorchInductor、TensorRT 为代表；在 LLM 时代，两者正在合流为「kernel + compiler + runtime」的协同设计<Cite n={[1,7,20,27]} />。
+
+本文先梳理领域地图，再分别展开 CUDA 算子优化、编译器优化、自动 kernel 生成和重要工程报告。更细的单篇拆解已经放在站内精读：[FlashAttention](/papers/flash-attention)、[FlashAttention-3](/papers/flash-attention-3)、[FlashInfer](/papers/flashinfer)、[TVM](/papers/tvm)、[TileLang](/papers/tilelang)。
+
+## 一、先把地图画清楚
+
+可以把整个领域分成五层：
+
+| 层次 | 核心问题 | 代表工作 |
+|---|---|---|
+| **性能分析** | 这个 kernel 是 memory-bound 还是 compute-bound？瓶颈在哪？ | Roofline、Nsight Compute<Cite n={[38,39]} /> |
+| **CUDA / GPU Kernel** | 怎么分块、融合、用 shared memory / Tensor Core / TMA / WGMMA，把单个算子写快？ | FlashAttention 系列、FlashInfer、CUTLASS、DeepGEMM、Marlin<Cite n={[1,3,7,11,14]} /> |
+| **DSL / 编程模型** | 怎么在保持性能的同时降低手写 CUDA 的成本？ | Triton、TileLang、ThunderKittens、Gluon、CuTe DSL<Cite n={[11,16,17,18,19]} /> |
+| **图 / 算子编译器** | 怎么自动融合、重写、布局、调度、生成和调优代码？ | TVM、Ansor、MLIR、XLA、TorchInductor、TASO/PET<Cite n={[20,21,22,23,24,26,27]} /> |
+| **生产推理引擎 / 自动生成** | 怎么把 kernel 和编译器放进真实 serving？能否让 LLM 自动写 kernel？ | TensorRT-LLM、vLLM/SGLang、KernelBench、TritonBench、AI CUDA Engineer<Cite n={[8,27,28,29,30,31,33]} /> |
+
+两条主线的关系可以这样理解：
+
+- **手写 kernel 路线**：直接针对硬件优化，天花板最高，但每个 GPU 架构、每种算子形态都要重新写；
+- **编译器路线**：用高层次描述 + 调度/搜索生成代码，跨硬件可移植性更好，但面对复杂 attention、动态 shape、paged KV 时往往需要专门的 DSL 或运行时配合<Cite n={[16,20,27]} />。
+
+## 二、CUDA 算子优化的四条主线
+
+### 2.1 IO-aware Attention 与长上下文 Kernel
+
+LLM 时代最重要的 kernel 优化线是 attention。FlashAttention 的出发点不是减少 FLOPs，而是减少 HBM 读写：标准 attention 会把 $N \times N$ 的中间矩阵写回 HBM，而 FlashAttention 用 tiling、在线 softmax 和反向重算，把整个 attention 融合进一个 kernel，不物化完整矩阵<Cite n={1} />。FlashAttention-2 进一步改进并行度与工作划分<Cite n={2} />；FlashAttention-3 针对 Hopper 引入 TMA、WGMMA、warp specialization、pingpong 调度和 FP8 支持<Cite n={3} />；FlashAttention-4 则面向 Blackwell 做算法与 kernel pipeline 的协同设计<Cite n={4} />。
+
+<figure className="my-6">
+  <img src="/papers/flash-attention-3/fig-1-pingpong.svg" alt="FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，让计算和指数运算重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，把非矩阵乘操作藏在矩阵乘后面。</span>
+    <span className="figure-caption-source">图源：Shah et al., <em>FlashAttention-3</em>（arXiv:2407.08608）Figure 1；站内精读见 <a href="/papers/flash-attention-3">FlashAttention-3</a>。</span>
+  </figcaption>
+</figure>
+
+围绕 attention 的更长上下文和 serving 场景还有几条线：
+
+- **FlashDecoding / FlashDecoding++**：decode 阶段沿 KV 维度切分，解决长上下文下并行度不足与 partial softmax 同步开销<Cite n={[5,6]} />；
+- **FlashInfer**：面向 LLM serving 的 attention engine，把 paged KV、radix tree、共享前缀等 KV 布局统一到 block-sparse 表示，并用 JIT 模板和负载均衡调度适配动态请求<Cite n={7} />；
+- **PagedAttention / vLLM**：从 KV cache 内存管理与分页 attention kernel 两侧优化 serving，是 kernel 与系统协同设计的代表<Cite n={8} />；
+- **FlashMLA**：DeepSeek 针对 Multi-head Latent Attention 的开源 decode kernel，展示 MLA 在 Hopper / Blackwell / Ascend 上的 kernel 级优化；站内精读见 [FlashMLA](/papers/flashmla)<Cite n={9} />。
+
+### 2.2 GEMM、低精度与量化 Kernel
+
+Transformer 的 prefill 和 decode 大量时间在 GEMM。GEMM kernel 优化的核心问题是：如何用 tile 调度吃满 Tensor Core、减少 wave quantization、隐藏内存延迟，以及支持 FP8 / FP4 / INT4 等低精度格式。
+
+- **CUTLASS / CuTe**：NVIDIA 官方的 CUDA C++ 模板库和 Python DSL，抽象了 Hopper/Blackwell 的 TMA、WGMMA、persistent kernel、warp-specialized GEMM 等原语<Cite n={[11,12]} />；
+- **Stream-K**：用 work-centric 的 GEMM 分解解决 tile 并行在不同矩阵形状下的负载不均和 wave quantization<Cite n={13} />；
+- **DeepGEMM**：DeepSeek 开源的 FP8 GEMM 库，强调简洁实现、JIT 编译和 Hopper 高效执行；站内精读见 [DeepGEMM](/papers/deepgemm)<Cite n={10} />；
+- **Marlin**：面向 LLM 自回归推理的 FP16×INT4 kernel，针对小 batch decode 下的量化矩阵乘优化<Cite n={14} />；
+- **Transformer Engine**：把 FP8 训练/推理中的 scaling、GEMM 与相关低精度算子封装成可调用组件，是 NVIDIA 生态里使用 FP8 的常用入口<Cite n={15} />。
+
+低精度不只是「把权重截断」：它还涉及 block quantization、scaling layout、accumulator 精度、FP8 WGMMA 的布局约束等。FlashAttention-3 用块量化 + Hadamard 非相干处理降低 FP8 attention 误差，CUTLASS / DeepGEMM / Marlin 则分别在 GEMM 和量化 kernel 里处理这些硬件细节<Cite n={[3,10,11,14]} />。
+
+### 2.3 DSL 与编程模型：介于 CUDA 和编译器之间
+
+直接写 CUDA 能达到最高性能，但开发成本高；传统编译器又很难自动生成这种级别的代码。DSL 是两者之间的第三层：
+
+| DSL / 编程模型 | 抽象层级 | 特点 |
+|---|---|---|
+| **Triton** | tile-level | Python-like，编译器生成 PTX；PyTorch 2.x Inductor 的重要后端<Cite n={16} /> |
+| **TileLang** | tile dataflow + 调度原语 | 显式 shared/fragment 内存层级，布局推断 + 自动流水 + 硬件指令<Cite n={17} /> |
+| **ThunderKittens** | tile load/compute/store | 面向 Hopper 的 tile-based CUDA DSL，强调简单抽象和高性能<Cite n={18} /> |
+| **Gluon** | 低层 Triton 方言 | 显式 layout / shared memory / warp 控制，面向需要精细手调的场景<Cite n={19} /> |
+| **CUTLASS / CuTe** | C++ 模板 + Python DSL | 最贴近 NVIDIA 硬件原语，性能上限高，学习和集成成本也高<Cite n={[11,12]} /> |
+
+Triton 的贡献是让「写一个可自动调优的 GPU kernel」变得更容易，成为 TorchInductor 等编译器的代码生成后端<Cite n={[16,27]} />；TileLang 则进一步把 tile dataflow 与 thread binding、layout、tensorize、pipeline 等调度空间解耦，试图在 Triton 的易用性和手写 CUDA 的控制力之间取得平衡<Cite n={17} />。
+
+### 2.4 性能分析与 Profiling
+
+所有 kernel 优化的第一步都是判断瓶颈：
+
+- **Roofline Model**：用算术强度判断 kernel 是 memory-bound 还是 compute-bound<Cite n={38} />；
+- **NVIDIA Nsight Compute**：查看 achieved occupancy、HBM 带宽、Tensor Core 利用率、warp stall 原因等<Cite n={39} />；
+- **CUDA Matmul Worklog**：Siboehm 的经典实战文章，从 naive matmul 一步步优化到接近 cuBLAS，适合作为 GEMM kernel 入门<Cite n={40} />。
+
+## 三、编译器优化的三层
+
+### 3.1 图级优化：融合、重写与 Superoptimization
+
+高层计算图的优化包括 operator fusion、代数改写、常量折叠、内存规划和布局变换。研究重点是：**如何自动搜索这些变换的组合**，而不是依赖手写 heuristic：
+
+- **TASO**：自动生成图替换规则，进行 tensor graph superoptimization<Cite n={24} />；
+- **Equality Saturation**：用 equality saturation 搜索更优的 tensor graph 重写序列<Cite n={25} />；
+- **PET**：允许部分等价变换，并自动生成修正代码，扩展可应用的图优化空间<Cite n={26} />。
+
+### 3.2 算子级编译、调度与自动调优
+
+- **TVM**：端到端 DL 编译器，核心是计算图重写 + 声明式张量表达式 + 调度原语 + 基于机器学习代价模型的自动优化器<Cite n={20} />；
+- **Ansor**：在 TVM 自动调优路线之后，用 sketch + annotation + evolutionary search 自动生成高性能 tensor programs<Cite n={21} />；
+- **MLIR**：多级 IR 编译器基础设施，为异构硬件和多级 lowering 提供可复用的方言与 pass 框架<Cite n={22} />；
+- **XLA / GSPMD**：XLA 负责图编译、融合与 layout，GSPMD 用少量切分注解自动推导 SPMD 并行<Cite n={23} />；
+- **TorchInductor**：PyTorch 2.x 的原生编译器，使用 define-by-run IR 与 symbolic shapes，把图 lower 到 Triton / C++<Cite n={27} />；
+- **Hidet / Stripe** 等工作则探索 task-mapping 编程范式和 polyhedral 调度等不同编译抽象<Cite n={[21,22]} />；
+- 综述可看 *Deep Learning Compilers: Architecture, Optimization, and Empirical Characterization*（2026）<Cite n={37} />。
+
+<figure className="my-6">
+  <img src="/papers/tvm/fig-1-architecture.svg" alt="TVM 系统架构：计算图经高层图重写，算子级用张量表达式、硬件原语和机器学习优化器，最后生成 CPU/GPU/FPGA 等后端代码" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：TVM 的分层架构：图级重写、算子级调度与自动调优、后端代码生成。TVM 奠定了现代 DL compiler 的 graph + operator 双层优化范式。</span>
+    <span className="figure-caption-source">图源：Chen et al., <em>TVM</em>（arXiv:1802.04799）Figure 2；站内精读见 <a href="/papers/tvm">TVM</a>。</span>
+  </figcaption>
+</figure>
+
+### 3.3 生产推理编译器与运行时
+
+- **TensorRT / TensorRT-LLM**：NVIDIA 的生产级推理图编译器和 LLM serving 引擎，包含层融合、kernel 选择、量化、paged KV、in-flight batching 等；官方提供按 GPU、模型、精度、TP、ISL/OSL 分表的性能数据<Cite n={28} />；
+- **vLLM / SGLang**：更像 serving system，但 PagedAttention、RadixAttention、CUDA Graph、chunked prefill 等与编译器/kernel 优化高度耦合<Cite n={8} />；
+- **ONNX Runtime**：通过图优化和执行提供器（CUDA / TensorRT / OpenVINO 等）支持跨平台推理，属于更传统的图优化路线。
+
+## 四、自动 Kernel 生成：2025–2026 的新方向
+
+如果说 TVM / Triton 是「人写 DSL + 编译器优化」，那么新一波工作是在问：**LLM 能不能直接写 CUDA / Triton kernel，甚至替代一部分 lowering 编译器？**
+
+| 工作 | 关注点 |
+|---|---|
+| **KernelBench** | 评测 LLM 能否写出正确且高效的 GPU kernel<Cite n={30} /> |
+| **TritonBench** | 评测 LLM 生成 Triton 算子的能力<Cite n={31} /> |
+| **Kevin** | 用 multi-turn RL 训练模型生成 CUDA kernel<Cite n={32} /> |
+| **Sakana AI CUDA Engineer** | agentic CUDA kernel 发现与优化报告，展示了自动搜索/进化的路线<Cite n={33} /> |
+| **Towards Robust Agentic CUDA Kernel Benchmarking, Verification, and Optimization** | 更强调鲁棒 benchmark、正确性验证和优化流程<Cite n={34} /> |
+| **Towards Automated Kernel Generation in the Era of LLMs** | 对 LLM 自动 kernel 生成的系统综述<Cite n={35} /> |
+| **AI as a Compiler** | 尝试让 LLM 直接完成 Triton → PTX 的 lowering，探索「AI 编译器后端」<Cite n={36} /> |
+
+读这类工作要特别注意 **正确性验证、baseline、输入规模和硬件条件**：有些报告里的「10–100×」可能对比的是未优化实现，不能直接当生产收益；自动生成 kernel 目前更适合作为探索和辅助优化，而不是无条件替代经过验证的手写 kernel / 编译器<Cite n={[33,34]} />。
+
+## 五、关键 Report / Blog 清单
+
+| Report / Blog | 为什么要看 |
+|---|---|
+| [TensorRT-LLM Performance Overview](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html) | 真实 GPU / 模型 / 精度 / TP / ISL-OSL 下的吞吐基准<Cite n={28} /> |
+| [DeepSeek-V3/R1 Inference System Overview](https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md) | 大规模 MoE 推理的 prefill/decode、专家并行、通信与 kernel 协同<Cite n={29} /> |
+| [FlashMLA](/papers/flashmla) / [DeepGEMM](/papers/deepgemm) | DeepSeek 的 MLA attention kernel 与 FP8 GEMM 工程实现<Cite n={[9,10]} /> |
+| [CUTLASS 3.x 设计博客](https://developer.nvidia.com/blog/cutlass-3-x-orthogonal-reusable-and-composable-abstractions-for-gemm-kernel-design/) / [CuTe DSL](https://developer.nvidia.com/blog/achieve-cutlass-c-performance-with-python-apis-using-cute-dsl/) | Hopper/Blackwell GEMM 的 tile 抽象、TMA、WGMMA 和 Python DSL<Cite n={[11,12]} /> |
+| [PyTorch Flash-Decoding](https://pytorch.org/blog/flash-decoding/) | 长上下文 decode 为什么要沿 KV 切分<Cite n={5} /> |
+| [TorchInductor 设计文档](https://dev-discuss.pytorch.org/t/torchinductor-a-pytorch-native-compiler-with-define-by-run-ir-and-symbolic-shapes/747) | 理解 PyTorch 2.x 的 compiler stack 和 Triton codegen<Cite n={27} /> |
+| [Triton 文档](https://triton-lang.org/) / [Gluon 教程](https://triton-lang.org/main/getting-started/tutorials/gluon/intro.html) | Triton 与低层显式 kernel DSL 的一手资料<Cite n={[16,19]} /> |
+| [FlashInfer](https://github.com/flashinfer-ai/flashinfer) | 面向 LLM serving 的 attention engine 实现与集成<Cite n={7} /> |
+| [Nsight Compute](https://docs.nvidia.com/nsight-compute/) | kernel profiling 的实际工具与指标<Cite n={39} /> |
+
+## 六、工程选型：什么时候手写，什么时候用编译器
+
+一个实用的决策顺序是：
+
+1. **先 profile**：用 Roofline + Nsight Compute 判断是 memory-bound、compute-bound 还是 launch/latency bound<Cite n={[38,39]} />；
+2. **先复用成熟 kernel**：attention 用 FlashAttention / FlashInfer / FlashMLA，GEMM 用 CUTLASS / DeepGEMM / 厂商库，量化用 Marlin 等<Cite n={[1,3,7,9,10,11,14]} />；
+3. **需要新算子或特殊融合**：优先考虑 Triton / TileLang / CuTe DSL；性能要求极高、硬件特性复杂时再手写 CUDA<Cite n={[12,16,17]} />；
+4. **跨硬件 / 通用模型**：用 TVM、XLA、TorchInductor、TensorRT 等编译器路线，换取可移植性和自动优化<Cite n={[20,22,23,27,28]} />；
+5. **生产 LLM serving**：用 TensorRT-LLM、vLLM、SGLang 等引擎，关注 paged KV、连续批处理、CUDA Graph、SLO<Cite n={[7,8,28]} />；
+6. **自动生成 kernel**：把 KernelBench / LLM agent 当作探索和加速手段，但必须配合正确性验证、公平 baseline 和性能回归测试<Cite n={[30,31,33,34]} />。
+
+## 七、阅读路径
+
+1. **基础**：Roofline → Nsight Compute → Siboehm CUDA matmul worklog<Cite n={[38,39,40]} />；
+2. **Attention kernel**：站内 [FlashAttention](/papers/flash-attention) → [FlashAttention-3](/papers/flash-attention-3) → FlashDecoding → [FlashInfer](/papers/flashinfer) → [FlashMLA](/papers/flashmla)<Cite n={[1,3,5,7,9]} />；
+3. **GEMM / 低精度**：CUTLASS / CuTe → Stream-K → [DeepGEMM](/papers/deepgemm) / Marlin<Cite n={[10,11,12,13,14]} />；
+4. **编译器**：站内 [TVM](/papers/tvm) → Ansor → MLIR → XLA/GSPMD → TorchInductor<Cite n={[20,21,22,23,27]} />；
+5. **图优化**：TASO → equality saturation → PET<Cite n={[24,25,26]} />；
+6. **新前沿**：[TileLang](/papers/tilelang) → FlashAttention-4 → TritonBench / KernelBench / LLM kernel agent<Cite n={[4,17,30,31,35]} />。
+
+## 小结
+
+- AI CUDA 算子优化与编译器优化是两条互补路线：**手写 kernel 追求硬件极限，编译器追求跨硬件可移植与自动化**，在 LLM 时代通过 DSL 和运行时逐渐合流。
+- CUDA 算子优化的核心主线是：IO-aware attention、GEMM/低精度、tile DSL、profiling；编译器优化的核心主线是：图级重写、算子级调度/自动调优、生产推理编译。
+- FlashAttention → FlashAttention-3、FlashInfer、TVM、TileLang 是理解这个领域很好的四个坐标；但领域远不止这几篇，CUTLASS、DeepGEMM、MLIR、TorchInductor、TensorRT-LLM 等同样关键<Cite n={[1,3,7,10,11,20,22,27,28]} />。
+- 自动 kernel 生成是 2025–2026 年的新前沿，但目前更适合作为探索工具，正确性、验证和公平 baseline 仍是第一优先级<Cite n={[30,31,33,34]} />。
+
+## 参考资料
+
+<References>
+1. Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, Christopher Ré (2022). *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness*. NeurIPS 2022. arXiv: [2205.14135](https://arxiv.org/abs/2205.14135).
+2. Tri Dao (2023). *FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning*. arXiv: [2307.08691](https://arxiv.org/abs/2307.08691).
+3. Jay Shah, Ganesh Bikshandi, Ying Zhang, et al. (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv: [2407.08608](https://arxiv.org/abs/2407.08608).
+4. Ted Zadouri, Markus Hoehnerbach, Jay Shah, et al. (2026). *FlashAttention-4: Algorithm and Kernel Pipelining Co-Design for Asymmetric Hardware Scaling*. arXiv: [2603.05451](https://arxiv.org/abs/2603.05451).
+5. Tri Dao, Daniel Haziza, Francisco Massa, Grigory Sizov (2023). *Flash-Decoding for Long-Context Inference*. PyTorch Blog. [pytorch.org/blog/flash-decoding](https://pytorch.org/blog/flash-decoding/).
+6. Ke Hong, Guohao Dai, Jiaming Xu, et al. (2023). *FlashDecoding++: Faster Large Language Model Inference on GPUs*. arXiv: [2311.01282](https://arxiv.org/abs/2311.01282).
+7. Zihao Ye, Lequn Chen, Ruihang Lai, et al. (2025). *FlashInfer: Efficient and Customizable Attention Engine for LLM Inference Serving*. MLSys 2025. arXiv: [2501.01005](https://arxiv.org/abs/2501.01005).
+8. Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*. SOSP 2023. arXiv: [2309.06180](https://arxiv.org/abs/2309.06180).
+9. DeepSeek-AI. *FlashMLA: Efficient Multi-head Latent Attention Kernels*. [GitHub](https://github.com/deepseek-ai/FlashMLA).
+10. DeepSeek-AI. *DeepGEMM: Clean and Efficient FP8 GEMM Kernels on GPU*. [GitHub](https://github.com/deepseek-ai/DeepGEMM).
+11. NVIDIA. *CUTLASS 3.x: Orthogonal, Reusable, and Composable Abstractions for GEMM Kernel Design*. [NVIDIA Developer Blog](https://developer.nvidia.com/blog/cutlass-3-x-orthogonal-reusable-and-composable-abstractions-for-gemm-kernel-design/).
+12. NVIDIA. *Achieve CUTLASS C++ Performance with Python APIs Using CuTe DSL*. [NVIDIA Developer Blog](https://developer.nvidia.com/blog/achieve-cutlass-c-performance-with-python-apis-using-cute-dsl/).
+13. Muhammad Osama, Duane Merrill, Cris Cecka (2023). *Stream-K: Work-centric Parallel Decomposition for Dense Matrix-Matrix Multiplication on the GPU*. arXiv: [2301.03598](https://arxiv.org/abs/2301.03598).
+14. Elias Frantar, Roberto L. Castro, Jiale Chen, Torsten Hoefler (2024). *MARLIN: Mixed-Precision Auto-Regressive Parallel Inference on Large Language Models*. arXiv: [2408.11743](https://arxiv.org/abs/2408.11743).
+15. NVIDIA. *Transformer Engine Documentation*. [docs.nvidia.com/deeplearning/transformer-engine](https://docs.nvidia.com/deeplearning/transformer-engine/user-guide/index.html).
+16. Philippe Tillet, H. T. Kung, David Cox (2019). *Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations*. MAPS 2019. [ACM Digital Library](https://dl.acm.org/doi/10.1145/3315508.3329973).
+17. Lei Wang, Yu Cheng, Yining Shi, et al. (2025). *TileLang: A Composable Tiled Programming Model for AI Systems*. arXiv: [2504.17577](https://arxiv.org/abs/2504.17577).
+18. Benjamin F. Spector, Simran Arora, Aaryan Singhal, et al. (2024). *ThunderKittens: Simple, Fast, and Adorable AI Kernels*. arXiv: [2410.20399](https://arxiv.org/abs/2410.20399).
+19. Triton Team. *Gluon: Introduction to Gluon*. [triton-lang.org](https://triton-lang.org/main/getting-started/tutorials/gluon/intro.html).
+20. Tianqi Chen, Thierry Moreau, Ziheng Jiang, et al. (2018). *TVM: An Automated End-to-End Optimizing Compiler for Deep Learning*. OSDI 2018. arXiv: [1802.04799](https://arxiv.org/abs/1802.04799).
+21. Lianmin Zheng, Chengfan Jia, Minmin Sun, et al. (2020). *Ansor: Generating High-Performance Tensor Programs for Deep Learning*. OSDI 2020. arXiv: [2006.06762](https://arxiv.org/abs/2006.06762).
+22. Chris Lattner, Mehdi Amini, Uday Bondhugula, et al. (2020). *MLIR: A Compiler Infrastructure for the End of Moore's Law*. arXiv: [2002.11054](https://arxiv.org/abs/2002.11054).
+23. Yuanzhong Xu, HyoukJoong Lee, Dehao Chen, et al. (2021). *GSPMD: General and Scalable Parallelization for ML Computation Graphs*. arXiv: [2105.04663](https://arxiv.org/abs/2105.04663).
+24. Zhihao Jia, Oded Padon, James Thomas, et al. (2019). *TASO: Optimizing Deep Learning Computation with Automatic Generation of Graph Substitutions*. SOSP 2019. [ACM Digital Library](https://dl.acm.org/doi/abs/10.1145/3341301.3359630).
+25. Yichen Yang, Phitchaya Mangpo Phothilimtha, Yisu Remy Wang, et al. (2021). *Equality Saturation for Tensor Graph Superoptimization*. arXiv: [2101.01332](https://arxiv.org/abs/2101.01332).
+26. Haojie Wang, Jidong Zhai, Mingyu Zheng, et al. (2021). *PET: Optimizing Tensor Programs with Partially Equivalent Transformations and Automated Corrections*. OSDI 2021. [USENIX](https://www.usenix.org/conference/osdi21/presentation/wang).
+27. PyTorch Team. *TorchInductor: A PyTorch-native Compiler with Define-by-Run IR and Symbolic Shapes*. [dev-discuss.pytorch.org](https://dev-discuss.pytorch.org/t/torchinductor-a-pytorch-native-compiler-with-define-by-run-ir-and-symbolic-shapes/747).
+28. NVIDIA. *TensorRT-LLM Performance Overview*. [nvidia.github.io](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html).
+29. DeepSeek-AI. *DeepSeek-V3/R1 Inference System Overview*. [GitHub](https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md).
+30. Anne Ouyang, Simon Guo, Simran Arora, et al. (2025). *KernelBench: Can LLMs Write Efficient GPU Kernels?* arXiv: [2502.10517](https://arxiv.org/abs/2502.10517).
+31. Jianling Li, Shangzhan Li, Zhenye Gao, et al. (2025). *TritonBench: Benchmarking Large Language Model Capabilities for Generating Triton Operators*. arXiv: [2502.14752](https://arxiv.org/abs/2502.14752).
+32. Carlo Baronio, Pietro Marsella, Ben Pan, Simon Guo, Silas Alberti (2025). *Kevin: Multi-Turn RL for Generating CUDA Kernels*. arXiv: [2507.11948](https://arxiv.org/abs/2507.11948).
+33. Sakana AI (2025). *The AI CUDA Engineer*. [sakana.ai](https://sakana.ai/ai-cuda-engineer/).
+34. Robert Tjarko Lange, Qi Sun, Aaditya Prasad, Maxence Faldor (2025). *Towards Robust Agentic CUDA Kernel Benchmarking, Verification, and Optimization*. arXiv: [2509.14279](https://arxiv.org/abs/2509.14279).
+35. Yang Yu, Peiyu Zang, Chi Hsu Tsai, et al. (2026). *Towards Automated Kernel Generation in the Era of LLMs*. arXiv: [2601.15727](https://arxiv.org/abs/2601.15727).
+36. François Costa, Charly Castes, Thomas Bourgeat, Azalia Mirhoseini (2026). *AI as a Compiler: Compiling Triton Kernels without the Triton Compiler*. arXiv: [2609.36800](https://arxiv.org/abs/2609.36800).
+37. Jinghao Wen, Ruixuan Wang, Xun Jiao (2026). *Deep Learning Compilers: Architecture, Optimization, and Empirical Characterization*. arXiv: [2611.04273](https://arxiv.org/abs/2611.04273).
+38. Samuel Williams, Andrew Waterman, David Patterson (2009). *Roofline: An Insightful Visual Performance Model for Multicore Architectures*. Communications of the ACM. [DOI](https://doi.org/10.1145/1498765.1498785).
+39. NVIDIA. *Nsight Compute Documentation*. [docs.nvidia.com/nsight-compute](https://docs.nvidia.com/nsight-compute/).
+40. Simon Boehm. *How to Optimize a CUDA Matmul Kernel for cuBLAS-like Performance: A Worklog*. [siboehm.com](https://siboehm.com/articles/22/CUDA-MMM).
+</References>

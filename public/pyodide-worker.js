@@ -49,7 +49,11 @@ if "matplotlib.pyplot" in _sys.modules:
     _imgs = []
     for _n in _plt.get_fignums():
         _buf = _io.BytesIO()
-        _plt.figure(_n).savefig(_buf, format="png", bbox_inches="tight", dpi=96)
+        _fig = _plt.figure(_n)
+        # 96 dpi 的高分屏会明显模糊：按图尺寸把输出控制在约 2400px 长边，
+        # 最高 240 dpi，避免固定低分辨率被浏览器放大。
+        _dpi = min(240, max(72, 2400 / max(_fig.get_figwidth(), _fig.get_figheight())))
+        _fig.savefig(_buf, format="png", bbox_inches="tight", dpi=_dpi)
         _imgs.append(_b64.b64encode(_buf.getvalue()).decode())
     _plt.close("all")
     _out = _json.dumps(_imgs)

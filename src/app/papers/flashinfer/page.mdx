@@ -1,0 +1,100 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# FlashInfer：面向 LLM Serving 的可定制 Attention Engine
+
+FlashInfer 是 2025 年 MLSys 的论文<Cite n={1} />，目标是做 LLM serving 场景下「**可定制、可复用、高性能**」的 attention engine。它不去定义一个新 attention 算法，而是把 LLM 推理中不断变化的 KV cache 布局、attention 变体和请求长度，统一到一套 **block-sparse 表示 + 可组合格式 + JIT kernel 模板 + 动态负载均衡调度** 里<Cite n={1} />。论文报告：相比 compiler backends，ITL 降低 **29–69%**；长上下文延迟降低 **28–30%**；并行生成场景提速 **13–17%**<Cite n={1} />。
+
+> 📌 前置：[FlashAttention](/papers/flash-attention) 解决「单次 attention 怎么少读写」；本文解决「大量请求、不同 KV 布局和 attention 变体下，kernel 怎么适配和调度」。KV cache 管理的系统背景见 [vLLM](/papers/vllm)。
+
+## 一、LLM Serving 的 Attention 为什么不能只靠一个固定 Kernel
+
+训练时的 attention 相对规整：固定 batch、固定序列长度、标准 causal mask。LLM serving 完全不同，论文把挑战归纳为三类<Cite n={1} />：
+
+1. **KV cache 存储异构**：vLLM 的 paged KV、SGLang 的 radix tree、共享前缀、稀疏 mask 各有不同内存布局<Cite n={[4,5]} />；传统 kernel 往往假设连续 KV，难以复用；
+2. **attention 变体快速增长**：causal、sliding window、ALiBi、Softcap、FlashSigmoid，以及 RoPE、归一化、投影融合等；为每种变体单独手写 CUDA kernel 不可持续；
+3. **动态请求负载**：batch 内 query 长度和 KV 长度各不相同，长 KV 还会造成 SM 负载不均；同时 serving 依赖 CUDA Graph，要求 kernel 的启动配置尽量静态。
+
+FlashInfer 的核心判断是：**不要为每个变体写一个固定 kernel，而是把 KV 表示、kernel 生成和运行时调度做成可组合的组件**<Cite n={1} />。
+
+## 二、统一 KV 表示：Block-Sparse 与可组合格式
+
+### 2.1 用一个 BSR 矩阵统一不同 KV 布局
+
+FlashInfer 用 **Block Compressed Sparse Row（BSR）** 表示逻辑 KV cache<Cite n={1} />：
+
+- 每个非零块的大小为 $(B_r, B_c)$；$B_r$ 对齐 query tile 大小，$B_c$ 对应 KV 的内存块/页大小；
+- **Page Table**、**Radix Tree**、**Sparse Mask** 都可以映射成同一个 block-sparse 矩阵：非连续页变成稀疏块；radix tree 的共享前缀变成共享块；树解码或稀疏注意力则是显式 mask<Cite n={1} />；
+- BSR 让块大小可以按应用需要调整，不必固定为 $(128,128)$；较小的 $B_c$ 也能通过 gather 到 shared memory 后使用 Tensor Core<Cite n={1} />。
+
+这样，attention kernel 只需要处理一种统一的稀疏格式，就能支持 paged、radix、shared-prefix、sparse attention 等多种 KV 形态<Cite n={1} />。
+
+### 2.2 可组合格式：共享前缀少读 KV
+
+对于共享前缀，多个 query 会读同一段 KV。FlashInfer 用 **composable formats** 把不同 query tile 的 KV 视图拆成多个块大小的组合：一部分块共享 prefix，一部分块是各自的后缀<Cite n={1} />。这样可以在 shared memory / register 里复用共享前缀的 KV，减少重复加载和计算<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-system.svg" alt="FlashInfer 系统设计：左侧把 Page Table、Radix Tree 和 Sparse Mask 统一映射为 Block-Sparse Matrix；右侧把 KV-Cache、Query 交给 JIT Compiler 和 Runtime Scheduler，生成 Attention Kernel 并输出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：FlashInfer 的系统设计：统一 block-sparse KV 表示 + 可组合格式，配合 JIT compiler 生成 attention 变体 kernel，并由 runtime scheduler 做负载均衡。</span>
+    <span className="figure-caption-source">图源：Ye et al., <em>FlashInfer</em>（arXiv:2501.01005）Figure 1</span>
+  </figcaption>
+</figure>
+
+## 三、JIT Compiler 与负载均衡调度
+
+### 3.1 可定制 attention 模板
+
+FlashInfer 把 attention kernel 写成 CUDA 模板，用户通过 **attention variant specification** 提供若干 functor<Cite n={1} />：
+
+- `QueryTransform` / `KeyTransform` / `ValueTransform`：在 attention 前对 Q/K/V 做变换；
+- `OutputTransform`：对输出做后处理；
+- `LogitsTransform` / `LogitsMask`：在 softmax 前修改或 mask logits。
+
+JIT 编译器把这些 functor 插入模板，生成 CUDA 代码，再通过 PyTorch JIT 编译并注册为 custom op<Cite n={1} />。这带来两个好处：
+
+- **融合**：RoPE、归一化、投影等可以融进 attention kernel，避免额外读写；
+- **可扩展**：新 attention 变体只需提供 functor，不必重写整套 kernel<Cite n={1} />。
+
+### 3.2 兼容 CUDA Graph 的动态调度
+
+不同请求的 query tile 和 KV 长度差异很大，直接按请求分配 CTA 会导致 SM 空闲。FlashInfer 的调度器<Cite n={1} />：
+
+- 把每个 query tile 的 KV 切成块，按 $cost(l_q, l_{kv}) = \alpha l_q + \beta l_{kv}$ 估算工作量；
+- 用优先队列/贪心算法把工作块分给负载最小的 CTA；
+- 长 KV 被拆成多个 partial attention，再用 **contraction kernel** 按 attention composition（LSE + output 的合并）聚合成最终输出；
+- 为保证确定性，不使用原子聚合，而用固定的合并顺序；attention 与 contraction 合并为 persistent kernel，grid size 固定，因此兼容 CUDA Graph<Cite n={1} />。
+
+调度计划每个生成步在 CPU 上计算一次，并复制到 GPU workspace；同一计划可复用于所有层，降低调度开销<Cite n={1} />。
+
+## 四、实验结果与定位
+
+论文在 NVIDIA A100 和 H100 上，用 SGLang、vLLM、MLC-Engine 等集成 FlashInfer 做端到端评测<Cite n={1} />。主要结果：
+
+- **端到端 serving**：相比 SGLang + Triton backend，ITL 降低 **29–69%**；在长上下文推理中延迟降低 **28–30%**；并行生成场景提速 **13–17%**<Cite n={1} />；
+- **kernel 层**：在 MHA/GQA、不同序列长度分布下，FlashInfer 的带宽和 FLOP 利用率高于 FlashAttention 基线<Cite n={1} />；
+- **工程集成**：已经被 vLLM、SGLang、MLC-Engine 等主流 serving 框架采用<Cite n={1} />。
+
+它的定位与 FlashAttention 系列是互补的<Cite n={[1,2,3,6]} />：
+
+- **FlashAttention** 关注单次 attention 的 IO-aware 融合和硬件利用率；
+- **FlashInfer** 关注「大量异构请求」下的 KV 格式、attention 变体生成和动态调度，是 kernel + compiler + runtime 的系统方案。
+
+## 小结
+
+FlashInfer 的贡献可以概括为「**把 attention 从固定算子变成可定制引擎**」：用 block-sparse 统一 KV 布局，用可组合格式处理共享前缀，用 JIT 模板支持 attention 变体，用负载均衡调度适配动态请求，并保证 CUDA Graph 兼容。它说明在 LLM serving 里，性能不只取决于单个 kernel 的 FLOPs，还取决于 **kernel 能否覆盖真实 workload 的多样性**。
+
+## 参考资料
+
+<References>
+1. Zihao Ye, Lequn Chen, Ruihang Lai, et al. (2025). *FlashInfer: Efficient and Customizable Attention Engine for LLM Inference Serving*. MLSys 2025, arXiv: [2501.01005](https://arxiv.org/abs/2501.01005). —— 本文主论文：统一 block-sparse KV 格式、可组合格式、JIT attention 模板与负载均衡调度。
+2. Tri Dao et al. (2022). *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness*. NeurIPS 2022, arXiv: [2205.14135](https://arxiv.org/abs/2205.14135). —— IO-aware attention kernel 基础，站内精读见 [FlashAttention](/papers/flash-attention)。
+3. Tri Dao (2023). *FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning*. arXiv: [2307.08691](https://arxiv.org/abs/2307.08691). —— FlashInfer 引用的 attention kernel 基线。
+4. Woosuk Kwon et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*. SOSP 2023, arXiv: [2309.06180](https://arxiv.org/abs/2309.06180). —— paged KV cache 与 serving 背景，站内精读见 [vLLM](/papers/vllm)。
+5. Lianmin Zheng et al. (2023). *SGLang: Efficient Execution of Structured Language Model Programs*. arXiv: [2312.07104](https://arxiv.org/abs/2312.07104). —— RadixAttention 与 SGLang serving 框架，FlashInfer 的集成对象之一。
+6. Jay Shah et al. (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv: [2407.08608](https://arxiv.org/abs/2407.08608). —— FlashInfer 支持的 Hopper attention 变体与 kernel 背景，站内精读见 [FlashAttention-3](/papers/flash-attention-3)。
+</References>

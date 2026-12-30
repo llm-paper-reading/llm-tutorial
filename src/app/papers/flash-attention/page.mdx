@@ -9,7 +9,7 @@ export const metadata = paperMetadata(paper);
 
 2022 年 5 月，Stanford 的 Tri Dao 等人发布 FlashAttention<Cite n={1} />——一篇不改注意力数学、只重组计算顺序的系统论文，后来成为现代 LLM 栈事实上的默认注意力实现。它回答了一个被近似注意力研究长期忽视的问题<Cite n={1} />：**GPU 上的注意力为什么慢**？答案不在 FLOPs，而在 IO：标准实现把 $N \times N$ 的中间矩阵写进显存（HBM）再读回来，而 HBM 带宽只有片上 SRAM 的约 1/10。FlashAttention 用 tiling + 在线 softmax + 反向重算三个手段，把 HBM 访问从 $\Theta(Nd + N^2)$ 压到 $\Theta(N^2d^2M^{-1})$，注意力部分最高提速 **7.6×**，内存随序列长度**线性**增长——并顺手证明了这是精确注意力的 IO 下界。
 
-> 📌 前置：建议先读 [Attention Is All You Need](/papers/attention-transformer)（注意力公式本体）；GQA / KV cache 的背景见 [Qwen2](/papers/qwen2) 与 [vLLM](/papers/vllm)；站内 [Llama 3](/papers/llama3) 的训练效率部分直接建立在它之上。
+> 📌 前置：GPU 存储层级与 Roofline 见 [GPU 基础](/tutorials/gpu-basics/)；建议先读 [Attention Is All You Need](/papers/attention-transformer)（注意力公式本体）；GQA / KV cache 的背景见 [Qwen2](/papers/qwen2) 与 [vLLM](/papers/vllm)；站内 [Llama 3](/papers/llama3) 的训练效率部分直接建立在它之上。
 
 ## 一、动机：近似注意力的墙钟悖论
 
@@ -21,6 +21,28 @@ export const metadata = paperMetadata(paper);
 
 ## 二、三个技术手段
 
+### 2.1 标准实现：Algorithm 0
+
+论文先用 Algorithm 0 描述标准 attention：它把 $S$、$P$ 两个 $N\times N$ 矩阵都写回 HBM，再分别读出来做下一步<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./alg-0-standard-attention.svg" alt="FlashAttention 论文 Algorithm 0：分块加载 Q/K 计算 S 并写回 HBM；读取 S 计算 softmax 写回 P；再加载 P/V 计算 O 并写回 HBM；最后返回 O" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：Algorithm 0：标准 attention 会物化 S、P 两个 N×N 矩阵，每一步都在 HBM 与计算之间反复读写。</span>
+    <span className="figure-caption-source">图源：Dao et al., <em>FlashAttention</em>（arXiv:2205.14135）Algorithm 0。</span>
+  </figcaption>
+</figure>
+
+标准实现的 HBM 访问账本可以直接看出来<Cite n={1} />：
+
+- 算 $S = QK^\top$：读 $Q, K$，写 $S$（$N^2$ 个元素）；
+- 算 $P = \mathrm{softmax}(S)$：读 $S$，写 $P$（$N^2$ 个元素）；
+- 算 $O = PV$：读 $P, V$，写 $O$。
+
+当 $N \gg d$（例如 GPT-2：$N=1024, d=64$），$S$ 和 $P$ 的 $N^2$ 读写会主导 HBM 访问，而 softmax、mask、dropout 这些 memory-bound 操作更难从算力提升中获益<Cite n={1} />。
+
+### 2.2 Tiling：把 softmax 变成可增量合并的统计量
+
 FlashAttention 的目标是**不把注意力矩阵写进 HBM**。两个拦路虎：softmax 归约需要整行输入；反向传播需要中间矩阵算梯度。两个都是老技术的新用法<Cite n={1} />：
 
 **手段一：tiling（分块）**。把 $Q, K, V$ 切成块，从 HBM 装进 SRAM，在片上算分块注意力，按正确的归一化因子缩放累加。关键在 softmax 的可分解性——把 $\mathrm{softmax}(x)$ 拆成行最大值 $m(x)$ 与指数和 $\ell(x)$ 两个统计量，两个统计量都能分块增量合并：
@@ -31,19 +53,106 @@ $$
 
 每处理一个 KV 块，更新 $(m, \ell)$ 并重缩放已累积的输出——数学上精确，$N \times N$ 矩阵永不物化。
 
+### 2.3 重算：反向传播不存 $S$ / $P$
+
 **手段二：重算（recomputation）**。反向传播传统上要读前向存的 $S, P$。FlashAttention 只存输出 $O$ 和统计量 $(m, \ell)$，反向时在 SRAM 内用 $Q, K, V$ 的块**重算** $S$ 与 $P$<Cite n={1} />。FLOPs 变多了，但 HBM 访问大幅变少——在 memory-bound 的场景，这笔交换稳赚。论文把它类比为「选择性梯度检查点」，区别是以前的所有实现都在用速度换内存，而这里**更快的同时更省**。
+
+反向传播还利用两个细节进一步省内存<Cite n={1} />：
+
+- 不保存 $O(N^2)$ 的 dropout mask，而是前向保存伪随机数生成器状态，反向时重新生成 mask；
+- softmax 梯度里的 $D_i = \sum_j P_{ij} dP_{ij}$ 不必显式对 $N$ 维的 $P_i$、$dP_i$ 归约，可以改写成 $D_i = dO_i^\top O_i$，只需要对 $d$ 维向量做点积；
+- 因此除了输入输出和 $O$、$m$、$\ell$ 之外，额外内存是 $O(N)$，而不是 $O(N^2)$<Cite n={1} />。
+
+### 2.4 Kernel 融合：把中间步骤留在片上
 
 **手段三：kernel 融合**。tiling 让全部步骤（矩阵乘、softmax、可选的 mask/dropout、再矩阵乘）在**一个 CUDA kernel** 内完成：输入从 HBM 读一次，输出写回一次，中间全在片上<Cite n={1} />。
 
 <figure className="my-6">
   <img src="./fig-1-tiling.svg" alt="FlashAttention 分块计算示意与加速比：左侧为 GPU 存储层级（HBM 1.5TB/s 与 SRAM 19TB/s），外层循环按块加载 K、V 到 SRAM，内层循环遍历 Q 块，分块计算注意力并直接写回输出，全程不物化 N×N 注意力矩阵（虚线框）；右侧为 GPT-2 上注意力运算相对 PyTorch 实现的加速，最高达 7.6 倍" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">FlashAttention 分块计算示意与加速比：左侧为 GPU 存储层级（HBM 1.5TB/s 与 SRAM 19TB/s），外层循环按块加载 K、V 到 SRAM，内层循环遍历 Q 块，分块计算注意力并直接写回输出，全程不物化 N×N 注意力矩阵（虚线框）；右侧为 GPT-2 上注意力运算相对 PyTorch 实现的加速，最高达 7.6 倍</span>
+    <span className="figure-caption-main">图 2：FlashAttention 分块计算示意与加速比：左侧为 GPU 存储层级（HBM 1.5TB/s 与 SRAM 19TB/s），外层循环按块加载 K、V 到 SRAM，内层循环遍历 Q 块，分块计算注意力并直接写回输出，全程不物化 N×N 注意力矩阵（虚线框）；右侧为 GPT-2 上注意力运算相对 PyTorch 实现的加速，最高达 7.6 倍</span>
     <span className="figure-caption-source">图源：Dao et al., <em>FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</em>（arXiv:2205.14135）Figure 1</span>
   </figcaption>
 </figure>
 
+### 2.5 Algorithm 1：前向传播的增量更新
+
+FlashAttention 的前向算法先把 $O=0$、$\ell=0$、$m=-\infty$ 放在 HBM；然后外层遍历 K/V 块 $j$，内层遍历 Q/O 块 $i$<Cite n={1} />。在每个 $(i,j)$ 块上：
+
+$$
+S_{ij} = Q_i K_j^\top,\qquad
+\tilde{m}_{ij} = \mathrm{rowmax}(S_{ij}),\qquad
+\tilde{P}_{ij} = \exp(S_{ij}-\tilde{m}_{ij}),\qquad
+\tilde{\ell}_{ij}=\mathrm{rowsum}(\tilde{P}_{ij})
+$$
+
+然后用旧的统计量更新 running max / sum，并重缩放输出<Cite n={1} />：
+
+$$
+m_i^{\mathrm{new}} = \max(m_i, \tilde{m}_{ij}),\qquad
+\ell_i^{\mathrm{new}} = e^{m_i-m_i^{\mathrm{new}}}\ell_i + e^{\tilde{m}_{ij}-m_i^{\mathrm{new}}}\tilde{\ell}_{ij}
+$$
+
+$$
+O_i^{\mathrm{new}} = \mathrm{diag}(\ell_i^{\mathrm{new}})^{-1}
+\left(\mathrm{diag}(\ell_i)e^{m_i-m_i^{\mathrm{new}}}O_i
++ e^{\tilde{m}_{ij}-m_i^{\mathrm{new}}}\tilde{P}_{ij}V_j\right)
+$$
+
+更新后的 $O_i$、$\ell_i$、$m_i$ 写回 HBM，继续下一个 $j$；所有块处理完就返回 $O$<Cite n={1} />。因为 $S_{ij}$、$\tilde{P}_{ij}$ 只存在于 SRAM，整个过程只物化 $O(N)$ 的统计量，不物化 $O(N^2)$ 的 $S$、$P$。论文 Theorem 1 给出的复杂度是：$O(N^2d)$ FLOPs、除输入输出外 $O(N)$ 额外内存<Cite n={1} />。
+
+### 2.6 工程视角：Hugging Face TGI 文档
+
+**工程视角：Hugging Face TGI 的概念文档**也把 FlashAttention 概括为“Q/K/V 只读一次、把 attention 的多个步骤融合、最后写回”<Cite n={6} />。标准 attention 的实现会在每个 attention step 把 Q/K/V 从 HBM 搬到片上 SRAM、算一步、再写回 HBM，然后重复；FlashAttention 则把 attention 的多个操作融合进一个 kernel，Q/K/V 从 HBM 读一次，中间结果尽量留在 SRAM，最后只写回输出<Cite n={6} />。TGI 文档同时说明 FlashAttention 已集成到 TGI，可用于受支持的模型（模型支持列表里可查带 `flash` 前缀的条目）<Cite n={6} />。
+
+<figure className="my-6">
+  <img src="./fig-tgi-standard-vs-flash.svg" alt="标准 Attention 与 FlashAttention 的 HBM / SRAM 访问对比：左侧标准实现反复 Load Q/K、Write S、Load S、Write P、Load P/V、Write O；右侧 FlashAttention 把 K/V 与 Q/O/l/m 分块加载到片上，融合 QK、online softmax 和 PV，只写回 O 与统计量" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 3：标准 Attention 与 FlashAttention 的 HBM / SRAM 访问对比：左侧每个阶段都在 HBM 与计算之间来回读写；右侧 FlashAttention 分块加载 K/V 与 Q/O/统计量，一次融合计算并写回 O 和累计统计量。</span>
+    <span className="figure-caption-source">图源：根据 Hugging Face Text Generation Inference 文档中的 Flash Attention 示意图重绘<Cite n={6} />。</span>
+  </figcaption>
+</figure>
+
 ## 三、IO 复杂度：理论极限在哪
+
+### 3.1 分块大小 $(B_r, B_c)$ 的推导
+
+FlashAttention 的 tile 大小不是拍脑袋定的，而是由片上 SRAM 容量 $M$ 和 head dim $d$ 约束出来<Cite n={1} />。
+
+在每个内层迭代里，片上需要同时放<Cite n={1} />：
+
+- 一个 K tile 和一个 V tile：各 $B_c \times d$；
+- 一个 Q tile 和一个 O tile：各 $B_r \times d$；
+- attention 分数 tile $S_{ij}$（以及 softmax 后的 $P_{ij}$）：$B_r \times B_c$；
+- 以及 $m_i$、$\ell_i$ 等行统计量。
+
+为了让这些块能放进 SRAM，需要满足<Cite n={1} />：
+
+$$
+B_c d = O(M),\qquad
+B_r d = O(M),\qquad
+B_r B_c = O(M)
+$$
+
+由此得到：
+
+$$
+B_c = O\left(\frac{M}{d}\right),\qquad
+B_r = O\left(\min\left(\frac{M}{d}, d\right)\right)
+$$
+
+直观理解是：$B_c$ 可以随 SRAM 增大而变长；而 $B_r$ 同时受 $B_r d$ 和 $B_r B_c$ 约束，最大到 $d$（head dimension）附近。
+
+论文 Algorithm 1 给出的具体选择是<Cite n={1} />：
+
+$$
+B_c = \left\lceil \frac{M}{4d} \right\rceil,\qquad
+B_r = \min\left(\left\lceil \frac{M}{4d} \right\rceil, d\right)
+$$
+
+其中 $4$ 是常数安全系数，用来给 Q/O/K/V tile、$S/P$ 和统计量留余量；论文证明只用 $\Theta(\cdot)$ 表达，具体常数会随 dtype、pipeline、缓冲区和实现调整<Cite n={1} />。
+
+粗略代入 A100 的数字：每个 SM 的 shared memory 最高约 164KB；如果按 FP16（2 bytes/element）估算，可支配元素数 $M \approx 164\text{KB}/2 \approx 82\text{K}$。取 $d=64$ 时，$M/(4d)\approx 328$，于是 $B_c\approx 328$、$B_r=64$；取 $d=128$ 时，$B_c\approx 160$、$B_r=128$。这只是公式量级；实际 kernel 还会结合双缓冲、多级流水、寄存器用量和 occupancy 调整，不会机械地取整到某个固定值。
 
 论文的定理给了精确的账本<Cite n={1} />：
 
@@ -55,12 +164,32 @@ $$
 
 典型取值 $d = 64$–$128$、$M \approx 100\mathrm{KB}$：$d^2$ 远小于 $M$，FlashAttention 的 HBM 访问少一个数量级（实测最高 9×）。更硬核的是**下界证明**：不存在任何精确注意力算法能在所有 SRAM 大小 $M \in [d, Nd]$ 上做到 $o(N^2d^2M^{-1})$——FlashAttention 已经是精确注意力的 IO 理论极限<Cite n={1} />。
 
+### 3.2 IO 复杂度怎么推出来
+
+证明的思路很简洁<Cite n={1} />：
+
+- FlashAttention 把每个 K/V 元素从 HBM 加载一次；
+- 对于每个 K/V 块，遍历所有 Q/O 块，因此 Q/O 会被读 $T_c = N/B_c$ 遍；
+- 总 HBM 访问量为 $\Theta(Nd T_c) = \Theta(Nd \cdot N/B_c) = \Theta(N^2d^2M^{-1})$（这里用 $B_c=\Theta(M/d)$）。
+
+下界证明则用反证：若某算法对所有 $M$ 都做到 $o(N^2d^2M^{-1})$，取 $M=\Theta(Nd)$ 时就会得到 $o(Nd)$ 次 HBM 访问；但输入 Q/K/V 和输出 O 本身各有 $Nd$ 个元素，至少必须读写 $\Omega(Nd)$，矛盾<Cite n={1} />。
+
+论文的 Figure 2 用 GPT-2 medium（seq length 1024、head dim 64、16 heads、batch 64、A100）直接验证了「HBM 访问比 FLOPs 更决定耗时」<Cite n={1} />：
+
+| 指标 | 标准 Attention | FlashAttention |
+|---|---:|---:|
+| GFLOPs | 66.6 | 75.2 |
+| HBM R/W (GB) | 40.3 | **4.4** |
+| Runtime (ms) | 41.7 | **7.3** |
+
+FlashAttention 的 FLOPs 反而更高（因为反向重算），但 HBM 访问从 40.3GB 降到 4.4GB，运行时间从 41.7ms 降到 7.3ms。
+
 实验同时验证了「HBM 访问决定耗时」这个前提：固定其他条件只调块大小，访问越少耗时越低，直到块大到 SRAM 放不下或瓶颈转移到计算上：
 
 <figure className="my-6">
   <img src="./fig-2-hbm.svg" alt="FlashAttention 的 HBM 访问与运行时关系三图：左为 GPT-2 medium 前向+反向的耗时与 HBM 访问量对比（FlashAttention FLOPs 更多但 HBM 访问远少，运行更快）；中为块大小对前向耗时的影响（块越大访问越少越快，超过 256 后受其他因素限制）；右为块稀疏版随稀疏度等比提速" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">FlashAttention 的 HBM 访问与运行时关系三图：左为 GPT-2 medium 前向+反向的耗时与 HBM 访问量对比（FlashAttention FLOPs 更多但 HBM 访问远少，运行更快）；中为块大小对前向耗时的影响（块越大访问越少越快，超过 256 后受其他因素限制）；右为块稀疏版随稀疏度等比提速</span>
+    <span className="figure-caption-main">图 4：FlashAttention 的 HBM 访问与运行时关系三图：左为 GPT-2 medium 前向+反向的耗时与 HBM 访问量对比（FlashAttention FLOPs 更多但 HBM 访问远少，运行更快）；中为块大小对前向耗时的影响（块越大访问越少越快，超过 256 后受其他因素限制）；右为块稀疏版随稀疏度等比提速</span>
     <span className="figure-caption-source">图源：Dao et al., <em>FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness</em>（arXiv:2205.14135）Figure 2</span>
   </figcaption>
 </figure>
@@ -75,9 +204,57 @@ $$
 
 第三层最有深意：系统优化不只省钱，它**解锁了以前训不了的模型能力**——这个「快 → 长 → 强」的传导链，是后来 128K 长上下文竞赛的物理基础。
 
+### 4.1 训练速度：BERT、GPT-2 与 LRA
+
+**BERT-large**：论文在与 MLPerf 1.1 相同的初始化下训练到 masked LM 72.0% 目标精度，8×A100 上平均 10 次<Cite n={1} />：
+
+| 实现 | 训练时间（分钟） |
+|---|---:|
+| NVIDIA MLPerf 1.1 | 20.0 ± 1.5 |
+| **FlashAttention** | **17.4 ± 1.4** |
+
+约 **15%** 加速<Cite n={1} />。
+
+**GPT-2 small / medium**（OpenWebText，8×A100）<Cite n={1} />：
+
+| 模型 | 实现 | PPL | 训练时间（加速） |
+|---|---|---:|---:|
+| GPT-2 small | HuggingFace | 18.2 | 9.5 天（1.0×） |
+| GPT-2 small | Megatron-LM | 18.2 | 4.7 天（2.0×） |
+| GPT-2 small | **FlashAttention** | 18.2 | **2.7 天（3.5×）** |
+| GPT-2 medium | HuggingFace | 14.2 | 21.0 天（1.0×） |
+| GPT-2 medium | Megatron-LM | 14.3 | 11.5 天（1.8×） |
+| GPT-2 medium | **FlashAttention** | 14.3 | **6.9 天（3.0×）** |
+
+**Long-Range Arena（LRA，序列 1K–4K）**：FlashAttention 平均分 59.8、**2.4×** 加速；block-sparse 版平均 59.6、**2.8×** 加速，且快于测试的近似注意力基线<Cite n={1} />。
+
+### 4.2 长上下文带来的模型质量
+
+- **GPT-2 small 4K 上下文**：FlashAttention 训练 4K 上下文只需 **3.6 天**、PPL **17.5**；Megatron 训练 1K 上下文需 4.7 天、PPL 18.2——上下文长 4 倍，训练还快约 30%，PPL 好 0.7<Cite n={1} />。
+- **长文档分类**：MIMIC-III 从 512 token 的 52.8 micro-F1 提升到 16K 的 57.1（+4.3）；ECtHR 从 512 的 72.2 提升到 8K 的 80.7（+8.5）<Cite n={1} />。
+- **Path-X / Path-256**：FlashAttention 在 Path-X（16K）上达到 **61.4%**；block-sparse 版在 Path-256（64K）上达到 **63.1%**——这是 Transformer 首次在这类任务上超过随机水平<Cite n={1} />。
+- **Attention benchmark**：在 A100 40GB、带 dropout 和 padding mask 的条件下，FlashAttention 在常见序列长度（≤2K）上比 PyTorch attention 最快 **3×**，内存随序列长度线性增长；相对精确 attention 基线最多 **20×** 更省内存，在 64K 时仍比 Linformer 省约 2×<Cite n={1} />。
+
 ## 五、block-sparse：原语的复用价值
 
-把算法 1 里跳过 mask 为零的块，就得到 block-sparse FlashAttention：IO 复杂度按非零比例 $s$ 直接打折，比密集版再快 2–4×，序列可到 64K；LRA 上 2.8× 加速且精度不降<Cite n={1} />。这一节的意义在于展示 FlashAttention 是**可组合的原语**：近似注意力的正确姿势是先解决 IO 开销，再叠加稀疏/低秩——反过来的方案（先近似、不管 IO）正是此前工作 wall-clock 不提速的原因。
+论文进一步把注意力 mask 限制成**块稀疏形式**：给定块大小 $B_r, B_c$，mask 是 $N/B_r \times N/B_c$ 的 0/1 矩阵，注意力计算只访问非零块<Cite n={1} />。算法与 Algorithm 1 相同，只是跳过 mask 为零的块。
+
+- IO 复杂度变为 $\Theta(Nd + N^2d^2M^{-1}s)$，其中 $s$ 是非零块比例<Cite n={1} />；
+- 跳过零块直接减少 HBM 访问，实测比 dense FlashAttention 快 **2–4×**，序列长度可到 64K<Cite n={1} />；
+- 在 LRA 上取得 **2.8×** 加速且精度与标准 attention 持平；在 Path-256（64K）上达到 **63.1%**，首次让 Transformer 在这类超长序列任务上超过随机水平<Cite n={1} />；
+- 因为 mask 是块级别的，稀疏模式可以与 Tensor Core 的 block 计算对齐，避免不规则稀疏带来的访存和调度开销<Cite n={1} />。
+
+这一节的意义在于展示 FlashAttention 是**可组合的原语**：近似注意力的正确姿势是先解决 IO 开销，再叠加稀疏 / 低秩——反过来的方案（先近似、不管 IO）正是此前工作 wall-clock 不提速的原因。
+
+## 六、局限与后续影响
+
+论文也明确讨论了几个限制<Cite n={1} />：
+
+1. **需要为新的 attention 变体手写 CUDA kernel**：每换一种 mask / dropout / attention 结构，都要重新写低层 kernel，工程成本高，而且实现不一定能跨 GPU 架构迁移；作者希望未来有类似 Halide 的高层语言，把 attention 算法编译成 IO-aware CUDA 实现。
+2. **IO-aware 可以扩展到 attention 之外**：论文认为每一层神经网络都涉及 HBM 访问，IO-aware 思想可以推广到其他模块。
+3. **多 GPU 的 IO 分析**：单 GPU 上 FlashAttention 已接近常数因子最优；多 GPU 还要把 GPU 之间的数据传输纳入 IO 账本。
+
+从影响看，FlashAttention 不只提供了一个更快的 attention kernel，还确立了「先看 HBM 访问，再看 FLOPs」的 kernel 设计范式；后续 FlashAttention-2 继续优化并行度和工作划分，[FlashAttention-3](/papers/flash-attention-3/) 则把 Hopper 的 TMA、WGMMA、warp specialization 和 FP8 引入 attention。
 
 ## 小结
 
@@ -91,4 +268,5 @@ FlashAttention 的方法论遗产可以压缩成三句话：**先测瓶颈再优
 3. Tri Dao (2023). *FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning*. arXiv: [2307.08691](https://arxiv.org/abs/2307.08691). —— 并行度与占用率优化的续作。
 4. Woosuk Kwon et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*（vLLM）. SOSP 2023, arXiv: [2309.06180](https://arxiv.org/abs/2309.06180). —— KV cache 的另一侧优化（显存管理而非 kernel 内 IO），站内精读见 [vLLM](/papers/vllm)。
 5. Llama Team, AI @ Meta (2024). *The Llama 3 Herd of Models*. arXiv: [2407.21783](https://arxiv.org/abs/2407.21783). —— 大规模训练中 FlashAttention 类 kernel 的实际应用场景，站内精读见 [Llama 3](/papers/llama3)。
+6. Hugging Face. *Flash Attention*. Text Generation Inference Documentation. [huggingface.co/docs/text-generation-inference/en/conceptual/flash_attention](https://huggingface.co/docs/text-generation-inference/en/conceptual/flash_attention). —— TGI 对标准 attention 重复 HBM↔SRAM 读写与 FlashAttention 融合操作的工程概括，以及受支持模型列表的说明。
 </References>

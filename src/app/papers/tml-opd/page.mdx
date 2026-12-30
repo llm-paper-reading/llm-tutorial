@@ -65,7 +65,7 @@ training_client.forward_backward(trajectories, loss_fn="importance_sampling")
 <figure className="my-6">
   <img src="./fig-opd-loop.svg" alt="Thinking Machines OPD 训练循环：学生 rollout 并记录 sampled logprob，老师对同一轨迹计算 logprob，两者差值形成逐 token advantage，再用 RL 风格的 importance-sampling loss 更新学生" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Thinking Machines OPD 训练循环：学生 rollout 并记录 sampled logprob，老师对同一轨迹计算 logprob，两者差值形成逐 token advantage，再用 RL 风格的 importance-sampling loss 更新学生</span>
+    <span className="figure-caption-main">图 1：Thinking Machines OPD 训练循环：学生 rollout 并记录 sampled logprob，老师对同一轨迹计算 logprob，两者差值形成逐 token advantage，再用 RL 风格的 importance-sampling loss 更新学生</span>
     <span className="figure-caption-source">图源：根据 Thinking Machines Lab, <em>On-Policy Distillation</em> 博客算法流程重绘</span>
   </figcaption>
 </figure>

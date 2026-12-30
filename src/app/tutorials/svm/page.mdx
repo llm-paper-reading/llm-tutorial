@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("svm");
 
 > 与其在两类中间随便画条线，不如画一条「街道」最宽的线：街道越宽，对新样本越有容错，泛化越好。
 
-## 核心思想：最大间隔
+## 一、核心思想：最大间隔
 
 SVM 要找的分隔线（高维里叫**超平面**）满足：到两类最近样本的距离（**间隔 margin**）最大。而**决定这条线的，只有那几个「贴着街道边」的点** —— 它们叫**支持向量（Support Vectors）**，其余点再多、离得再远，挪动也不影响边界。
 
@@ -47,14 +47,14 @@ for epoch in range(轮数):
 <figure className="my-6">
   <img src="./optimal-hyperplane.png" alt="二维空间中的可分问题：两类样本点（叉与圆圈）被最优分隔超平面分开，两侧斜线标出最大间隔边界，灰色方块标记出撑起间隔的支持向量" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">二维空间中的可分问题：两类样本点（叉与圆圈）被最优分隔超平面分开，两侧斜线标出最大间隔边界，灰色方块标记出撑起间隔的支持向量</span>
+    <span className="figure-caption-main">图 1：二维空间中的可分问题：两类样本点（叉与圆圈）被最优分隔超平面分开，两侧斜线标出最大间隔边界，灰色方块标记出撑起间隔的支持向量</span>
     <span className="figure-caption-source">图源：Corinna Cortes &amp; Vladimir Vapnik, <em>Support-Vector Networks</em>(Machine Learning, 1995)Figure 2</span>
   </figcaption>
 </figure>
 
 > 💡 `scikit-learn` 的 `SVC` 解的是对偶问题（SMO 算法），还能通过**核技巧**处理非线性——但「最大间隔 = 最小化 ‖w‖² + hinge 惩罚」这个核心目标是一致的。
 
-## 用 scikit-learn 实现
+## 二、用 scikit-learn 实现
 
 `sklearn` 里 SVM 就是 `SVC`。训练后能直接读出支持向量：
 
@@ -79,7 +79,7 @@ print("\\n支持向量个数:", len(clf.support_vectors_), "/ 总样本", len(X)
 print("预测 [5, 5]:", "B 类" if clf.predict([[5, 5]])[0] else "A 类")
 `} />
 
-## 核技巧：搞定非线性
+## 三、核技巧：搞定非线性
 
 如果数据像[神经网络](/tutorials/neural-network)那篇的月牙一样**线性不可分**呢？SVM 的杀手锏是**核技巧（Kernel Trick）**：把数据映射到更高维空间，在那里用超平面切开，回到原空间就成了曲线边界 —— 而且**不用真的算高维坐标**，核函数直接给出内积。
 
@@ -115,25 +115,25 @@ plt.show()
 <figure className="my-6">
   <img src="./kernel-boundaries.png" alt="多个平面上的图案分类示例：黑白两类点组成不同形状，二阶多项式核的支持向量机在每个图案上学出贴合类边界的曲线决策规则，支持向量用双圈标出，错误用叉标出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">多个平面上的图案分类示例：黑白两类点组成不同形状，二阶多项式核的支持向量机在每个图案上学出贴合类边界的曲线决策规则，支持向量用双圈标出，错误用叉标出</span>
+    <span className="figure-caption-main">图 2：多个平面上的图案分类示例：黑白两类点组成不同形状，二阶多项式核的支持向量机在每个图案上学出贴合类边界的曲线决策规则，支持向量用双圈标出，错误用叉标出</span>
     <span className="figure-caption-source">图源：Corinna Cortes &amp; Vladimir Vapnik, <em>Support-Vector Networks</em>(Machine Learning, 1995)Figure 5</span>
   </figcaption>
 </figure>
 
-## 关键超参数：C 与 gamma
+## 四、关键超参数：C 与 gamma
 
 - **C（惩罚强度）**：容忍多少分类错误.C 大 → 尽量不犯错（间隔窄,易过拟合）;C 小 → 允许一些错（间隔宽,更稳健）.本质是[正则化](/tutorials/overfitting-regularization)
 - **gamma（仅 RBF 核）**：单个样本影响范围.gamma 大 → 边界更弯曲、更贴数据（易过拟合）;gamma 小 → 更平滑
 - 二者通常用[交叉验证](/tutorials/cross-validation) + 网格搜索一起调
 
-## 典型应用场景
+## 五、典型应用场景
 
 - **文本分类 / 情感分析**：高维稀疏特征下 SVM 表现优异（曾是垃圾邮件、新闻分类的主力）
 - **图像分类（中小规模）**：深度学习普及前,SVM + 手工特征是主流
 - **生物信息学**：基因表达数据「特征多、样本少」,正是 SVM 擅长的场景
 - **人脸检测**：早期经典人脸检测器用 SVM 做分类
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：SVM 和逻辑回归怎么选？**
 都学线性边界。SVM 关注**间隔最大化**、只由支持向量决定，对高维/小样本更稳健；逻辑回归给出**概率**、更易解释、大数据下更快。特征多样本少偏 SVM，要概率或超大数据偏逻辑回归。
@@ -150,7 +150,7 @@ plt.show()
 **Q：SVM 适合超大数据集吗？**
 不太适合。训练复杂度大致在样本数的平方到立方之间，几十万样本以上会很慢。这类场景常改用线性 SVM(`LinearSVC`)、逻辑回归 + SGD，或直接上深度学习。
 
-## 动手作业
+## 七、动手作业
 
 1. **验证支持向量**：训练线性 SVM 后，把一个**非支持向量**的点坐标改一改重新训练，确认决策边界几乎不变；再挪一个支持向量，看边界如何变化。
 2. **调 C**：在月牙数据上把 `C` 从 `0.01` 调到 `100`，用 matplotlib 观察决策边界从平滑到过拟合的变化。
@@ -158,7 +158,7 @@ plt.show()
 4. **网格搜索**：用 `GridSearchCV` 同时搜索 `C` 和 `gamma` 的最佳组合（呼应交叉验证一章）。
 5. **思考题**：为什么「最大化间隔」有助于泛化？从「街道越宽，新样本越不容易落到错误一侧」的角度解释。
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内教程**：[逻辑回归](/tutorials/logistic-regression) —— 同为线性分类器：一个最大化间隔、一个最大化似然，目标函数不同，边界都是直线
 - **站内教程**：[决策树](/tutorials/decision-tree) —— 与 SVM 相对的另一极：无需标准化、边界是阶梯而非直线/曲面

@@ -1,0 +1,124 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# FlashAttention-3：Hopper 上的异步与低精度注意力
+
+FlashAttention-3 是 FlashAttention 系列的第三代工作<Cite n={1} />。它没有改变注意力的数学定义，而是针对 NVIDIA Hopper H100 的硬件特性重构了 kernel：用 **warp specialization** 让数据搬运和计算并行，用 **pingpong 调度** 让两个 warpgroup 的 GEMM 与 softmax 交叠，再用 **块量化 + 非相干处理** 把 FP8 的精度损失压下来。FP16 下最高达到 **740 TFLOPs/s（约 75% 利用率）**，较 FlashAttention-2 提速 **1.5–2.0×**；FP8 下接近 **1.2 PFLOPs/s**，数值误差比 per-tensor FP8 基线低 **2.6×**<Cite n={1} />。
+
+> 📌 前置：GPU 存储层级、warp / Tensor Core 与 Roofline 见 [GPU 基础](/tutorials/gpu-basics/)；先读站内 [FlashAttention](/papers/flash-attention)，理解 tiling、在线 softmax 和 IO 复杂度；本文重点回答「到了 Hopper，为什么还需要重写一版」。
+
+## 一、为什么 FlashAttention-2 在 H100 上只有 35% 利用率
+
+FlashAttention-2 已经把注意力拆成 Q 块并沿序列长度并行，但在 H100 上仍只有约 **35%** 的利用率，而优化过的 GEMM kernel 可以到 **80–90%**<Cite n={[1,3]} />。差距来自两个层面：
+
+1. **没有用 Hopper 专属原语**：实现仍主要使用 Ampere 时代的指令，没有充分利用 TMA（Tensor Memory Accelerator）和 WGMMA（warpgroup-wide matrix multiply）；
+2. **算法仍是同步模型**：没有显式利用 Tensor Core、TMA 与 CUDA core 之间的异步性，也没有把 FP8 纳入算法设计<Cite n={1} />。
+
+Hopper 的存储层级和异步能力是关键背景<Cite n={1} />：
+
+| 层级 | 并行粒度 | 容量与带宽（H100 SXM5） |
+|---|---|---|
+| HBM / GMEM | Grid | 80 GiB，约 3.35 TB/s |
+| L2 | Threadblock Cluster | 50 MiB，约 12 TB/s |
+| Shared Memory | CTA | 228 KiB / SM，整卡约 31 TB/s |
+| Register File | Thread | 256 KiB / SM |
+
+Hopper 还提供了两个改变 kernel 写法的硬件能力<Cite n={1} />：
+
+- **TMA**：专用异步内存拷贝单元，可以在 HBM 与 shared memory 之间搬运 tile，不占用 CUDA core；
+- **WGMMA**：异步的 warpgroup 级 Tensor Core 指令，可以直接从 shared memory 读取操作数，并支持 FP8 Tensor Core（吞吐是 FP16/BF16 的 2×）<Cite n={1} />。
+
+同时，非矩阵乘操作的吞吐远低于矩阵乘：H100 的 FP16 GEMM 峰值约 989 TFLOPs，而指数等特殊函数只有约 3.9 TFLOPs；在 head dim 128 的 attention 里，softmax 的指数运算可能占到与 GEMM 相当的 cycle 比例<Cite n={1} />。**把 softmax 和 GEMM 重叠起来，是 FA3 的核心动机之一。**
+
+## 二、Warp Specialization 与 Pingpong 调度
+
+### 2.1 Producer / Consumer 分工
+
+FlashAttention-3 把一个 CTA 内的 warp 分成两类角色<Cite n={1} />：
+
+- **Producer warpgroup**：只负责发起 TMA 加载，把 Q、K、V 的 tile 搬进 shared memory；
+- **Consumer warpgroup**：只负责执行 WGMMA 和 softmax 更新，计算输出 tile。
+
+两者通过一个 **s-stage 环形 shared memory buffer** 和 barrier 同步：producer 等某个 stage 被消费后写入下一块 K/V；consumer 等数据就绪后计算并释放 stage<Cite n={1} />。这种 producer-consumer 分离让 TMA 的加载延迟可以被计算隐藏。
+
+Hopper 还支持通过 `setmaxnreg` 在 warpgroup 之间动态重分配寄存器：做 MMA 的 consumer 获得更多寄存器，只发 TMA 的 producer 释放寄存器<Cite n={1} />。FA3 的实现使用 CUTLASS 提供的 WGMMA、TMA 等原语<Cite n={[1,4]} />。
+
+### 2.2 Pingpong：让两个 warpgroup 交替跑 GEMM 和 softmax
+
+只有 producer/consumer 分工还不够：consumer 内部仍然是「GEMM → softmax → GEMM」的依赖链。FA3 使用 **pingpong scheduling**：两个 consumer warpgroup 交替执行，让一个 warpgroup 的 softmax 与另一个 warpgroup 的 GEMM 在时间上重叠<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-1-pingpong.svg" alt="FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，Warpgroup 1 的 softmax 与 Warpgroup 2 的 GEMM 在时间轴上重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：Pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，使一方的 softmax 与另一方的 GEMM 重叠，隐藏非矩阵乘单元的低吞吐。</span>
+    <span className="figure-caption-source">图源：Shah et al., <em>FlashAttention-3</em>（arXiv:2407.08608）Figure 1</span>
+  </figcaption>
+</figure>
+
+在此基础上，FA3 把一次迭代拆成 **2-stage WGMMA-softmax pipeline**：第一个 WGMMA（$QK^\top$）完成后，softmax 与下一个 WGMMA（$PV$）可以交叠执行<Cite n={1} />。论文还讨论了 3-stage 变体，但需要更多寄存器，tile size 与 pipeline depth 的权衡更复杂<Cite n={1} />。
+
+## 三、FP8：布局约束与精度修正
+
+### 3.1 FP8 WGMMA 的布局坑
+
+FP8 WGMMA 对操作数布局有额外限制：FP16 WGMMA 同时支持 mn-major 和 k-major，而 FP8 WGMMA 只支持 k-major；并且 FP32 accumulator 的寄存器布局与下一段 GEMM 的 FP8 操作数布局不一致<Cite n={1} />。
+
+FA3 的处理包括<Cite n={1} />：
+
+- 对 V tile 在 kernel 内做转置（利用 `ldmatrix` / `stmatrix`），避免在 GMEM 里单独做 transpose kernel；
+- 用 byte permute 调整第一个 WGMMA accumulator 的寄存器顺序，使它匹配第二个 WGMMA 的操作数布局。
+
+这些改动让两个 GEMM 可以在同一个 FP8 kernel 里衔接起来。
+
+### 3.2 块量化 + 非相干处理
+
+FP8（e4m3）只有 3 位尾数、4 位指数，且 LLM 的 Q/K/V 常有离群值，per-tensor scaling 误差较大<Cite n={1} />。FA3 用两种手段降低误差：
+
+1. **块量化（block quantization）**：每个 $B_r \times d$ 或 $B_c \times d$ 的块保留一个 scaling scalar，而不是整个 tensor 共用一个 scalar；由于 attention 本来就是按块计算，块 scaling 可以无额外计算地并入 softmax rescaling<Cite n={1} />。
+2. **非相干处理（incoherent processing）**：在量化前把 Q、K 乘以一个随机正交矩阵 $M$（实际用随机 $\pm 1$ 对角矩阵与 Hadamard 矩阵的乘积），使 $(QM)(KM)^\top = QK^\top$，从而把离群值「摊平」到各个维度；Hadamard 变换可在 $O(d\log d)$ 内完成，并可融合进 rotary embedding<Cite n={1} />。
+
+论文报告，这两项技术把 FP8 attention 的 RMSE 从 per-tensor FP8 基线的 **2.4e-2** 降到 **9.1e-3**，误差降低 **2.6×**<Cite n={1} />。
+
+## 四、性能与消融
+
+FA3 在 H100 80GB SXM5 上，batch 取到总 token 数约 16K，序列长度覆盖 512–16K，head dim 取 64 / 128 / 256<Cite n={1} />。主要结果：
+
+- FP16/BF16 前向相对 FlashAttention-2 提速 **1.5–2.0×**，反向提速 **1.5–1.75×**；相对标准 attention 实现最高 **3–16×**<Cite n={1} />；
+- 中长序列（1K 以上）时，FA3 在前向速度上甚至超过 NVIDIA 闭源的 cuDNN H100 attention 实现<Cite n={1} />；
+- FP16 峰值达到 **740 TFLOPs/s**，约为 H100 理论峰值的 **75%**；FP8 峰值接近 **1.2 PFLOPs/s**<Cite n={1} />；
+- 2-stage pipeline + warp specialization 的消融：从 **570 TFLOPs/s** 提升到 **661 TFLOPs/s**<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-benchmark.svg" alt="FlashAttention-3 在 H100 上的前向速度：FP16/BF16 下与标准 attention、FlashAttention-2、Triton 和 cuDNN 在 head dim 64/128/256、有无 causal mask 下的对比；FA3 在多数设置下领先，峰值约 740 TFLOPs/s" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：H100 上的 FP16/BF16 attention 前向速度：FA3 在不同 head dim、序列长度和 causal mask 设置下对比 FlashAttention-2、Triton、cuDNN 与标准实现。</span>
+    <span className="figure-caption-source">图源：Shah et al., <em>FlashAttention-3</em>（arXiv:2407.08608）Figure 5</span>
+  </figcaption>
+</figure>
+
+## 五、谱系与局限
+
+FlashAttention 系列的演进可以概括为<Cite n={[1,2,3]} />：
+
+- **FlashAttention**：提出 IO-aware 的 tiling + 在线 softmax + 反向重算，解决「不物化 $N\times N$ 矩阵」；
+- **FlashAttention-2**：改进并行度与工作划分，减少非矩阵乘 FLOP，让更多硬件单元参与；
+- **FlashAttention-3**：把 Hopper 的异步性（TMA / WGMMA / warp specialization）和 FP8 低精度纳入算法，追求更高的 Tensor Core 利用率。
+
+局限方面，作者自己指出：当时主要优化训练/前向场景，**LLM 推理**、persistent kernel 与 FP8 kernel 的深度结合仍待展开，低精度 attention 对大规模训练的影响也需要进一步验证<Cite n={1} />。此外，FA3 的许多优化依赖 Hopper 特性；这也解释了后续为什么会出现面向 Blackwell 的 FlashAttention-4 等新工作。
+
+## 小结
+
+FlashAttention-3 的核心不是「又换了一种 attention 算法」，而是**让算法适配硬件的执行模型**：把 producer 和 consumer 拆开，把 GEMM 和 softmax 交叠，把 FP8 的布局约束与量化误差当作算法的一部分处理。它把 attention kernel 从「尽量减少 HBM 访问」推进到「尽量让 Tensor Core、TMA 和 CUDA core 同时工作」——这是 Hopper 时代 kernel 优化的重要范式。
+
+## 参考资料
+
+<References>
+1. Jay Shah, Ganesh Bikshandi, Ying Zhang, Vijay Thakkar, Pradeep Ramani, Tri Dao (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv: [2407.08608](https://arxiv.org/abs/2407.08608). —— 本文主论文：Hopper 上的 warp specialization、pingpong 调度、2-stage pipeline、FP8 块量化与非相干处理。
+2. Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, Christopher Ré (2022). *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness*. NeurIPS 2022, arXiv: [2205.14135](https://arxiv.org/abs/2205.14135). —— IO-aware tiling、在线 softmax 与重算，站内精读见 [FlashAttention](/papers/flash-attention)。
+3. Tri Dao (2023). *FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning*. arXiv: [2307.08691](https://arxiv.org/abs/2307.08691). —— 并行度与工作划分改进，H100 上利用率约 35% 的背景数据。
+4. NVIDIA. *CUTLASS Documentation*. [docs.nvidia.com/cutlass](https://docs.nvidia.com/cutlass/). —— FA3 实现使用的 WGMMA、TMA 等原语与模板库。
+</References>

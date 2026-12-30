@@ -1,0 +1,244 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("llm-inference-optimization");
+
+<SearchMeta section="tutorials" slug="llm-inference-optimization" />
+
+# 🚀 LLM 推理优化总览：指标、KV cache、调度与并行
+
+读 [GPU 基础](/tutorials/gpu-basics/) 和 [GEMM 与 Tiling](/tutorials/gemm-tiling/) 后，单个 kernel 为什么快已经比较清楚；但真实 LLM 推理系统是一个“多请求、长上下文、prefill + decode 混合”的流水线。**只看 kernel 不够，还要看批处理、KV cache、调度与并行。**
+
+这篇总览把 LLM 推理优化按「模型 → 解码 → KV cache → 调度 → kernel → 并行」六层串起来，每层回答三个问题：**解决什么瓶颈、常见手段是什么、代价是什么**。具体论文和实现会在对应章节链接到站内精读。
+
+> 📌 前置：[GPU 基础](/tutorials/gpu-basics/) 与 [GEMM 与 Tiling](/tutorials/gemm-tiling/)；指标与 benchmark 口径见 [LLM 推理速度 benchmark](/posts/llm-speed-benchmark/)；投机解码专题见 [Speculative Decoding 综述](/posts/speculative-decoding-survey/)。
+
+## 一、先看全貌：推理优化地图
+
+LLM 推理优化可以分成六层，它们共同影响 **TTFT、TPOT、吞吐、显存和每 token 成本**<Cite n={11} />：
+
+<figure className="my-6">
+  <img src="./inference-optimization-map.svg" alt="LLM 推理优化地图：模型侧量化、解码层投机解码、KV cache 管理、batching 与调度、Kernel 与编译器、并行与部署六层，最终影响 TTFT/TPOT、吞吐/Goodput、显存占用和每 token 成本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：LLM 推理优化的六层地图：从模型权重到请求调度、GPU kernel 与并行，最终目标都是延迟、吞吐、显存和成本。</span>
+    <span className="figure-caption-source">图源：本站参考 Modular <em>LLM Inference Handbook</em> 的推理优化主题结构绘制<Cite n={11} />。</span>
+  </figcaption>
+</figure>
+
+一个重要的观察是：**这些层经常相互影响**。例如：
+
+- 连续批处理提高 GPU 利用率，但会让 KV cache 压力和调度复杂度上升；
+- 投机解码在低并发时收益大，高并发时验证开销可能挤占 batch capacity；
+- PD 分离能让 prefill 和 decode 分别优化，但多了 KV cache 传输；
+- 量化减少显存和带宽，但可能影响质量，也需要新的 kernel / scaling factor 支持。
+
+所以推理优化不是“把每个技巧都打开”，而是**先找瓶颈，再选层**。
+
+## 二、先定义指标：TTFT、TPOT、吞吐与 Goodput
+
+LLM 推理分成两个阶段<Cite n={[1,2]} />：
+
+<figure className="my-6">
+  <img src="./prefill-vs-decode.svg" alt="Prefill 与 Decode 对比：Prefill 并行处理整段 prompt，通常是 compute-bound，主要影响 TTFT；Decode 每步生成一个 token，读取权重与 KV cache，通常是 memory-bound，主要影响 TPOT；两阶段通过 KV cache 衔接" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：Prefill 处理整段 prompt，偏 compute-bound，影响 TTFT；Decode 逐步生成 token，读权重与 KV cache，偏 memory-bound，影响 TPOT。</span>
+    <span className="figure-caption-source">图源：本站绘制，参考 DistServe / TensorRT-LLM 对 prefill 与 decode 的讨论<Cite n={[1,12]} />。</span>
+  </figcaption>
+</figure>
+
+常用指标：
+
+| 指标 | 含义 | 主要受什么影响 |
+|---|---|---|
+| **TTFT**（Time To First Token） | 从请求发出到收到第一个 token 的时间 | prompt 长度 / prefill 算力、排队、batch、调度 |
+| **TPOT / ITL**（Time Per Output Token / Inter-Token Latency） | 每个输出 token 的平均间隔 | decode 阶段 HBM 带宽、KV cache、batch、kernel |
+| **吞吐**（tokens/s） | 单位时间整机生成的输出 token 数 | batch / 并发、GPU 利用率、kernel 效率 |
+| **Goodput** | 在满足 TTFT / TPOT SLO 前提下能服务的吞吐 | 调度、PD 分离、容量规划、SLO |
+| **显存** | 权重 + KV cache + 激活 + workspace | 模型大小、精度、上下文长度、并发 |
+| **每 token 成本** | GPU 小时 / 美元 / 能耗 | 吞吐、利用率、硬件与能耗 |
+
+几个常见误区：
+
+- **把整机聚合吞吐当单请求速度**：两万 tokens/s 可能是几百个请求同时跑；
+- **只报平均延迟，不看 p95 / p99**：尾延迟决定服务体验；
+- **忽略 SLO**：无延迟约束的最大吞吐不是线上可用容量<Cite n={[1,12]} />；
+- **忽略输入 / 输出长度**：ISL/OSL 改变后，prefill 与 decode 的占比完全不同。
+
+## 三、模型侧优化：量化、蒸馏与低精度
+
+模型侧优化的目标是：**用更少的显存 / 带宽 / 计算，保留尽量多的能力**。
+
+| 手段 | 做什么 | 收益 | 代价 |
+|---|---|---|---|
+| **权重量化** | FP16 → INT8 / INT4 / FP8，例如 GPTQ、AWQ | 权重体积和 HBM 读取下降，单卡可装更大模型<Cite n={[9,10]} /> | 可能有精度损失；需要量化 kernel 和校准 |
+| **低精度激活 / KV** | FP8 / FP4 计算、FP8 KV cache | Tensor Core 吞吐提升，KV cache 更小 | 数值稳定性、scaling factor、硬件支持 |
+| **蒸馏** | 用大模型训练小模型 | 小模型更快、更便宜 | 训练成本；能力上限受教师 / 学生容量 |
+| **结构化压缩** | 剪枝、MoE、稀疏化 | 降低计算或显存 | 需要硬件 / kernel 支持，稀疏收益不总是线性 |
+
+量化不是“改个 dtype”这么简单：权重需要合适的量化格式和反量化 kernel，激活 / KV 需要 scaling factor，精度掉点也要按任务评估<Cite n={[9,10]} />。
+
+## 四、Batching：把 GPU 填满
+
+GPU 单请求推理常常吃不满算力 / 带宽：decode 阶段每步只生成 1 个 token，batch=1 时 GPU 计算单元大量空闲。**Batching 是推理优化最基础、收益最大的一层**。
+
+| 批处理方式 | 怎么做 | 特点 |
+|---|---|---|
+| **Static batching** | 一批请求固定组在一起，整批完成后才换下一批 | 实现简单；短请求被长请求拖住，padding 浪费 |
+| **Dynamic batching** | 请求到达后动态组批，等待一个时间窗口 | 平衡延迟和吞吐；窗口大小是超参 |
+| **Continuous batching / iteration-level scheduling** | 每个解码步重新组 batch，完成的请求立刻退出、新请求立刻加入 | GPU 利用率高；需要 KV cache 管理和迭代级调度<Cite n={2} /> |
+
+Orca 是连续批处理的代表工作：它把调度粒度从「请求级」降到「迭代级」，让 decode 过程中也能动态加入 / 移除请求，在 GPT-3 175B 上相对 FasterTransformer 报告 **36.9×** 吞吐提升（同延迟约束）<Cite n={2} />。三种 batching 的交互演示和 chunked prefill 细节见 [Batching 与 Chunked Prefill](/tutorials/llm-batching/)。
+
+Continuous batching 的难点在 KV cache：不同请求长度不同、完成时间不同，KV cache 必须能动态分配、回收和复用——这直接引出下一节。
+
+## 五、KV cache：推理中的“内存中心”
+
+自回归 decode 每一步都要访问之前所有 token 的 K/V；把这些 K/V 缓存下来就是 **KV cache**。它的大小近似与：
+
+```text
+层数 × KV head 数 × head_dim × 序列长度 × batch × dtype_bytes
+```
+
+成正比。长上下文、大 batch、多请求时，KV cache 会成为显存和带宽的主要瓶颈<Cite n={3} />。
+
+围绕 KV cache 的优化有四个方向：
+
+| 方向 | 典型工作 / 方法 | 解决什么 | 代价 |
+|---|---|---|---|
+| **内存管理 / 分页** | [PagedAttention / vLLM](/papers/vllm/) | 减少碎片和重复，支持动态 batch；相对 HF 最高 24×，相对 FasterTransformer/Orca 同延迟 2–4×<Cite n={3} /> | 分页表和 kernel 复杂度 |
+| **前缀复用** | RadixAttention / prefix caching | 多轮对话、共享 system prompt、few-shot 前缀的 KV 复用<Cite n={5} /> | 需要前缀索引与淘汰策略 |
+| **压缩** | GQA / MQA / MLA、FP8 KV、token eviction | 降低每 token / 每层的 KV 大小<Cite n={7} /> | 质量 / 精度权衡；MLA 结构与 kernel 改造 |
+| **卸载** | KV offloading 到 CPU / NVMe / 远端 | 用更慢但更大的存储换显存容量<Cite n={11} /> | PCIe / 网络传输延迟；调度复杂 |
+
+可以这样记：**PagedAttention 管“怎么放”，prefix caching 管“怎么复用”，压缩管“能放多小”，offloading 管“放不下怎么办”**。
+
+## 六、调度：Chunked Prefill、PD 分离与 Routing
+
+即使 batch 和 KV cache 都做好了，prefill 和 decode 的混合调度仍然会影响尾延迟与吞吐。
+
+### 6.1 Chunked Prefill
+
+长 prompt 的 prefill 会一次占用很多计算时间，导致同一 batch 中的 decode token 被阻塞。**Chunked prefill** 把长 prefill 切成小块，和 decode 交错执行，在延迟与吞吐之间取得更平滑的平衡<Cite n={4} />。Sarathi-Serve 在 Mistral-7B / A100 上报告服务容量 **2.6×**，Falcon-180B + PP 最高 **5.6×**（对比 vLLM）<Cite n={4} />。完整交互演示见 [Batching 与 Chunked Prefill](/tutorials/llm-batching/)。
+
+### 6.2 Prefill-Decode Disaggregation
+
+Prefill 偏 compute-bound，decode 偏 memory-bound，二者对 GPU 资源和并行策略的需求不同。**PD 分离**把 prefill 和 decode 放到不同 GPU / 实例上，分别扩缩容<Cite n={1} />。DistServe 报告在满足 TTFT/TPOT SLO 下可服务 **7.4×** 更多请求，或把 SLO 收紧 **12.6×**<Cite n={1} />。代价是 prefill 要向 decode 传输 KV cache，增加带宽和调度复杂度。
+
+### 6.3 Inference Routing
+
+当有多个副本 / 多个模型 / 多个租户时，**routing** 决定请求发给谁<Cite n={11} />。好的路由会考虑：
+
+- KV cache / prefix cache 的局部性（把相同前缀路由到同一 worker）；
+- 队列深度与当前负载；
+- KV cache 压力 / 显存余量；
+- 模型版本、租户隔离和优先级。
+
+Routing 不改变单个 kernel，但会显著影响集群利用率、命中率和尾延迟。
+
+## 七、解码加速：投机解码与 MTP
+
+投机解码（speculative decoding）用便宜的方式先起草多个 token，再由目标模型一次前向并行验证，接受最长的一致前缀<Cite n={6} />。它不改变模型权重，而是改变 **decode 协议**。
+
+主要路线包括：
+
+- **独立 draft model**、**并行 draft head**（Medusa）、**特征级自回归**（EAGLE）、**block diffusion**（DFlash）、**半自回归 + 调度**（DSpark）；
+- **训练无关 / 检索式**：REST、Lookahead；
+- **原生 MTP**：DeepSeek-V3 的 MTP 模块<Cite n={7} />。
+
+收益取决于接受率、draft 成本和验证成本；高并发时验证会挤占 batch capacity，所以不是任何场景都越快<Cite n={6} />。[Speculative Decoding 综述](/posts/speculative-decoding-survey/) 有更完整的路线图。
+
+## 八、并行：DP、TP、PP 与 EP
+
+当模型装不下单卡，或者需要更大吞吐时，就要把模型 / 计算切到多 GPU / 多节点：
+
+| 并行方式 | 切什么 | 特点 |
+|---|---|---|
+| **DP（Data Parallelism）** | 复制模型，不同 GPU 处理不同数据 | 提高吞吐；每张卡都要有完整模型副本 |
+| **TP（Tensor Parallelism）** | 把单层的矩阵乘按维度切到多卡 | 通信频繁，通常需要 NVLink，适合单机 / 低延迟<Cite n={8} /> |
+| **PP（Pipeline Parallelism）** | 按层切成多个 stage，micro-batch 流水 | 减少单卡显存；有 pipeline bubble<Cite n={8} /> |
+| **EP（Expert Parallelism）** | MoE 的不同 expert 放到不同 GPU | 适合超大 MoE；需要 all-to-all 通信<Cite n={7} /> |
+| **Hybrid** | DP + TP + PP + EP 组合 | 真实大模型训练 / 推理常用 |
+
+并行方式会改变 batch、通信和延迟特性。例如 DeepSeek-V3 的预训练使用 PP + EP + DP，并通过 DualPipe 重叠计算与 all-to-all 通信<Cite n={7} />。
+
+## 九、Kernel 与编译器优化
+
+前面几层决定「请求怎么排、数据放哪」，kernel 层决定「GPU 算得有多快」。关键手段包括<Cite n={[3,4,12]} />：
+
+- **注意力 kernel**：FlashAttention / FlashAttention-3 / FlashMLA / FlashInfer；
+- **GEMM 与 tiling**：CUTLASS、DeepGEMM、Triton、TileLang；
+- **融合 / 重算 / 低精度**：减少 HBM 往返、提升 Tensor Core 利用率；
+- **TMA / WGMMA / warp specialization**：Hopper 上的异步流水；
+- **CUDA Graph**：减少大量小 kernel 的 launch overhead；
+- **编译器 / 自动调优**：TVM、XLA、TorchInductor、TensorRT-LLM。
+
+站内阅读：
+- [GPU 基础](/tutorials/gpu-basics/)
+- [GEMM 与 Tiling](/tutorials/gemm-tiling/)
+- [FlashAttention](/papers/flash-attention/)、[FlashAttention-3](/papers/flash-attention-3/)
+- [FlashInfer](/papers/flashinfer/)、[FlashMLA](/papers/flashmla/)
+- [DeepGEMM](/papers/deepgemm/)、[TileLang](/papers/tilelang/)、[TVM](/papers/tvm/)
+- [AI CUDA 算子优化与编译器优化](/posts/ai-cuda-compiler-optimization/)
+
+## 十、Offline Batch Inference
+
+如果请求不需要实时响应，可以使用 **offline batch inference**：把大量输入攒成大 batch，按吞吐而不是延迟来优化<Cite n={11} />。
+
+- 追求最大吞吐 / 最低每 token 成本；
+- 可以接受更高延迟，batch size 可以很大；
+- 仍然受显存、KV cache、模型大小限制；
+- 与在线服务不同，不需要为 TTFT / TPOT 预留大量余量。
+
+## 十一、按瓶颈选优化
+
+不要看到新技巧就打开；先看指标，再定位瓶颈<Cite n={11} />：
+
+| 现象 | 可能瓶颈 | 优先考虑 |
+|---|---|---|
+| TTFT 高 | prefill 算力 / 排队 / 长 prompt | chunked prefill、PD 分离、prefix caching、路由、prefill kernel |
+| TPOT 高 | decode 带宽 / KV cache / batch | 量化、KV 压缩、投机解码、kernel 优化、降低 batch |
+| 吞吐低、GPU 空闲 | batching / 调度 / 请求不足 | continuous batching、路由、动态扩缩容 |
+| 长上下文 OOM | KV cache 太大 | PagedAttention、GQA / MLA、FP8 KV、KV 压缩 / offloading |
+| 每 token 成本高 | 利用率 / 模型大小 | 量化、蒸馏、offline batch、goodput 优化 |
+| 尾延迟抖动 | 调度 / 抢占 / KV 压力 | 调度策略、PD 分离、batch 上限、routing |
+
+常见误区：
+
+- **只看 tokens/s，不区分单请求与整机吞吐**；
+- **不测就开技巧**：投机解码、量化、PD 分离都有适用条件；
+- **忽略 batch 与 SLO**：最大吞吐不等于线上可用容量；
+- **把并行当免费**：TP / EP 的通信成本很高；
+- **忽略质量**：量化、typical acceptance 等需要单独评测输出质量。
+
+## 十二、阅读路线
+
+1. [GPU 基础](/tutorials/gpu-basics/) → [GEMM 与 Tiling](/tutorials/gemm-tiling/)：硬件与 kernel 层基础；
+2. [LLM 推理速度 benchmark](/posts/llm-speed-benchmark/)：指标、卡、模型与 benchmark 口径；
+3. [vLLM](/papers/vllm/)：PagedAttention 与连续批处理；
+4. [Speculative Decoding 综述](/posts/speculative-decoding-survey/)：投机解码全貌；
+5. [Medusa](/papers/medusa/)、[DSpark](/papers/dspark/)、[FlashInfer](/papers/flashinfer/)：具体算法与 kernel 系统；
+6. [AI CUDA 算子优化与编译器优化](/posts/ai-cuda-compiler-optimization/)：GPU kernel 与编译器总览。
+
+## 小结
+
+- LLM 推理优化分六层：**模型侧（量化/蒸馏）、解码层（投机解码）、KV cache、batching 与调度、kernel/编译器、并行与部署**。
+- 指标要分清 **TTFT、TPOT、吞吐、Goodput、显存与成本**；prefill 偏 compute-bound，decode 偏 memory-bound。
+- 最基础的优化是 **batching**（尤其 continuous batching）和 **KV cache 管理**（PagedAttention、prefix caching、压缩、offloading）。
+- 调度层有 **chunked prefill、PD 分离、inference routing**；并行层有 **DP / TP / PP / EP**；kernel 层是 FlashAttention、GEMM tiling、TMA / WGMMA 等。
+- 先测量再优化：没有万能技巧，所有优化都要结合 workload、SLO、显存和质量约束<Cite n={[1,2,11]} />。
+
+## 参考资料
+
+<References>
+1. Yinmin Zhong, Shengyu Liu, Jie Chen, et al. (2024). *DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving*. arXiv: [2401.09670](https://arxiv.org/abs/2401.09670). —— TTFT / TPOT、goodput、prefill-decode 分离与 7.4× / 12.6× 结果。
+2. Gyeong-In Yu, Joo Seong Jeong, Geon-Woo Kim, Soojeong Kim, Byung-Gon Chun (2022). *Orca: A Distributed Serving System for Transformer-Based Generative Models*. OSDI 2022. [usenix.org](https://www.usenix.org/conference/osdi22/presentation/yu). —— 迭代级调度 / 连续批处理，GPT-3 175B 上 36.9× 吞吐。
+3. Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*. SOSP 2023. arXiv: [2309.06180](https://arxiv.org/abs/2309.06180). —— PagedAttention 与 vLLM，站内精读见 [vLLM](/papers/vllm/)。
+4. Amey Agrawal, Nitin Kedia, Ashish Panwar, et al. (2024). *Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve*. arXiv: [2403.02310](https://arxiv.org/abs/2403.02310). —— chunked prefill 与 stall-free scheduling，2.6× / 5.6× 服务容量。
+5. Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, et al. (2023). *SGLang: Efficient Execution of Structured Language Model Programs*. arXiv: [2312.07104](https://arxiv.org/abs/2312.07104). —— RadixAttention、prefix caching 与结构化生成。
+6. Yaniv Leviathan, Matan Kalman, Yossi Matias (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023. arXiv: [2211.17192](https://arxiv.org/abs/2211.17192). —— 投机解码与 rejection sampling；站内综述见 [Speculative Decoding 综述](/posts/speculative-decoding-survey/)。
+7. DeepSeek-AI (2024). *DeepSeek-V3 Technical Report*. arXiv: [2412.19437](https://arxiv.org/abs/2412.19437). —— MLA、EP、DualPipe、MTP 等生产推理相关设计，站内精读见 [DeepSeek-V3](/papers/deepseek-v3/)。
+8. Mohammad Shoeybi, Mostofa Patwary, Raul Puri, et al. (2019). *Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism*. arXiv: [1909.08053](https://arxiv.org/abs/1909.08053). —— tensor parallelism / pipeline parallelism 的经典实现。
+9. Elias Frantar, Saleh Ashkboos, Torsten Hoefler, Dan Alistarh (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*. ICLR 2023. arXiv: [2210.17323](https://arxiv.org/abs/2210.17323). —— 4-bit 权重量化与推理加速。
+10. Ji Lin, Jiaming Tang, Haotian Tang, et al. (2024). *AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration*. MLSys 2024. arXiv: [2306.00978](https://arxiv.org/abs/2306.00978). —— 4-bit 权重量化与移动端加速。
+11. Modular. *LLM Inference Handbook: Inference Optimization*. [handbook.modular.com/inference-optimization](https://handbook.modular.com/inference-optimization/). —— 推理优化主题结构参考：batching、KV cache、speculative decoding、PD 分离、prefix caching、routing、offloading、压缩、并行与 offline batch。
+12. NVIDIA. *TensorRT-LLM Performance Overview*. [nvidia.github.io](https://nvidia.github.io/TensorRT-LLM/performance/perf-overview.html). —— 不同 GPU / 模型 / 精度 / TP / ISL-OSL 下的整机输出吞吐口径。
+</References>

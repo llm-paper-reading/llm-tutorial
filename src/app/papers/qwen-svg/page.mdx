@@ -18,7 +18,7 @@ Qwen-SVG 的出发点是：**能不能用「可执行代码」作为三种模态
 <figure className="my-6">
   <img src="./fig-1-unified-code.png" alt="Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物和照片级场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物与场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成</span>
+    <span className="figure-caption-main">图 1：Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物与场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成</span>
     <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 1</span>
   </figcaption>
 </figure>
@@ -91,7 +91,7 @@ CodeVideo 在 CodeImage 的基础上加 `<animateTransform>` 或 CSS `@keyframes
 <figure className="my-6">
   <img src="./fig-6-bezier-cosine.svg" alt="CodeImage 的二次 Bézier 段与 CodeAudio 的窗化余弦之间的类比：左图移动内部控制点 6 个单位，曲线中点上升 3 个单位而两端固定；右图在 3.296 s 把系数 27:-3 改为 27:-6，在增益不变时把 429.7 Hz 分量的振幅放大四倍" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">CodeImage 的二次 Bézier 段与 CodeAudio 的窗化余弦之间的类比：左图移动内部控制点 6 个单位，曲线中点上升 3 个单位而两端固定；右图在 3.296 s 把系数 27:-3 改为 27:-6，在增益不变时把 429.7 Hz 分量的振幅放大四倍</span>
+    <span className="figure-caption-main">图 2：CodeImage 的二次 Bézier 段与 CodeAudio 的窗化余弦之间的类比：左图移动内部控制点 6 个单位，曲线中点上升 3 个单位而两端固定；右图在 3.296 s 把系数 27:-3 改为 27:-6，在增益不变时把 429.7 Hz 分量的振幅放大四倍</span>
     <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 6</span>
   </figcaption>
 </figure>
@@ -145,7 +145,7 @@ $$
 <figure className="my-6">
   <img src="./fig-7-cdct.svg" alt="C-DCT 音频编码流程：波形被切成 64 ms 窗、32 ms hop；放大窗内用三组余弦分量（336 Hz/k=21/q=6、695 Hz/k=44/q=9、1039 Hz/k=66/q=6）拟合局部振荡；右侧把声学参数写成 SVG 代码，&lt;cosine&gt; 行用 at 定位时间、用 bins 存频率索引与量化系数，&lt;band&gt; 存背景频带包络" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">C-DCT 音频编码流程：波形被切成 64 ms 窗、32 ms hop；放大窗内用三组余弦分量（336 Hz/k=21/q=6、695 Hz/k=44/q=9、1039 Hz/k=66/q=6）拟合局部振荡；右侧把声学参数写成 SVG 代码，&lt;cosine&gt; 行用 at 定位时间、用 bins 存频率索引与量化系数，&lt;band&gt; 存背景频带包络</span>
+    <span className="figure-caption-main">图 3：C-DCT 音频编码流程：波形被切成 64 ms 窗、32 ms hop；放大窗内用三组余弦分量（336 Hz/k=21/q=6、695 Hz/k=44/q=9、1039 Hz/k=66/q=6）拟合局部振荡；右侧把声学参数写成 SVG 代码，&lt;cosine&gt; 行用 at 定位时间、用 bins 存频率索引与量化系数，&lt;band&gt; 存背景频带包络</span>
     <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 7</span>
   </figcaption>
 </figure>
@@ -175,7 +175,7 @@ $$
 <figure className="my-6">
   <img src="./fig-2-one-document.svg" alt="一份代码文档渲染 4.4 秒场景：上方四帧展示角色举杯、说话与面部变化；Language 行是字幕文本与 CSS 显隐关键帧，Vision 行是头部轮廓路径与面部特征位移关键帧，Audio 行是语音波形、&lt;cosine&gt;/&lt;band&gt; 参数以及由这些余弦分量重建的波形（虚线）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">一份代码文档渲染 4.4 秒场景：上方四帧展示角色举杯、说话与面部变化；Language 行是字幕文本与 CSS 显隐关键帧，Vision 行是头部轮廓路径与面部特征位移关键帧，Audio 行是语音波形、&lt;cosine&gt;/&lt;band&gt; 参数以及由这些余弦分量重建的波形（虚线）</span>
+    <span className="figure-caption-main">图 4：一份代码文档渲染 4.4 秒场景：上方四帧展示角色举杯、说话与面部变化；Language 行是字幕文本与 CSS 显隐关键帧，Vision 行是头部轮廓路径与面部特征位移关键帧，Audio 行是语音波形、&lt;cosine&gt;/&lt;band&gt; 参数以及由这些余弦分量重建的波形（虚线）</span>
     <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 2</span>
   </figcaption>
 </figure>

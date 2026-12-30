@@ -11,7 +11,7 @@ export const metadata = tutorialMetadata("information-theory");
 
 > 📚 这是「信息论」板块的第一篇。本篇讲**度量单个/多个变量的不确定性**；下一篇[交叉熵与 KL 散度](/tutorials/cross-entropy-kl)讲**两个分布之间的差距**；第三篇[实战损失](/tutorials/ml-losses)落到真实模型。
 
-## 自信息：一件事有多「意外」？
+## 一、自信息：一件事有多「意外」？
 
 直觉上，**越不可能发生的事，一旦发生，带来的信息量越大**。
 
@@ -29,7 +29,7 @@ $$
 <figure className="my-6">
   <img src="./huffman-tree.png" alt="霍夫曼编码树：五个符号按概率从上到下排列，概率越小的符号被分配越长的二进制码字，体现『概率小 → 码字长 → 信息量大』" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">霍夫曼编码树：五个符号按概率从上到下排列，概率越小的符号被分配越长的二进制码字，体现『概率小 → 码字长 → 信息量大』</span>
+    <span className="figure-caption-main">图 1：霍夫曼编码树：五个符号按概率从上到下排列，概率越小的符号被分配越长的二进制码字，体现『概率小 → 码字长 → 信息量大』</span>
     <span className="figure-caption-source">图源：Yang, Mandt & Theis, <em>An Introduction to Neural Data Compression</em>(arXiv:2202.06533)Figure 2.1 左</span>
   </figcaption>
 </figure>
@@ -50,7 +50,7 @@ print(f"骰子某面 (p=1/6):  {self_information(1/6):.2f} bit")
 print(f"中彩票 (p=1e-6):   {self_information(1e-6):.2f} bit")
 `} />
 
-## 熵：平均信息量 = 不确定性
+## 二、熵：平均信息量 = 不确定性
 
 **熵（Entropy）** 是一个概率分布的**平均自信息**，衡量这个分布整体的「不确定性」（概率分布、期望的概念见[概率论基础](/tutorials/probability-basics)）：
 
@@ -80,7 +80,7 @@ print("作弊硬币 [0.9,0.1]:", round(entropy([0.9, 0.1]), 3), "bit")
 print("必然事件 [1.0]    :", round(entropy([1.0]), 3), "bit")
 `} />
 
-## 熵家族：从一个变量到两个变量
+## 三、熵家族：从一个变量到两个变量
 
 前面都是单个变量。现在引入**两个**随机变量 $X, Y$（比如「今天天气」和「我带不带伞」），就能定义更丰富的量：
 
@@ -99,7 +99,7 @@ $$
 
 一句话记住它们的层次：**条件熵是「减法」（知道一个变量后剩下的不确定性），互信息是「交集」（两个变量共享的信息），联合熵是「并集」（两者合起来的总信息）。** 当 $X, Y$ 相互独立时，知道谁都帮不上忙，$I(X;Y)=0$，此时 $H(X,Y)=H(X)+H(Y)$。
 
-## 一张图看懂它们的关系
+## 四、一张图看懂它们的关系
 
 这五个量的关系，用一张**区间图**最直观：把联合熵 $H(X,Y)$ 摊成一条横条，它正好切成三段——
 
@@ -113,7 +113,7 @@ $$
 
 > 💡 把「相关强度」拖到 0.5，中间绿色的**互信息段会缩没**，$H(X)$ 与 $H(Y)$ 两条括号不再重叠——这就是**独立**：$H(X,Y)=H(X)+H(Y)$。拖到 1.0，两条括号几乎完全重叠，知道一个就等于知道另一个。
 
-## 互信息其实是一个 KL 散度
+## 五、互信息其实是一个 KL 散度
 
 上图里「独立时互信息为 0」不是巧合——它藏着一个漂亮的等式。互信息**恰好等于**「真实联合分布 $P(X,Y)$」与「假装两者独立的分布 $P(X)P(Y)$」之间的 **KL 散度**：
 
@@ -200,7 +200,7 @@ print(f"验证 I = H(Y) - H(Y|X)  = {HY - HY_given_X:.3f} bit  ✓")
 
 > 💡 **互信息**是特征选择、聚类评估（如调整互信息 AMI）、乃至表示学习（InfoNCE、对比学习）的理论基础——它衡量「两个变量到底有多相关」，且不像相关系数那样只能捕捉线性关系。
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：熵的单位为什么有时是 bit，有时是 nat?**
 取决于对数的底。以 2 为底单位是 **bit**，以 $e$ 为底是 **nat**（自然单位），以 10 为底是 dit。机器学习里常用自然对数（nat），因为求导方便；换底只差一个常数因子，不影响优化。
@@ -214,14 +214,14 @@ print(f"验证 I = H(Y) - H(Y|X)  = {HY - HY_given_X:.3f} bit  ✓")
 **Q：条件熵为什么不对称？**
 $H(Y\mid X)$ 问「知道天气后，带伞还有多少悬念」，$H(X\mid Y)$ 问「知道带没带伞后，天气还有多少悬念」——这是两个不同的问题，一般不相等。而互信息 $I(X;Y)$ 衡量「共享的信息」，对调 $X,Y$ 不变，所以对称。
 
-## 动手作业
+## 七、动手作业
 
 1. **验证熵的极值**：修改熵的代码，遍历二元分布 $[p, 1-p]$ 中 $p$ 从 0 到 1，确认熵在 $p=0.5$ 处取最大值 1 bit.
 2. **换底练习**：把熵函数从 `log2` 改成 `log`（自然对数），计算同一分布的熵，验证 $H_{\text{nat}} = H_{\text{bit}} \times \ln 2$（即 nat 值 ÷ bit 值 $= \ln 2 \approx 0.693$）。反过来 bit 值 ÷ nat 值就是 $1/\ln 2 \approx 1.443$——别记反了。
 3. **互信息与独立**：构造一个 $X,Y$ 相互独立的联合分布（即 $P(x,y)=P(x)P(y)$），用代码算出 $I(X;Y)=0$；再改成相关的分布，看互信息变大。
 4. **信息增益**：给定一个二分类数据集，计算按某特征划分前后的熵差（信息增益），这正是[决策树](/tutorials/decision-tree)选特征的依据。
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内教程**：[交叉熵与 KL 散度](/tutorials/cross-entropy-kl)—— 下一篇:用模型的信念编码真相要付多少代价;[交叉熵 = KL = NLL](/tutorials/ce-kl-nll-equivalence)—— one-hot 标签下三个量塌缩为一个;[实战损失](/tutorials/ml-losses)—— 交叉熵在分类与语言模型中的三种面孔;[前向 KL vs 反向 KL](/tutorials/forward-reverse-kl)—— KL 的方向决定模型学什么
 - **奠基文献**：Shannon (1948). *A Mathematical Theory of Communication*. [Bell System Technical Journal, 原文 PDF](https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf) —— 信息论的开山之作：熵、互信息、信道容量与编码定理全部源于此，「把信息变成可计算的量」这件事的起点

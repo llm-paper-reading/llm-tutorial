@@ -11,14 +11,14 @@ export const metadata = tutorialMetadata("cross-validation");
 
 > 一次考试发挥失常不能说明真实水平。考很多次取平均，才公平。交叉验证就是让模型「多考几次」。
 
-## 单次划分的问题
+## 一、单次划分的问题
 
 把数据一次性切成 80% 训练 + 20% 测试，有两个隐患：
 
 1. **结果看运气**：恰好把「难样本」都分到测试集，分数就偏低；反之偏高
 2. **数据浪费**：那 20% 从不参与训练，小数据集尤其可惜
 
-## K 折交叉验证：让每个样本都当一次「考官」
+## 二、K 折交叉验证：让每个样本都当一次「考官」
 
 **K 折交叉验证**把数据均分成 K 份（「折」），然后：
 
@@ -35,7 +35,7 @@ export const metadata = tutorialMetadata("cross-validation");
 - **K 越小**：快,但每轮训练数据少、评估方差大
 - 实践中 **K=5 或 K=10** 是最常用的折中
 
-## 用 scikit-learn 实现
+## 三、用 scikit-learn 实现
 
 `cross_val_score` 一行完成 K 折评估，返回每一折的分数：
 
@@ -57,7 +57,7 @@ print(f"平均: {scores.mean():.3f}  (± {scores.std():.3f})")
 print("\\n比起单次划分,这个平均值更能代表真实泛化能力。")
 `} />
 
-## 经典用途：用交叉验证选超参数
+## 四、经典用途：用交叉验证选超参数
 
 交叉验证最重要的应用是**公平地挑超参数**。下面用它给 KNN 选最佳的 K —— 每个候选 K 都做一次交叉验证，选平均分最高的：
 
@@ -90,19 +90,19 @@ print(f"\\n最佳 K = {best_k}(平均准确率 {best_score:.3f})")
 <figure className="my-6">
   <img src="./cv-model-selection.png" alt="交叉验证模型选择示意图：横轴为惩罚常数 C，纵轴为所选模型的预测表现，曲线随 C 增大先升后降，在竖虚线标注的最优点 C 约等于 1.12 处取得最佳表现，交叉验证自动逼近该最优点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">交叉验证模型选择示意图：横轴为惩罚常数 C，纵轴为所选模型的预测表现，曲线随 C 增大先升后降，在竖虚线标注的最优点 C 约等于 1.12 处取得最佳表现，交叉验证自动逼近该最优点</span>
+    <span className="figure-caption-main">图 1：交叉验证模型选择示意图：横轴为惩罚常数 C，纵轴为所选模型的预测表现，曲线随 C 增大先升后降，在竖虚线标注的最优点 C 约等于 1.12 处取得最佳表现，交叉验证自动逼近该最优点</span>
     <span className="figure-caption-source">图源：Sylvain Arlot, <em>Validation croisée</em>(arXiv:1703.03167)Figure 1</span>
   </figcaption>
 </figure>
 
-## 典型应用场景
+## 五、典型应用场景
 
 - **超参数调优**：配合 `GridSearchCV` / `RandomizedSearchCV` 网格搜索最佳参数
 - **模型选型**：在同一份数据上公平比较多个模型（KNN vs 逻辑回归 vs 树）
 - **小数据集**：数据少时单次划分太浪费,交叉验证让每个样本都参与训练
 - **评估稳定性**：K 折分数的标准差能反映模型对数据划分的敏感程度
 
-## 常见问题 FAQ
+## 六、常见问题 FAQ
 
 **Q：K 取多少合适？**
 最常用 **5 或 10**。K 太小评估方差大，K 太大计算慢且每折训练集高度重叠（收益递减）。数据极少时可用留一法（K=N）。
@@ -119,7 +119,7 @@ print(f"\\n最佳 K = {best_k}(平均准确率 {best_score:.3f})")
 **Q：交叉验证为什么比单次划分更可靠？**
 它把评估在 K 个不同划分上做平均，抵消了单次划分的随机性，给出更稳定、更接近真实泛化能力的估计，还附带一个波动范围（标准差）。
 
-## 动手作业
+## 七、动手作业
 
 1. **手动复现**：不用 `cross_val_score`，自己用 `KFold` 写循环，逐折训练评估并求平均，验证结果一致。
 2. **K 的影响**：对同一模型分别用 K=2、5、10、LOO，对比平均分和耗时，体会偏差/方差/速度的权衡。
@@ -127,7 +127,7 @@ print(f"\\n最佳 K = {best_k}(平均准确率 {best_score:.3f})")
 4. **分层验证**：构造一个不平衡数据集，对比 `KFold` 和 `StratifiedKFold` 的每折类别分布。
 5. **思考题**：为什么「在测试集上反复调参」会导致过于乐观的评估？交叉验证 + 独立测试集如何避免这个陷阱？
 
-## 延伸阅读
+## 八、延伸阅读
 
 - **站内教程**：[模型评估](/tutorials/model-evaluation) —— 交叉验证的前置篇：混淆矩阵、精确率/召回率、ROC，先把「单次划分怎么打分」讲清楚
 - **站内教程**：[过拟合与正则化](/tutorials/overfitting-regularization) —— 交叉验证最重要的用武之地：调正则强度 λ、选模型复杂度，正是在「防过拟合」

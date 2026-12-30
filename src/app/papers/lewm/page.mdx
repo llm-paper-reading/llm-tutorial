@@ -37,7 +37,7 @@ PLDM 是 LeWM 最直接的对照：它也端到端学习编码器与预测器，
 <figure className="my-6">
   <img src="./lewm-fig1-pipeline.svg" alt="LeWM 的训练管线：编码器把当前帧与下一帧映射到潜空间；预测器以当前潜状态和动作预测下一帧嵌入；预测损失用 MSE，SIGReg 在每一步把嵌入分布拉向各向同性高斯；右侧展示 SIGReg 的随机一维投影与正态性检验" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">LeWM 的训练管线：编码器把当前帧与下一帧映射到潜空间；预测器以当前潜状态和动作预测下一帧嵌入；预测损失用 MSE，SIGReg 在每一步把嵌入分布拉向各向同性高斯；右侧展示 SIGReg 的随机一维投影与正态性检验</span>
+    <span className="figure-caption-main">图 1：LeWM 的训练管线：编码器把当前帧与下一帧映射到潜空间；预测器以当前潜状态和动作预测下一帧嵌入；预测损失用 MSE，SIGReg 在每一步把嵌入分布拉向各向同性高斯；右侧展示 SIGReg 的随机一维投影与正态性检验</span>
     <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 1</span>
   </figcaption>
 </figure>
@@ -115,7 +115,7 @@ $$
 <figure className="my-6">
   <img src="./lewm-fig4-planning.svg" alt="LeWM 的潜空间规划：编码初始观测与目标观测，预测器在动作条件下 rollout 到规划时域 H，终端潜代价引导求解器更新动作序列，形成预测—优化循环" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">LeWM 的潜空间规划：编码初始观测与目标观测，预测器在动作条件下 rollout 到规划时域 H，终端潜代价引导求解器更新动作序列，形成预测—优化循环</span>
+    <span className="figure-caption-main">图 2：LeWM 的潜空间规划：编码初始观测与目标观测，预测器在动作条件下 rollout 到规划时域 H，终端潜代价引导求解器更新动作序列，形成预测—优化循环</span>
     <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 4</span>
   </figcaption>
 </figure>
@@ -151,7 +151,7 @@ $$
 <figure className="my-6">
   <img src="./lewm-fig6-results.svg" alt="四个环境中的规划成功率：Two-Room、Reacher、Push-T、OGBench-Cube；LeWM 在 Push-T 与 Reacher 上领先，在 Two-Room 与 OGBench-Cube 上落后于部分基线" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">四个环境中的规划成功率：Two-Room、Reacher、Push-T、OGBench-Cube；LeWM 在 Push-T 与 Reacher 上领先，在 Two-Room 与 OGBench-Cube 上落后于部分基线</span>
+    <span className="figure-caption-main">图 3：四个环境中的规划成功率：Two-Room、Reacher、Push-T、OGBench-Cube；LeWM 在 Push-T 与 Reacher 上领先，在 Two-Room 与 OGBench-Cube 上落后于部分基线</span>
     <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 6</span>
   </figcaption>
 </figure>
@@ -226,7 +226,7 @@ LeWM 在三项上都优于 PLDM，说明端到端训练没有把物理状态丢�
 <figure className="my-6">
   <img src="./lewm-fig8-surprise.svg" alt="三个环境中的违反预期评测：物体瞬移违反物理连续性，预测误差出现显著尖峰；颜色突变带来的惊讶信号较弱" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">三个环境中的违反预期评测：物体瞬移违反物理连续性，预测误差出现显著尖峰；颜色突变带来的惊讶信号较弱</span>
+    <span className="figure-caption-main">图 4：三个环境中的违反预期评测：物体瞬移违反物理连续性，预测误差出现显著尖峰；颜色突变带来的惊讶信号较弱</span>
     <span className="figure-caption-source">图源：Maes et al., <em>LeWorldModel: Stable End-to-End Joint-Embedding Predictive Architecture from Pixels</em>（arXiv:2603.19312）Figure 8</span>
   </figcaption>
 </figure>

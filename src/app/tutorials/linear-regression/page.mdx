@@ -15,7 +15,7 @@ $$
 
 其中 $w$ 是权重（斜率），$b$ 是偏置（截距）。我们的目标是找到一组 $w, b$，让预测值 $\hat{y}$ 尽可能接近真实值 $y$。
 
-## 损失函数
+## 一、损失函数
 
 我们用**均方误差**（MSE）衡量预测的好坏：
 
@@ -30,7 +30,7 @@ $$
 <figure className="my-6">
   <img src="./anscombe-quartet.png" alt="安斯库姆四重奏：四个数据集的散点图，每组都画出同一条最小二乘回归线，但散点形态截然不同——线性、曲线、受一个离群点牵引的线性、几乎全在一竖线上" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">安斯库姆四重奏：四个数据集的散点图，每组都画出同一条最小二乘回归线，但散点形态截然不同——线性、曲线、受一个离群点牵引的线性、几乎全在一竖线上</span>
+    <span className="figure-caption-main">图 1：安斯库姆四重奏：四个数据集的散点图，每组都画出同一条最小二乘回归线，但散点形态截然不同——线性、曲线、受一个离群点牵引的线性、几乎全在一竖线上</span>
     <span className="figure-caption-source">图源：Chen, Huroyan, Soni & Rosenkrantz, <em>Same Stats, Different Graphs</em>(arXiv:1911.01527)Figure 1</span>
   </figcaption>
 </figure>
@@ -55,7 +55,7 @@ print("预测值:", y_pred)
 print("均方误差 MSE =", round(mse, 4))
 `} />
 
-## 用 scikit-learn 自动拟合
+## 二、用 scikit-learn 自动拟合
 
 手动调参很费劲。实际中我们用算法自动求解最优的 $w, b$。下面用 `scikit-learn` 一行拟合：
 
@@ -76,7 +76,7 @@ print("预测 x=6 时 y =", round(model.predict([[6]])[0], 4))
 
 可以看到，算法找到的 $w \approx 2$、$b \approx 0$，正好对应我们造数据时用的规律。
 
-## 多特征：从一条线到一个平面
+## 三、多特征：从一条线到一个平面
 
 现实中目标值往往由**多个特征**共同决定。比如房价同时取决于面积、卧室数、楼层。此时模型变成：
 
@@ -104,7 +104,7 @@ print("卧室每 +1 间,房价 +", round(model.coef_[1], 2), "万")
 print("预测 [100㎡, 3 卧] =", round(model.predict([[100, 3]])[0], 1), "万")
 `} />
 
-## 典型应用场景
+## 四、典型应用场景
 
 线性回归虽简单，却是工业界最常用的「第一基线模型」：
 
@@ -115,7 +115,7 @@ print("预测 [100㎡, 3 卧] =", round(model.predict([[100, 3]])[0], 1), "万")
 
 > 💡 它最大的优势是**可解释**：每个权重 $w_i$ 就是「该特征每增加一个单位，预测值变化多少」，业务方一看就懂。
 
-## 常见问题 FAQ
+## 五、常见问题 FAQ
 
 **Q：数据明显不是直线关系，还能用线性回归吗？**
 能。可以做**特征工程**，比如加入 $x^2$、$\log x$ 等项变成「多项式回归」，模型对参数仍是线性的，照样能拟合曲线。
@@ -129,14 +129,14 @@ print("预测 [100㎡, 3 卧] =", round(model.predict([[100, 3]])[0], 1), "万")
 **Q：一定要做特征标准化吗？**
 用解析解（最小二乘）时不强制；但若用梯度下降求解，或要比较各特征权重大小、或加了正则化，**强烈建议**先标准化。
 
-## 动手作业
+## 六、动手作业
 
 1. **降损失挑战**：修改第一个代码块里的 `w` 和 `b`，手动让 MSE 降到 **0.1 以下**，再对比 scikit-learn 的结果 —— 你能比算法做得更好吗？
 2. **加噪声**：给 `y` 每个值随机加上 $\pm 0.5$ 的噪声（用 `np.random.uniform`），重新拟合，观察 $w, b$ 偏离了多少。
 3. **多项式拟合**：造一组 $y = x^2$ 的数据，先直接线性拟合看效果，再把 `x**2` 作为新特征加进 `X`，对比拟合优度。
 4. **思考题**：如果某个特征和目标完全无关（纯噪声），拟合后它的权重 $w$ 会接近 0 吗？动手验证并解释。
 
-## 延伸阅读
+## 七、延伸阅读
 
 - **站内教程**：[梯度下降](/tutorials/gradient-descent)—— 大规模数据下求解线性回归的主力算法;[逻辑回归](/tutorials/logistic-regression)—— 把线性模型升级为「输出概率」的分类器;[过拟合与正则化](/tutorials/overfitting-regularization)—— 岭回归/Lasso 从何而来
 - **奠基论文**：Hoerl & Kennard (1970). *Ridge Regression: Biased Estimation for Nonorthogonal Problems*. [Technometrics, DOI:10.1080/00401706.1970.10488634](https://doi.org/10.1080/00401706.1970.10488634) —— 岭回归原始论文：特征共线时 $\mathbf{X}^\top\mathbf{X}$ 病态、最小二乘方差爆炸，加 $\lambda\|\mathbf{w}\|^2$ 惩罚换稳定

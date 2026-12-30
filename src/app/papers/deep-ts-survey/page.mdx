@@ -65,7 +65,7 @@ Fourier 变换把序列映射到频域，显式暴露周期成分。TimesNet 用
 <figure className="my-6">
   <img src="./fig2-timeline.svg" alt="2018–2024 年代表性时序模型时间线，按 MLP、CNN、RNN、GNN、Transformer 五类架构着色，并标出 TSLib 已实现的模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">代表性时序模型的演化：颜色区分 MLP/CNN/RNN/GNN/Transformer 五类骨干，绿色边框标出 TSLib 已实现的模型</span>
+    <span className="figure-caption-main">图 1：代表性时序模型的演化：颜色区分 MLP/CNN/RNN/GNN/Transformer 五类骨干，绿色边框标出 TSLib 已实现的模型</span>
     <span className="figure-caption-source">图源：Wang et al., <em>Deep Time Series Models: A Comprehensive Survey and Benchmark</em>, Fig. 2（arXiv:2407.13278）</span>
   </figcaption>
 </figure>
@@ -115,7 +115,7 @@ point-wise 的经典问题是 $O(T^2)$ 复杂度，于是有了 ProbSparse、Aut
 <figure className="my-6">
   <img src="./fig9-tslib.svg" alt="TSLib 工作流：左侧从输入序列经数据处理、骨干和任务头输出，右侧分三步展示多样数据格式、灵活模型构建（基本模块 + 五类架构 + 41 个模型）和覆盖预测/分类/插补/异常检测的评测" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TSLib 的整体设计：把数据、基本模块、模型骨干和任务头解耦，用统一接口支持五类时序任务</span>
+    <span className="figure-caption-main">图 2：TSLib 的整体设计：把数据、基本模块、模型骨干和任务头解耦，用统一接口支持五类时序任务</span>
     <span className="figure-caption-source">图源：Wang et al., <em>Deep Time Series Models: A Comprehensive Survey and Benchmark</em>, Fig. 9（arXiv:2407.13278）</span>
   </figcaption>
 </figure>
@@ -150,7 +150,7 @@ TSLib 的规模与覆盖范围<Cite n={1} />：
 <figure className="my-6">
   <img src="./fig10-leaderboard.svg" alt="TSLib 六类评测的平均结果：长期预测（统一与搜索 lookback）、短期预测、插补、分类、异常检测，按 Transformer/CNN/RNN/MLP/GNN 五类着色，并标出每类任务的前三名" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">TSLib 统一评测结果：六组任务的平均 MSE/OWA/Accuracy/F1，颜色表示架构类型，奖牌标出每组前三名</span>
+    <span className="figure-caption-main">图 3：TSLib 统一评测结果：六组任务的平均 MSE/OWA/Accuracy/F1，颜色表示架构类型，奖牌标出每组前三名</span>
     <span className="figure-caption-source">图源：Wang et al., <em>Deep Time Series Models: A Comprehensive Survey and Benchmark</em>, Fig. 10（arXiv:2407.13278）</span>
   </figcaption>
 </figure>
@@ -171,7 +171,7 @@ TSLib 的规模与覆盖范围<Cite n={1} />：
 <figure className="my-6">
   <img src="./fig11-zeroshot.svg" alt="六个时序基础模型在 ETTh1/ETTh2/ETTm1/ETTm2 上的零样本 MSE，横轴为输入长度 96 到 8192；总体随输入长度增加而改善，但 Sundial 在 2880 长度下即可优于其他模型在 8192 下的表现" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">零样本预测随输入长度的变化：总体趋势是更长上下文更好，但过长输入会引入噪声；Sundial 在 2880 下已能超过部分模型在 8192 下的表现</span>
+    <span className="figure-caption-main">图 4：零样本预测随输入长度的变化：总体趋势是更长上下文更好，但过长输入会引入噪声；Sundial 在 2880 下已能超过部分模型在 8192 下的表现</span>
     <span className="figure-caption-source">图源：Wang et al., <em>Deep Time Series Models: A Comprehensive Survey and Benchmark</em>, Fig. 11（arXiv:2407.13278）</span>
   </figcaption>
 </figure>
@@ -183,7 +183,7 @@ TSLib 的规模与覆盖范围<Cite n={1} />：
 <figure className="my-6">
   <img src="./fig12-efficiency.svg" alt="模型效率与鲁棒性：左三图为加噪前后在长期预测、短期预测、分类上的性能对比，右图为 Weather 上的训练时间、推理时间与显存气泡图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左：加随机白噪声后的鲁棒性对比，多数模型只有轻微退化；右：Weather 上的训练/推理时间与显存，MLP 与 Mamba 最轻，CNN 类最重</span>
+    <span className="figure-caption-main">图 5：左：加随机白噪声后的鲁棒性对比，多数模型只有轻微退化；右：Weather 上的训练/推理时间与显存，MLP 与 Mamba 最轻，CNN 类最重</span>
     <span className="figure-caption-source">图源：Wang et al., <em>Deep Time Series Models: A Comprehensive Survey and Benchmark</em>, Fig. 12（arXiv:2407.13278）</span>
   </figcaption>
 </figure>

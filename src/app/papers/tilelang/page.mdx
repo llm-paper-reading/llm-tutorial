@@ -1,0 +1,152 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# TileLang：面向 AI 系统的可组合分块编程模型
+
+TileLang 是 2025 年的论文<Cite n={1} />，定位在 **「比 Triton 更显式、比 CUDA 更好写、比传统编译器更可组合」** 的 tile 级编程模型。它把 AI kernel 的核心抽象成 **tile 在 DRAM / SRAM / 寄存器之间的数据流**，并把 thread binding、layout、tensorize、pipeline 这些调度空间从 dataflow 中解耦出来，封装成一组可组合的注解和原语<Cite n={1} />。论文报告：在 FlashAttention 上相对 FlashAttention-3 / Triton / PyTorch 分别取得 **1.36× / 1.41× / 1.70×** 加速；MLA 用约 **70 行 Python** 达到手写 FlashMLA 约 **98%** 的性能<Cite n={1} />。
+
+> 📌 前置：GPU 存储层级、warp、TMA 与 Roofline 见 [GPU 基础](/tutorials/gpu-basics/)；站内 [TVM](/papers/tvm) 代表「计算与调度分离」的传统编译器路线；[FlashAttention-3](/papers/flash-attention-3) 代表 Hopper 上的手工 kernel 极限。TileLang 试图在两者之间找到可编程性与性能的平衡。
+
+## 一、动机：写高性能 Kernel 到底难在哪
+
+现代 AI kernel 的典型模式很清晰：把 tile 从 global memory 搬到 shared memory，在 tile 上做一系列计算，再把结果写回<Cite n={1} />。但真正写起来仍然复杂，论文列出几个必须手工处理的问题<Cite n={1} />：
+
+1. **Thread binding**：把 tile 操作映射到 thread block、warp、单个线程；
+2. **Layout**：shared memory / register 的布局如何避免 bank conflict、匹配 Tensor Core 指令；
+3. **Tensorize**：如何调用 MMA / WGMMA / TMA 等硬件指令；
+4. **Pipeline**：如何把数据搬运与计算重叠，做多级流水；
+5. **调度组合**：这些选择彼此耦合，手工调优成本高。
+
+已有的方案各有不足<Cite n={1} />：
+
+- **TVM**：计算和调度分离，表达力强，但用户需要显式理解调度、注册新 tensor instruction 和 layout，写调度程序仍然困难<Cite n={[1,2]} />；
+- **Triton**：tile-level 编程更易用，但 dataflow 表达不够透明，对显式内存层级、layout 和精细异步控制有限<Cite n={[1,3]} />；
+- **ThunderKittens**：把 tile 抽象成 load / compute / store 的组合，但对 Python 生态和某些细粒度控制不如 TileLang 友好<Cite n={[1,4]} />。
+
+TileLang 的设计原则是<Cite n={1} />：
+
+- **Pythonic**：用 Python 写 kernel，接入 Python 生态；
+- **Dataflow-centric**：用户主要描述数据流，调度交给编译器；
+- **Composability**：kernel、原语、调度策略可以组合。
+
+## 二、TileLang 编程模型
+
+### 2.1 Tile 是一等公民
+
+TileLang 用 tile 作为第一类对象：一个 tile 是被 warp、thread block 或线程拥有的形状化数据<Cite n={1} />。一个 GEMM kernel 大致是<Cite n={1} />：
+
+- `T.Kernel(...)` 定义 grid、CTA 和线程数；
+- `T.alloc_shared` 在 shared memory 分配 tile；
+- `T.alloc_fragment` 在寄存器文件分配 accumulator；
+- `T.copy` 做 global ↔ shared ↔ register 的数据移动；
+- `T.gemm` 调用矩阵乘原语；
+- `T.Pipelined` 标注流水线；
+- `T.copy` 写回 global。
+
+这与 CUDA 的线程级写法不同：用户描述的是 **tile 级的数据流**，不需要手写每个线程的索引计算；编译器负责 layout inference 和 thread binding<Cite n={1} />。
+
+### 2.2 Dataflow 与调度空间解耦
+
+TileLang 把 dataflow 和调度分开，调度通过注解/原语提供<Cite n={1} />：
+
+| 类别 | 原语 | 作用 |
+|---|---|---|
+| Dataflow | `T.copy`、`T.gemm`、`T.reduce`、`T.atomic` | 描述 tile 的拷贝、矩阵乘、归约和原子操作 |
+| 调度 | `T.Parallel`、`T.Pipelined`、`T.annotate_layout`、`T.use_swizzle` | 循环并行化、流水线、布局注解、L2 swizzle |
+
+TileLang 的编译流程是<Cite n={1} />：
+
+`TileLang Python → Parser → TileLang AST → IR Builder → TVM IR → Optimization → Codegen → LLVM IR / CUDA C++ / HIP C++`
+
+也就是说，TileLang 复用 TVM 的 IR 基础设施，但前端是更贴近 tile 数据流的 DSL<Cite n={[1,2]} />。
+
+<figure className="my-6">
+  <img src="./fig-1-pipeline.svg" alt="TileLang 五阶段编译流水线：TileLang Programs 经 Parser 生成 TileLang AST，经 IR Builder 转成 TVM IR，再经 Optimization 与 Codegen 输出 LLVM IR、CUDA C++、HIP C++ 等" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：TileLang 的五阶段编译流水线：从 Python-like tile 程序到 TVM IR，再到 CUDA / HIP / LLVM 后端代码。</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TileLang</em>（arXiv:2504.17577）Fig. 2</span>
+  </figcaption>
+</figure>
+
+### 2.3 布局推断与硬件指令
+
+TileLang 通过 **Layout Inference** 自动推断 fragment/tile 的线程绑定和内存布局：用户只需描述 buffer 上的计算，编译器生成线程映射；专家也可以通过 `T.annotate_layout` 显式指定布局<Cite n={1} />。
+
+在硬件指令层面，TileLang 支持<Cite n={1} />：
+
+- `T.gemm` 根据 target 自动选择 CUTLASS / CUDA / HIP 实现；
+- 通过 `T.ptx`、`T.call_extern` 调用底层 PTX 指令；
+- 自动使用 Hopper 的 `cp.async.bulk`（TMA）和 `wgmma.mma_async`；
+- 自动做 warp specialization 与多级流水。
+
+论文特别指出：在 H100 上，TileLang 能表达与 FlashAttention-3 类似复杂的 pipeline 调度，同时代码更短<Cite n={[1,5]} />。
+
+## 三、实验结果
+
+论文在 NVIDIA（RTX 4090、A100、H100）和 AMD（MI300X）上评测了多类 kernel<Cite n={1} />。
+
+### 3.1 FlashAttention、线性注意力与 MLA
+
+- **FlashAttention**：相对 FlashAttention-3 / Triton / PyTorch 分别取得 **1.36× / 1.41× / 1.70×** 加速；序列较短时 FA3 固定 tile 会吃亏，长序列时 TileLang 接近 FA3<Cite n={1} />；
+- **Linear Attention（Mamba-2 chunk-scan / chunk-state）**：相对 Triton 平均加速 **1.77× / 2.10×**<Cite n={1} />；
+- **MLA**：H100 上相对 Torch 加速 **1075.9×**，达到手写 FlashMLA 约 **98%** 的性能，代码约 **70 行 Python**；MI300X 上相对 Torch 加速 **129.2×**，达到 AITER 约 **95%** 的性能<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-benchmark.svg" alt="TileLang 在 H100 上的 FlashAttention、Mamba-2 chunk-scan 与 chunk-state 性能：以 TileLang 延迟归一化，与 FlashAttention-3、Triton、PyTorch 对比，TileLang 在多数设置下延迟更低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：H100 上的 kernel 性能：TileLang 与 FlashAttention-3、Triton、PyTorch 在 FlashAttention、Mamba-2 chunk-scan 和 chunk-state 上的归一化延迟对比。</span>
+    <span className="figure-caption-source">图源：Wang et al., <em>TileLang</em>（arXiv:2504.17577）Fig. 12</span>
+  </figcaption>
+</figure>
+
+### 3.2 GEMM 与量化矩阵乘
+
+- **GEMM**：在 RTX 4090、A100、H100、MI300X 上相对厂商库（cuBLAS / rocBLAS）分别达到 **1.10× / 0.97× / 1.00× / 1.04×**，基本与手写厂商库持平；相对 Triton 为 **1.08× / 1.03× / 1.13× / 1.25×**<Cite n={1} />；
+- **Dequantize Matmul**：在 W4A16 格式上平均比 Marlin 快 **1.04×**，在 WNF4A16 上比 BitsandBytes 快 **1.62×**；在 WINT2AINT8 配置上相对 cuBLAS-WFP16AFP16 最高 **7.65×**<Cite n={1} />。
+
+## 四、与 Triton / TVM / ThunderKittens 的对比
+
+| 维度 | TVM | Triton | ThunderKittens | TileLang |
+|---|---|---|---|---|
+| 编程层级 | 计算 + 调度分离 | tile-level | tile load/compute/store | tile dataflow + 调度原语 |
+| 显式内存层级 | 通过调度表达 | 较弱 | 强 | 显式 `alloc_shared` / `fragment` |
+| 布局控制 | 调度原语 | 有限 | 强 | layout inference + 注解 |
+| Python 生态 | 有 Python API | Python DSL | C++/DSL | Python-like |
+| 自动流水/硬件指令 | 需调度 | 自动 | 需显式 | 自动 + 可显式 |
+
+核心差异是<Cite n={[1,2,3,4]} />：
+
+- TVM 更通用，但写高性能调度程序门槛高；
+- Triton 更易用，但对显式内存层级和复杂流水控制有限；
+- ThunderKittens 提供强 tile 抽象，但更偏 C++ 生态；
+- TileLang 试图同时保留 **Python 可编程性、显式内存控制、自动布局/流水**。
+
+论文也列出未来方向：自举 TileLang kernel library、支持分布式通信原语、构建代价模型、动态 shape 调优等<Cite n={1} />。
+
+## 五、局限与意义
+
+TileLang 的局限在于<Cite n={1} />：
+
+- 仍然需要用户理解 tile、shared memory、fragment 等硬件概念；
+- 目前主要覆盖 GPU（NVIDIA / AMD），其他后端仍在扩展；
+- 动态 shape、自动调优、分布式场景尚未完全解决。
+
+但它的意义在于：**把「手写 CUDA 的性能」和「高层 DSL 的可编程性」拉近了一步**。对 LLM 系统来说，TileLang 这类 tile DSL 正在成为 FlashAttention、MLA、MoE、量化 kernel 等高性能算子库的重要实现方式。
+
+## 小结
+
+TileLang 的核心是「**dataflow 与调度解耦，但保留显式硬件控制**」：用 tile 级 Python DSL 描述数据流，用 `T.copy` / `T.gemm` / `T.Pipelined` 等原语表达计算与流水，由编译器完成布局推断、线程绑定和硬件指令选择。它不追求完全自动，而是在可编程性和性能之间提供一个可组合的中间层。
+
+## 参考资料
+
+<References>
+1. Lei Wang, Yu Cheng, Yining Shi, et al. (2025). *TileLang: A Composable Tiled Programming Model for AI Systems*. arXiv: [2504.17577](https://arxiv.org/abs/2504.17577). —— 本文主论文：tile 编程模型、调度原语、布局推断、编译流水线与多硬件实验。
+2. Tianqi Chen et al. (2018). *TVM: An Automated End-to-End Optimizing Compiler for Deep Learning*. OSDI 2018, arXiv: [1802.04799](https://arxiv.org/abs/1802.04799). —— TileLang 使用的 TVM IR 与计算/调度分离背景，站内精读见 [TVM](/papers/tvm)。
+3. Philippe Tillet, H. T. Kung, David Cox (2019). *Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations*. MAPS 2019. —— TileLang 对比的 Triton tile-level DSL。
+4. Benjamin F. Spector, Simran Arora, Aaryan Singhal, et al. (2024). *ThunderKittens: Simple, Fast, and Adorable AI Kernels*. arXiv: [2410.20399](https://arxiv.org/abs/2410.20399). —— Tile-based CUDA DSL 对比工作。
+5. Jay Shah et al. (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv: [2407.08608](https://arxiv.org/abs/2407.08608). —— TileLang FlashAttention 实验的主要对照，站内精读见 [FlashAttention-3](/papers/flash-attention-3)。
+</References>

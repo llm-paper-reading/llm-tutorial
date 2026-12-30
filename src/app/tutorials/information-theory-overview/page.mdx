@@ -14,12 +14,12 @@ export const metadata = tutorialMetadata("information-theory-overview");
 <figure className="my-6">
   <img src="/tutorials/information-theory-overview/information-theory-map.svg" alt="信息论学习路径图：从自信息和熵开始，进入交叉熵与 KL 散度，再解释 one-hot 标签下交叉熵、KL 与 NLL 的恒等关系，最后比较前向 KL 与反向 KL，并落到分类和语言模型损失" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption>
-    <span className="figure-caption-main">信息论学习路径：先理解“惊讶”和“不确定性”，再把它落到损失函数、KL 方向和语言模型训练</span>
+    <span className="figure-caption-main">图 1：信息论学习路径：先理解“惊讶”和“不确定性”，再把它落到损失函数、KL 方向和语言模型训练</span>
     <span className="figure-caption-source">图源：本站根据 Shannon 信息论、Cover & Thomas 信息论教材以及 Bishop《Pattern Recognition and Machine Learning》相关章节整理绘制</span>
   </figcaption>
 </figure>
 
-## 五个概念串成一条线
+## 一、五个概念串成一条线
 
 | 概念 | 问的问题 | 机器学习里的位置 | 本站入口 |
 |---|---|---|---|
@@ -37,7 +37,7 @@ $$
 
 如果真实标签 $P$ 是 one-hot，$H(P)=0$，于是交叉熵、KL 散度和负对数似然在训练目标上塌缩成同一个量。这就是为什么分类器、语言模型和许多监督学习目标都可以用“交叉熵 / NLL”来讲。
 
-## 为什么 KL 的方向重要
+## 二、为什么 KL 的方向重要
 
 KL 不对称：$D_{KL}(P\parallel Q)$ 和 $D_{KL}(Q\parallel P)$ 不是一回事。前向 KL 惩罚“真实分布有质量但模型没覆盖”的位置，倾向于 **mean-covering**；反向 KL 惩罚“模型把质量放到真实分布低概率区域”的位置，倾向于 **mode-seeking**。
 
@@ -48,7 +48,7 @@ KL 不对称：$D_{KL}(P\parallel Q)$ 和 $D_{KL}(Q\parallel P)$ 不是一回事
 
 这条差别解释了很多看似无关的现象：蒸馏为什么常说 student 覆盖 teacher，RLHF 为什么用 KL 把策略拴在参考模型附近，生成模型为什么有时“铺得广”有时“收得窄”。本站的 [前向 KL vs 反向 KL](/tutorials/forward-reverse-kl) 专门用双峰分布把这个差异画出来。
 
-## 它如何落到语言模型
+## 三、它如何落到语言模型
 
 语言模型训练时，每一步都预测下一个 token 的概率分布。给定真实下一个 token $y_t$，训练损失就是：
 
@@ -65,7 +65,7 @@ $$
 - [知识蒸馏](/tutorials/knowledge-distillation) 用 KL 让 student 分布逼近 teacher 分布。
 - [从 RL 到 RLHF](/tutorials/rlhf) 用 KL 约束策略不要离参考模型太远。
 
-## 推荐阅读路径
+## 四、推荐阅读路径
 
 如果只想打通机器学习损失函数，按这个顺序读：
 
@@ -75,7 +75,7 @@ $$
 4. [前向 KL vs 反向 KL](/tutorials/forward-reverse-kl)：理解 KL 方向如何改变优化行为。
 5. [实战：分类与语言模型的损失](/tutorials/ml-losses)：把前面概念落到 BCE、多分类 CE、语言模型 NLL 与困惑度。
 
-## 常见误区
+## 五、常见误区
 
 | 误区 | 更准确的说法 |
 |---|---|

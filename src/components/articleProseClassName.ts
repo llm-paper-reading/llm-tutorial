@@ -1,7 +1,8 @@
 export const articleProseClassName = `
-  [&_h1]:text-3xl [&_h1]:font-bold [&_h1]:mb-6 [&_h1]:mt-2 [&_h1]:dark:text-zinc-50
-  [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:mt-10 [&_h2]:mb-4 [&_h2]:scroll-mt-20 [&_h2]:dark:text-zinc-100
-  [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:mt-8 [&_h3]:mb-3 [&_h3]:scroll-mt-20 [&_h3]:dark:text-zinc-100
+  [&_h1]:text-3xl [&_h1]:font-bold [&_h1]:leading-tight [&_h1]:tracking-tight [&_h1]:text-balance [&_h1]:mb-6 [&_h1]:mt-2 [&_h1]:dark:text-zinc-50
+  [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:leading-snug [&_h2]:tracking-tight [&_h2]:text-balance [&_h2]:mt-12 [&_h2]:mb-4 [&_h2]:scroll-mt-20 [&_h2]:dark:text-zinc-100
+  [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:leading-snug [&_h3]:tracking-tight [&_h3]:text-balance [&_h3]:mt-8 [&_h3]:mb-3 [&_h3]:scroll-mt-20 [&_h3]:dark:text-zinc-100
+  [&_h4]:text-base [&_h4]:font-semibold [&_h4]:leading-snug [&_h4]:mt-6 [&_h4]:mb-2 [&_h4]:scroll-mt-20 [&_h4]:dark:text-zinc-100
   [&_p]:leading-7 [&_p]:my-4 [&_p]:text-zinc-700 [&_p]:dark:text-zinc-300
   [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-4 [&_li]:my-1 [&_li]:text-zinc-700 [&_li]:dark:text-zinc-300
   [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:my-4

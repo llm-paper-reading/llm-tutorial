@@ -7,74 +7,140 @@ export const metadata = tutorialMetadata("ensemble-learning");
 
 # 🌲 集成学习：随机森林与提升
 
-[决策树](/tutorials/decision-tree)那篇留了个尾巴：单棵树容易[过拟合](/tutorials/overfitting-regularization)、对数据微小变化很敏感。**集成学习（Ensemble Learning）** 的思路一句话就能说清：**与其信一个专家，不如让一群人投票。** 把很多棵不完美的树组合起来，效果远超任何单棵 —— 随机森林和 XGBoost 至今仍统治着表格数据竞赛。
+[决策树](/tutorials/decision-tree)那篇留了个尾巴：单棵树容易[过拟合](/tutorials/overfitting-regularization)、对数据微小变化很敏感。**集成学习（Ensemble Learning）** 的思路一句话就能说清：**与其信一个专家，不如让一群人投票。** 把很多棵不完美的树组合起来，效果远超任何单棵<Cite n={[1,2]} /> —— 随机森林和 XGBoost 至今仍统治着表格数据竞赛<Cite n={[2,4]} />。
 
 > 三个臭皮匠，顶个诸葛亮。单个模型会犯错，但多个模型的错误往往相互抵消。
 
-## 核心直觉：平均能抵消方差
+## 一、核心直觉：平均能抵消方差
 
-单棵决策树是**高方差**的：换一批训练数据，它可能长得完全不同。但如果训练很多棵**各不相同**的树，让它们的预测**平均（回归）或投票（分类）**，随机误差会相互抵消，得到又稳又准的结果。
+单棵决策树是**高方差**的：换一批训练数据，它可能长得完全不同。但如果训练很多棵**各不相同**的树，让它们的预测**平均（回归）或投票（分类）**，随机误差会相互抵消，得到又稳又准的结果<Cite n={[1,2]} />。
 
-下面每条细灰线是一棵「树」对真实规律（橙虚线）的粗糙估计 —— 单看抖动剧烈。**拖动树的数量 N**，看它们的**平均**（粗绿线）如何越来越贴近真实曲线：
+下面是一个**回归**示例：每条细灰线是一棵「树」对真实规律（橙虚线）的粗糙估计 —— 单看抖动剧烈。**拖动树的数量 N**，看它们的**平均**（粗绿线）如何越来越贴近真实曲线：
 
 <EnsembleExplorer />
 
+回归树在每个叶子里输出常数，所以上面每棵单树都是**水平段 + 竖直跳变**的阶梯，而不是平滑曲线；平均很多棵这样的阶梯，才得到更贴近真实曲线的绿线。
+
 你会发现：N=1 时绿线和灰线一样乱；N 越大，平均曲线越平滑、越接近真实 —— 误差随 N 稳步下降。这就是集成的魔力：**用数量换稳定**。
 
-## 两大流派：Bagging 与 Boosting
+## 二、两大流派：Bagging 与 Boosting
 
 集成主要有两条技术路线：
 
 | | **Bagging（装袋）** | **Boosting（提升）** |
 |---|---|---|
-| 代表 | 随机森林 | AdaBoost、GBDT、XGBoost |
+| 代表 | 随机森林 | AdaBoost、GBDT、XGBoost<Cite n={7} /> |
 | 训练方式 | 各树**并行**、相互独立 | 各树**串行**，后一棵纠正前一棵的错 |
 | 主要降低 | 方差（防过拟合） | 偏差（提升精度） |
 | 每棵树 | 强（深树） | 弱（浅树，如「树桩」） |
 | 特点 | 稳健、不易过拟合、可并行 | 精度极高，但需仔细调参防过拟合 |
 
-## 随机森林：两重随机
+> **一句话对比**
+>
+> **Bagging**：并行练「独立选手」，靠投票/平均稳住方差。<br />
+> **Boosting**：串行练「接力选手」，后一轮专门盯前一轮分错或残差大的样本，重点压低偏差。
 
-**随机森林 = 很多决策树 + 两重随机**，确保每棵树都「不一样」（否则平均没意义）：
+名字的来源也对应两种思路：**Bagging** 是 **B**ootstrap **agg**regat**ing** 的缩写，字面就是「自助抽样 + 聚合」（中文常译「装袋法」或「套袋法」）——先有放回重采样，再把多个模型的结果平均或投票<Cite n={1} />；**Boosting** 不是缩写，来自 boost（提升、增强），指把弱学习器逐步「提升」为强学习器，AdaBoost 的全称就是 Adaptive Boosting<Cite n={7} />。
+
+**Bagging 的三步**：
+
+1. **Bootstrap 采样**：从 $n$ 个训练样本中有放回地抽 $n$ 次，得到一个子集。同一条样本可能被抽中多次，也可能一次都没中；平均每个子集约包含 **63.2% 的不同样本**，剩下约 36.8% 是袋外（out-of-bag，OOB）样本<Cite n={1} />。
+2. **并行训练**：在每个子集上独立训练一个基模型（通常是不剪枝的深树），各模型互不依赖，可以并行。
+3. **聚合**：分类任务投票、回归任务取均值；标准 Bagging 中各模型权重相等。
+
+因此 Bagging 最适合「基模型本身偏差不大、但方差高」的场景：单棵深树换一批数据就长得完全不同，平均很多棵就能把这种随机性抹平。每棵树那约 36.8% 没被抽中的 OOB 样本还可以当验证集用；随机森林的 `oob_score=True` 就是利用这一点，在训练时顺带估计泛化误差<Cite n={6} />。
+
+## 三、随机森林：两重随机
+
+**随机森林 = 很多决策树 + 两重随机**，确保每棵树都「不一样」（否则平均没意义）<Cite n={2} />：
 
 1. **样本随机（Bootstrap）**：每棵树用**有放回抽样**得到的不同训练子集
 2. **特征随机**：每次分裂只从**随机一部分特征**里挑最优切分
 
-下面用 scikit-learn 对比单棵树和随机森林在带噪声数据上的表现：
+下面用 scikit-learn 对比单棵树和随机森林在带噪声的二分类数据上的表现：
 
 <CodeRunner
-  packages={["scikit-learn"]}
+  packages={["scikit-learn", "matplotlib"]}
   defaultCode={`
 import numpy as np
+import matplotlib.pyplot as plt
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.datasets import make_moons
 from sklearn.model_selection import train_test_split
 
+# 固定 random_state，保证每次运行得到同一份数据与同一片森林
+# 两个交错的半月形 + 噪声：单棵树很容易在噪声上切出细碎的边界
 X, y = make_moons(n_samples=400, noise=0.35, random_state=0)
 Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.3, random_state=0)
 
+# 基线：不限制深度的单棵树，训练集几乎满分，但换一批数据就可能长得完全不同
 tree = DecisionTreeClassifier(random_state=0).fit(Xtr, ytr)
-forest = RandomForestClassifier(n_estimators=200, random_state=0).fit(Xtr, ytr)
 
-print(f"单棵决策树   训练 {tree.score(Xtr,ytr):.2f}  测试 {tree.score(Xte,yte):.2f}")
-print(f"随机森林     训练 {forest.score(Xtr,ytr):.2f}  测试 {forest.score(Xte,yte):.2f}")
-print("\\n单棵树训练近满分却测试差(过拟合);森林测试更高、差距更小(方差被抹平)。")
+# 随机森林：bootstrap 有放回采样 + 每次分裂随机选特征（默认 max_features="sqrt"）
+# 200 棵树独立训练后投票；oob_score=True 顺带用袋外样本估计泛化误差
+forest = RandomForestClassifier(n_estimators=200, oob_score=True,
+                                random_state=0).fit(Xtr, ytr)
+
+# 记录深度：单棵树是一个深度值；森林里的树深度可能不同，给一个范围
+tree_depth = tree.get_depth()
+rf_depths = [est.tree_.max_depth for est in forest.estimators_]
+rf_depth_text = f"{min(rf_depths)}-{max(rf_depths)}" if min(rf_depths) != max(rf_depths) else str(min(rf_depths))
+
+# 分类器的 .score() 返回 accuracy（正确分类比例）；误差率 = 1 - accuracy
+tree_train, tree_test = tree.score(Xtr, ytr), tree.score(Xte, yte)
+forest_train, forest_test = forest.score(Xtr, ytr), forest.score(Xte, yte)
+
+print(f"单棵决策树   训练准确率 {tree_train:.2f}  测试准确率 {tree_test:.2f}")
+print(f"随机森林     训练准确率 {forest_train:.2f}  测试准确率 {forest_test:.2f}  OOB 准确率 {forest.oob_score_:.2f}")
+print()
+print("单棵树训练近满分却测试差(过拟合);森林测试更高、差距更小(方差被抹平)。")
+
+# 把两棵模型的决策边界画在同一尺度上：单棵树更碎，森林更平滑
+xx, yy = np.meshgrid(
+    np.linspace(X[:, 0].min() - 0.5, X[:, 0].max() + 0.5, 300),
+    np.linspace(X[:, 1].min() - 0.5, X[:, 1].max() + 0.5, 300),
+)
+grid = np.c_[xx.ravel(), yy.ravel()]
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharex=True, sharey=True)
+models = [
+    (axes[0], tree, f"Decision Tree\\ndepth={tree_depth}",
+     f"train acc {tree_train:.3f} (n={len(ytr)})\\ntest acc  {tree_test:.3f} (n={len(yte)})"),
+    (axes[1], forest, f"Random Forest\\n{forest.n_estimators} trees, depth {rf_depth_text}",
+     f"train acc {forest_train:.3f} (n={len(ytr)})\\ntest acc  {forest_test:.3f} (n={len(yte)})\\nOOB acc   {forest.oob_score_:.3f}"),
+]
+for ax, model, title, stats in models:
+    Z = model.predict(grid).reshape(xx.shape)
+    ax.contourf(xx, yy, Z, alpha=0.25, cmap="coolwarm")
+    ax.scatter(Xtr[:, 0], Xtr[:, 1], c=ytr, cmap="coolwarm", edgecolors="k", s=18)
+    ax.set_title(title)
+    ax.set_xlabel("feature 1")
+    ax.set_ylabel("feature 2")
+    ax.text(0.02, 0.02, stats, transform=ax.transAxes, fontsize=8.5,
+            va="bottom", bbox=dict(boxstyle="round,pad=0.3", facecolor="white",
+                                   edgecolor="none", alpha=0.82))
+plt.tight_layout()
+plt.show()
 `} />
 
-Breiman 在随机森林原始论文里，把集成效果归结为两个量：**单棵树的强度（strength）**与**树与树之间的相关性（correlation）** —— 强度越高泛化误差上限越低，相关性越高误差上限越大。下图就是论文中的经典分析：左图展示误差上限如何随强度与相关系数变化，右图是在一个数据集上，随机森林的测试误差与袋外（OOB）误差随「每次分裂可选特征数」变化的曲线：
+运行后会打印训练/测试准确率，并画出两棵模型的决策边界：单棵树的边界更碎，随机森林的边界更平滑；图题会注明树深与树的数量，图内会标注训练/测试准确率、样本量和森林的 OOB 分数。
+
+这里的数字都是**准确率（accuracy）**，不是误差：`1.00` 表示训练集全部分对，`0.87` 表示测试集 87% 分对；对应的误差率是 `1 - 准确率`。`OOB` 也是准确率，但它来自每棵树的袋外样本，和单独留出的测试集不是同一口径，不要把 `0.83` 和 `0.90` 当成同一评估下的严格排名。
+
+Breiman 在随机森林原始论文里，把集成效果归结为两个量：**单棵树的强度（strength）**与**树与树之间的相关性（correlation）** —— 强度越高泛化误差上限越低，相关性越高误差上限越大<Cite n={2} />。下图就是论文中的经典分析：左图展示误差上限如何随强度与相关系数变化，右图是在 **sonar 二分类数据**上，随机森林的测试误差与袋外（OOB）误差随「每次分裂可选特征数」变化的曲线：
 
 <figure className="my-6">
-  <img src="./random-forest-strength-correlation.png" alt="左右两张分析图：左图为随机森林泛化误差上限随单棵树强度与树间相关系数变化的曲面关系，右图为森林测试误差与袋外误差随每次分裂所用特征数变化的曲线，误差随特征数增加先降后升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./random-forest-strength-correlation.png" alt="左右两张分析图：左图为随机森林泛化误差上限随单棵树强度与树间相关系数变化的曲面关系；右图为 sonar 二分类数据上，森林测试误差与袋外误差随每次分裂所用特征数变化的曲线，误差随特征数增加先降后升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">左右两张分析图：左图为随机森林泛化误差上限随单棵树强度与树间相关系数变化的曲面关系，右图为森林测试误差与袋外误差随每次分裂所用特征数变化的曲线，误差随特征数增加先降后升</span>
+    <span className="figure-caption-main">图 1：左右两张分析图：左图为随机森林泛化误差上限随单棵树强度与树间相关系数变化的曲面关系；右图为 sonar 二分类数据上，森林测试误差与袋外误差随每次分裂所用特征数变化的曲线，误差随特征数增加先降后升</span>
     <span className="figure-caption-source">图源：Leo Breiman, <em>Random Forests</em>(Machine Learning, 2001)Figure 1</span>
   </figcaption>
 </figure>
 
-## 梯度提升：XGBoost 的威力
+## 四、梯度提升：XGBoost 的威力
 
-**Boosting** 换了个思路：让每棵新树专门去**拟合前面所有树累计的残差（错误）**，一步步「提升」。梯度提升树（GBDT）及其高效实现 **XGBoost / LightGBM** 是 Kaggle 表格赛的常胜将军。它的核心是一个**串行**循环——每一轮都盯着「当前还没预测对的部分」再加一棵小树：
+**Boosting** 换了个思路：让每棵新树专门去**拟合前面所有树累计的残差（错误）**，一步步「提升」<Cite n={[3,4]} />。梯度提升树（GBDT）及其高效实现 **XGBoost / LightGBM** 是 Kaggle 表格赛的常胜将军。它的核心是一个**串行**循环——每一轮都盯着「当前还没预测对的部分」再加一棵小树：
 
 ```
 # 梯度提升 (GBDT) 伪代码
@@ -87,60 +153,128 @@ for m in range(树的数量):
 # 最终预测 = 所有树的加权和
 ```
 
-XGBoost 原始论文的首图正是这个思想的「全家福」：每轮加入一棵回归树去拟合当前残差，若干轮之后，所有树的预测**相加**就是最终模型：
+XGBoost 原始论文的首图正是这个思想的「全家福」：每轮加入一棵回归树去拟合当前残差，若干轮之后，所有树的预测**相加**就是最终模型<Cite n={4} />：
 
 <figure className="my-6">
   <img src="./xgb-tree-ensemble.png" alt="梯度提升树的模型结构示意图：上方两棵 CART 回归树各自对输入样本给出叶子分数，树的预测相加得到最终得分，配合学习率逐步累加成集成模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">梯度提升树的模型结构示意图：上方两棵 CART 回归树各自对输入样本给出叶子分数，树的预测相加得到最终得分，配合学习率逐步累加成集成模型</span>
+    <span className="figure-caption-main">图 2：梯度提升树的模型结构示意图：上方两棵 CART 回归树各自对输入样本给出叶子分数，树的预测相加得到最终得分，配合学习率逐步累加成集成模型</span>
     <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>(arXiv:1603.02754)Figure 1</span>
   </figcaption>
 </figure>
 
-对比 Bagging（随机森林）：Bagging 让许多**独立**的高方差树**并行**取平均、压方差；Boosting 让许多弱树**串行**接力、每棵纠正前面的偏差。GBDT 及其高效实现 **XGBoost / LightGBM** 是 Kaggle 表格赛的常胜将军：
+对比 Bagging（随机森林）：Bagging 让许多**独立**的高方差树**并行**取平均、压方差；Boosting 让许多弱树**串行**接力、每棵纠正前面的偏差<Cite n={[1,3]} />。GBDT 及其高效实现 **XGBoost / LightGBM** 是 Kaggle 表格赛的常胜将军：
 
 <CodeRunner
-  packages={["scikit-learn"]}
+  packages={["scikit-learn", "matplotlib"]}
   defaultCode={`
 import numpy as np
+import matplotlib.pyplot as plt
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.datasets import make_classification
 from sklearn.model_selection import cross_val_score
 
-X, y = make_classification(n_samples=500, n_features=20, n_informative=8,
+# 20 维特征里只有 8 维真正有信息，其余是噪声，用来考验模型的特征筛选能力
+n_informative = 8
+X, y = make_classification(n_samples=500, n_features=20, n_informative=n_informative,
                            random_state=0)
 
-rf = RandomForestClassifier(n_estimators=100, random_state=0)
-gb = GradientBoostingClassifier(n_estimators=100, random_state=0)
+# 随机森林：各树并行、相互独立，主要降低方差
+rf = RandomForestClassifier(n_estimators=100, random_state=0).fit(X, y)
 
-print("随机森林   5 折交叉验证:", cross_val_score(rf, X, y, cv=5).mean().round(3))
-print("梯度提升树 5 折交叉验证:", cross_val_score(gb, X, y, cv=5).mean().round(3))
+# 梯度提升：各树串行，每棵新树拟合当前残差；默认学习率 0.1、单棵树较浅
+gb = GradientBoostingClassifier(n_estimators=100, random_state=0).fit(X, y)
+
+# 记录树的深度；GBDT 的 estimators_ 按 stage 存放，每 stage 可能有多个树
+rf_depths = [est.tree_.max_depth for est in rf.estimators_]
+gb_depths = [est.tree_.max_depth for stage in gb.estimators_ for est in stage]
+rf_depth_text = f"{min(rf_depths)}-{max(rf_depths)}" if min(rf_depths) != max(rf_depths) else str(min(rf_depths))
+gb_depth_text = f"{min(gb_depths)}-{max(gb_depths)}" if min(gb_depths) != max(gb_depths) else str(min(gb_depths))
+
+# 两者用同一套 5 折划分，避免数据划分差异干扰比较
+rf_scores = cross_val_score(rf, X, y, cv=5)
+gb_scores = cross_val_score(gb, X, y, cv=5)
+
+print("随机森林   5 折交叉验证:", rf_scores.mean().round(3))
+print("梯度提升树 5 折交叉验证:", gb_scores.mean().round(3))
+
+# 用柱状图 + 误差棒展示均值与各折波动
+means = [rf_scores.mean(), gb_scores.mean()]
+stds = [rf_scores.std(), gb_scores.std()]
+labels = [
+    f"Random Forest\\n{rf.n_estimators} trees, depth {rf_depth_text}",
+    f"Gradient Boosting\\n{gb.n_estimators} trees, depth {gb_depth_text}",
+]
+
+plt.figure(figsize=(8, 4.5))
+bars = plt.bar(labels, means, yerr=stds, capsize=6,
+               color=["#10b981", "#6366f1"])
+plt.xticks(fontsize=9)
+plt.ylim(min(means) - 0.06, 1.0)
+plt.ylabel("5-fold CV accuracy")
+plt.title("Random Forest vs Gradient Boosting\\n"
+          f"5-fold CV, n={len(y)}, {X.shape[1]} features ({n_informative} informative)")
+
+for bar, mean, std in zip(bars, means, stds):
+    plt.text(bar.get_x() + bar.get_width() / 2, mean + std + 0.01,
+             f"{mean:.3f}\\n±{std:.3f}", ha="center", va="bottom", fontsize=8.5)
+
+plt.tight_layout()
+plt.show()
 `} />
+
+运行后会打印两者均值，并画出 5 折准确率柱状图（误差棒为各折标准差）；横轴标签会注明树的数量与深度范围，柱顶标注均值与标准差，图题注明样本量与特征数。
 
 > 💡 想要极致精度、且愿意调参，选梯度提升（XGBoost）；想要开箱即用、稳健少调参，选随机森林。二者都远强于单棵树。
 
-## 特征重要性：附赠的可解释性
+## 五、特征重要性：附赠的可解释性
 
-集成树还能告诉你**哪些特征最重要** —— 这在实际业务里极有价值：
+集成树还能告诉你**哪些特征最重要** —— 这在实际业务里极有价值<Cite n={[5,6]} />：
 
 <CodeRunner
-  packages={["scikit-learn"]}
+  packages={["scikit-learn", "matplotlib"]}
   defaultCode={`
 import numpy as np
+import matplotlib.pyplot as plt
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.datasets import load_iris
 
 iris = load_iris()
+# 200 棵树平均后的重要性比单棵树稳定；特征名保存在 iris.feature_names
 rf = RandomForestClassifier(n_estimators=200, random_state=0).fit(iris.data, iris.target)
+rf_depths = [est.tree_.max_depth for est in rf.estimators_]
+rf_depth_text = f"{min(rf_depths)}-{max(rf_depths)}" if min(rf_depths) != max(rf_depths) else str(min(rf_depths))
 
 print("特征重要性(越高越关键):")
+# feature_importances_ 是各特征带来的不纯度下降总和，已归一化到和为 1
+# 注意：不纯度重要性对高基数特征可能偏高；需要更稳健的比较可用 permutation_importance
 for name, imp in sorted(zip(iris.feature_names, rf.feature_importances_),
                         key=lambda t: -t[1]):
+    # 用方块长度做快速可视化：重要性 1.0 对应 50 个方块
     bar = "█" * int(imp * 50)
     print(f"  {name:20s} {imp:.3f} {bar}")
+
+# 横向条形图：按重要性从高到低排列
+order = np.argsort(rf.feature_importances_)
+names = np.array(iris.feature_names)[order]
+values = rf.feature_importances_[order]
+
+plt.figure(figsize=(7, 4))
+plt.barh(names, values, color="#10b981")
+plt.xlim(0, max(values) * 1.18)
+for i, value in enumerate(values):
+    plt.text(value + 0.006, i, f"{value:.3f}", va="center", fontsize=9)
+plt.xlabel("importance (sum=1)")
+plt.title("Random Forest feature importance (iris)\\n"
+          f"{rf.n_estimators} trees, depth {rf_depth_text} · "
+          f"{len(iris.data)} samples, {len(iris.feature_names)} features")
+plt.tight_layout()
+plt.show()
 `} />
 
-## 典型应用场景
+运行后会打印文本条形图，并画出按重要性排序的横向柱状图；图题会注明树的数量、深度范围、样本量与特征数，条形末端标注具体重要性。
+
+## 六、典型应用场景
 
 - **表格数据竞赛**：Kaggle 上结构化数据赛,XGBoost/LightGBM 几乎是默认首选
 - **金融风控 / 信用评分**：随机森林稳健、能给特征重要性,便于合规解释
@@ -148,24 +282,24 @@ for name, imp in sorted(zip(iris.feature_names, rf.feature_importances_),
 - **医疗、生物**：小样本高维下,集成树往往比单模型更可靠
 - **特征筛选**：先用随机森林的特征重要性挑关键特征,再喂给别的模型
 
-## 常见问题 FAQ
+## 七、常见问题 FAQ
 
 **Q：随机森林里的树越多越好吗？**
-基本是的 —— 树越多，预测方差越小、越稳定，测试误差会**单调收敛而不再上升**（注意：这不等于「随机森林绝不过拟合」——若单棵树本身过深已过拟合，加树只是让误差稳定在那个水平，不会变得更好）。收益递减、还变慢，所以常用几百棵即可。Boosting 则不同，树太多会过拟合，需要早停。
+基本是的 —— 树越多，预测方差越小、越稳定，测试误差会**单调收敛而不再上升**（注意：这不等于「随机森林绝不过拟合」——若单棵树本身过深已过拟合，加树只是让误差稳定在那个水平，不会变得更好）<Cite n={[2,5]} />。收益递减、还变慢，所以常用几百棵即可。Boosting 则不同，树太多会过拟合，需要早停。
 
 **Q：为什么随机森林要「特征随机」？**
-若不限制，每棵树都会优先选那个最强特征，导致所有树高度相似，平均起来没意义。随机选特征子集**强制树的多样性**，多样性才是集成有效的前提。
+若不限制，每棵树都会优先选那个最强特征，导致所有树高度相似，平均起来没意义。随机选特征子集**强制树的多样性**，多样性才是集成有效的前提<Cite n={2} />。
 
 **Q：Bagging 和 Boosting 到底怎么选？**
-随机森林（Bagging）：稳健、易用、能并行、几乎不用怎么调参，适合快速拿到好结果；梯度提升（Boosting）：精度上限更高，但需仔细调学习率、树深、树数防过拟合。先上随机森林做基线，再考虑 XGBoost 冲精度。
+随机森林（Bagging）：稳健、易用、能并行、几乎不用怎么调参，适合快速拿到好结果；梯度提升（Boosting）：精度上限更高，但需仔细调学习率、树深、树数防过拟合<Cite n={[1,3]} />。先上随机森林做基线，再考虑 XGBoost 冲精度。
 
 **Q：集成模型还可解释吗？**
-比单棵树差（看不到一张清晰流程图），但能给出**特征重要性**；需要更细的解释可用 SHAP 值。总体上是「用可解释性换精度」。
+比单棵树差（看不到一张清晰流程图），但能给出**特征重要性**；需要更细的解释可用 SHAP 值<Cite n={8} />。总体上是「用可解释性换精度」。
 
 **Q：为什么深度学习没取代 XGBoost?**
-在**表格/结构化数据**上，梯度提升树往往仍优于神经网络，且训练快、调参少、不需要海量数据。深度学习的主场是图像、文本、语音等非结构化数据。
+在**表格/结构化数据**上，梯度提升树往往仍优于神经网络，且训练快、调参少、不需要海量数据<Cite n={4} />。深度学习的主场是图像、文本、语音等非结构化数据。
 
-## 动手作业
+## 八、动手作业
 
 1. **树数的影响**：把随机森林的 `n_estimators` 从 1 调到 500，画出测试准确率随树数的变化，观察收益递减。
 2. **画决策边界**：在 `make_moons` 上分别画单棵树和随机森林的决策边界（用[决策树篇](/tutorials/decision-tree)的画法），对比森林的边界是否更平滑。
@@ -173,10 +307,11 @@ for name, imp in sorted(zip(iris.feature_names, rf.feature_importances_),
 4. **特征重要性**：在一个多特征数据集上训练随机森林，只保留最重要的前 3 个特征重新训练，看准确率损失多少。
 5. **思考题**：为什么「平均很多高方差的模型」能降低方差，却不怎么增加偏差？联系交互组件里 N 增大时平均曲线的变化来解释。
 
-## 延伸阅读
+## 九、延伸阅读
 
 - **站内教程**：[决策树](/tutorials/decision-tree) —— 集成的「原材料」：先理解单棵树为什么会过拟合、为何高方差，才能理解 Bagging 为什么有效
 - **站内教程**：[过拟合与正则化](/tutorials/overfitting-regularization) —— Bagging 降方差、Boosting 防过拟合要早停，集成的每个设计都对应一章里的正则化思想
+- **站内博客**：[LLM Ensemble：从 Self-Consistency 到 Mixture-of-Agents](/posts/llm-ensemble) —— 把「多模型组合」从树模型延伸到 LLM：推理前路由、推理后投票/重写、级联、LLM-Blender、Mixture-of-Agents、模型合并与多智能体辩论
 - **经典论文**：Breiman, L. (2001). *Random Forests*. [Machine Learning](https://link.springer.com/article/10.1023/A:1010933404324) —— 随机森林的原始出处：强度-相关性理论把「为什么集成有效」讲透了
 - **经典论文**：Chen, T. &amp; Guestrin, C. (2016). *XGBoost: A Scalable Tree Boosting System*. [arXiv:1603.02754](https://arxiv.org/abs/1603.02754) —— 把 GBDT 工程化到极致：正则化目标、列抽样、并行近似分裂，表格数据竞赛的常胜将军
 
@@ -192,3 +327,16 @@ for name, imp in sorted(zip(iris.feature_names, rf.feature_importances_),
 | 代价 | 可解释性下降、模型更大更慢 |
 
 > 🎯 一句话：**集成学习让一群平庸的模型投票，得到远超个体的结果。** 随机森林靠「平均」降方差、XGBoost 靠「纠错」降偏差，它们是表格数据上至今难以撼动的王者。
+
+## 参考资料
+
+<References>
+1. Breiman, L. (1996). *Bagging Predictors*. Machine Learning, 24(2), 123–140. [doi.org/10.1007/BF00058655](https://doi.org/10.1007/BF00058655). —— Bagging 的原始论文：bootstrap 重采样、聚合与 OOB 误差。
+2. Breiman, L. (2001). *Random Forests*. Machine Learning, 45, 5–32. [doi.org/10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324). —— 随机森林、强度-相关性理论，以及特征随机带来的树间多样性。
+3. Friedman, J. H. (2001). *Greedy Function Approximation: A Gradient Boosting Machine*. The Annals of Statistics, 29(5), 1189–1232. [doi.org/10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451). —— 梯度提升树：用残差/负梯度逐轮拟合，支撑本文的 Boosting 伪代码。
+4. Chen, T., Guestrin, C. (2016). *XGBoost: A Scalable Tree Boosting System*. KDD 2016. arXiv:1603.02754. [arxiv.org/abs/1603.02754](https://arxiv.org/abs/1603.02754). —— XGBoost 的系统设计、正则化目标与工程优化。
+5. scikit-learn developers. *1.11. Ensembles: Gradient boosting, random forests, bagging, voting, stacking*（User Guide）. [scikit-learn.org/stable/modules/ensemble.html](https://scikit-learn.org/stable/modules/ensemble.html). —— 随机森林、Bagging 与梯度提升的 scikit-learn 实现与参数说明。
+6. scikit-learn developers. *sklearn.ensemble.RandomForestClassifier*（API reference）. [scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestClassifier.html](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestClassifier.html). —— `n_estimators`、`oob_score`、`feature_importances_` 与默认行为。
+7. Freund, Y., Schapire, R. E. (1997). *A Decision-Theoretic Generalization of On-Line Learning and an Application to Boosting*. Journal of Computer and System Sciences, 55(1), 119–139. [doi.org/10.1006/jcss.1997.1504](https://doi.org/10.1006/jcss.1997.1504). —— AdaBoost 与「弱学习器提升为强学习器」的理论来源。
+8. Lundberg, S. M., Lee, S.-I. (2017). *A Unified Approach to Interpreting Model Predictions*. NeurIPS 2017. arXiv:1705.07874. [arxiv.org/abs/1705.07874](https://arxiv.org/abs/1705.07874). —— SHAP 值的原始论文，支撑文中对更细粒度解释的指引。
+</References>

@@ -1,0 +1,252 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1198" viewBox="0 0 1240 1198" role="img" aria-labelledby="title desc">
+<title id="title">max_depth=5 的回归树：从左到右 5 层，23 个内部节点、24 个叶子</title>
+<desc id="desc">深度为 5 的回归树，按层从左到右展开。每个内部节点按 x 的阈值切分，叶子输出该区间训练样本目标值的均值。</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" /></marker>
+<style>
+.node { fill: #ecfdf5; stroke: #10b981; stroke-width: 1.3; }
+.leaf { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.1; }
+.thr { font: 600 15px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #0f172a; }
+.small { font: 10px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #475569; }
+.pred { font: 700 15px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #047857; }
+.edge { stroke: #64748b; stroke-width: 1.2; fill: none; }
+.branch { font: 600 10px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #475569; }
+.footer { font: 12px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: #64748b; }
+</style>
+</defs>
+<rect width="1240" height="1198" fill="#ffffff" />
+<path class="edge" d="M 140.0 541.9 L 232.0 235.8" marker-end="url(#arrow)" />
+<text class="branch" x="186.0" y="381.8" text-anchor="middle">是</text>
+<path class="edge" d="M 140.0 541.9 L 232.0 848.1" marker-end="url(#arrow)" />
+<text class="branch" x="186.0" y="708.0" text-anchor="middle">否</text>
+<path class="edge" d="M 340.0 235.8 L 432.0 97.8" marker-end="url(#arrow)" />
+<text class="branch" x="386.0" y="159.8" text-anchor="middle">是</text>
+<path class="edge" d="M 340.0 235.8 L 432.0 373.8" marker-end="url(#arrow)" />
+<text class="branch" x="386.0" y="317.8" text-anchor="middle">否</text>
+<path class="edge" d="M 540.0 97.8 L 632.0 46.0" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="64.9" text-anchor="middle">是</text>
+<path class="edge" d="M 540.0 97.8 L 632.0 149.5" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="136.6" text-anchor="middle">否</text>
+<path class="edge" d="M 740.0 149.5 L 832.0 115.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="125.2" text-anchor="middle">是</text>
+<path class="edge" d="M 740.0 149.5 L 832.0 184.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="179.8" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 115.0 L 1032.0 92.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="96.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 115.0 L 1032.0 138.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="139.5" text-anchor="middle">否</text>
+<path class="edge" d="M 540.0 373.8 L 632.0 299.0" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="329.4" text-anchor="middle">是</text>
+<path class="edge" d="M 540.0 373.8 L 632.0 448.5" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="424.1" text-anchor="middle">否</text>
+<path class="edge" d="M 740.0 299.0 L 832.0 253.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="269.0" text-anchor="middle">是</text>
+<path class="edge" d="M 740.0 299.0 L 832.0 345.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="335.0" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 253.0 L 1032.0 230.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="234.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 253.0 L 1032.0 276.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="277.5" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 345.0 L 1032.0 322.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="326.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 345.0 L 1032.0 368.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="369.5" text-anchor="middle">否</text>
+<path class="edge" d="M 740.0 448.5 L 832.0 414.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="424.2" text-anchor="middle">是</text>
+<path class="edge" d="M 740.0 448.5 L 832.0 483.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="478.8" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 483.0 L 1032.0 460.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="464.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 483.0 L 1032.0 506.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="507.5" text-anchor="middle">否</text>
+<path class="edge" d="M 340.0 848.1 L 432.0 695.8" marker-end="url(#arrow)" />
+<text class="branch" x="386.0" y="764.9" text-anchor="middle">是</text>
+<path class="edge" d="M 340.0 848.1 L 432.0 1000.5" marker-end="url(#arrow)" />
+<text class="branch" x="386.0" y="937.3" text-anchor="middle">否</text>
+<path class="edge" d="M 540.0 695.8 L 632.0 621.0" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="651.4" text-anchor="middle">是</text>
+<path class="edge" d="M 540.0 695.8 L 632.0 770.5" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="746.1" text-anchor="middle">否</text>
+<path class="edge" d="M 740.0 621.0 L 832.0 575.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="591.0" text-anchor="middle">是</text>
+<path class="edge" d="M 740.0 621.0 L 832.0 667.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="657.0" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 575.0 L 1032.0 552.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="556.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 575.0 L 1032.0 598.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="599.5" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 667.0 L 1032.0 644.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="648.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 667.0 L 1032.0 690.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="691.5" text-anchor="middle">否</text>
+<path class="edge" d="M 740.0 770.5 L 832.0 736.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="746.2" text-anchor="middle">是</text>
+<path class="edge" d="M 740.0 770.5 L 832.0 805.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="800.8" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 805.0 L 1032.0 782.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="786.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 805.0 L 1032.0 828.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="829.5" text-anchor="middle">否</text>
+<path class="edge" d="M 540.0 1000.5 L 632.0 931.5" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="959.0" text-anchor="middle">是</text>
+<path class="edge" d="M 540.0 1000.5 L 632.0 1069.5" marker-end="url(#arrow)" />
+<text class="branch" x="586.0" y="1048.0" text-anchor="middle">否</text>
+<path class="edge" d="M 740.0 931.5 L 832.0 897.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="907.2" text-anchor="middle">是</text>
+<path class="edge" d="M 740.0 931.5 L 832.0 966.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="961.8" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 897.0 L 1032.0 874.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="878.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 897.0 L 1032.0 920.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="921.5" text-anchor="middle">否</text>
+<path class="edge" d="M 740.0 1069.5 L 832.0 1035.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="1045.2" text-anchor="middle">是</text>
+<path class="edge" d="M 740.0 1069.5 L 832.0 1104.0" marker-end="url(#arrow)" />
+<text class="branch" x="786.0" y="1099.8" text-anchor="middle">否</text>
+<path class="edge" d="M 940.0 1035.0 L 1032.0 1012.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="1016.5" text-anchor="middle">是</text>
+<path class="edge" d="M 940.0 1035.0 L 1032.0 1058.0" marker-end="url(#arrow)" />
+<text class="branch" x="986.0" y="1059.5" text-anchor="middle">否</text>
+<rect class="node" x="20.0" y="524.9" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="80.0" y="540.9" text-anchor="middle">x ≤ 3.1328</text>
+<text class="small" x="80.0" y="554.9" text-anchor="middle">n=80</text>
+<rect class="node" x="220.0" y="218.8" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="280.0" y="234.8" text-anchor="middle">x ≤ 0.5139</text>
+<text class="small" x="280.0" y="248.8" text-anchor="middle">n=51</text>
+<rect class="node" x="420.0" y="80.8" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="480.0" y="96.8" text-anchor="middle">x ≤ 0.0460</text>
+<text class="small" x="480.0" y="110.8" text-anchor="middle">n=11</text>
+<rect class="leaf" x="632.0" y="29.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="680.0" y="45.0" text-anchor="middle">−1.1493</text>
+<text class="small" x="680.0" y="59.0" text-anchor="middle">n=1</text>
+<rect class="node" x="620.0" y="132.5" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="680.0" y="148.5" text-anchor="middle">x ≤ 0.5017</text>
+<text class="small" x="680.0" y="162.5" text-anchor="middle">n=10</text>
+<rect class="node" x="820.0" y="98.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="114.0" text-anchor="middle">x ≤ 0.2583</text>
+<text class="small" x="880.0" y="128.0" text-anchor="middle">n=9</text>
+<rect class="leaf" x="1032.0" y="75.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="91.0" text-anchor="middle">0.0789</text>
+<text class="small" x="1080.0" y="105.0" text-anchor="middle">n=5</text>
+<rect class="leaf" x="1032.0" y="121.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="137.0" text-anchor="middle">0.3985</text>
+<text class="small" x="1080.0" y="151.0" text-anchor="middle">n=4</text>
+<rect class="leaf" x="832.0" y="167.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="880.0" y="183.0" text-anchor="middle">−0.2632</text>
+<text class="small" x="880.0" y="197.0" text-anchor="middle">n=1</text>
+<rect class="node" x="420.0" y="356.8" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="480.0" y="372.8" text-anchor="middle">x ≤ 2.0293</text>
+<text class="small" x="480.0" y="386.8" text-anchor="middle">n=40</text>
+<rect class="node" x="620.0" y="282.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="680.0" y="298.0" text-anchor="middle">x ≤ 1.4205</text>
+<text class="small" x="680.0" y="312.0" text-anchor="middle">n=24</text>
+<rect class="node" x="820.0" y="236.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="252.0" text-anchor="middle">x ≤ 1.3650</text>
+<text class="small" x="880.0" y="266.0" text-anchor="middle">n=15</text>
+<rect class="leaf" x="1032.0" y="213.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="229.0" text-anchor="middle">0.8088</text>
+<text class="small" x="1080.0" y="243.0" text-anchor="middle">n=14</text>
+<rect class="leaf" x="1032.0" y="259.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="275.0" text-anchor="middle">−0.2018</text>
+<text class="small" x="1080.0" y="289.0" text-anchor="middle">n=1</text>
+<rect class="node" x="820.0" y="328.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="344.0" text-anchor="middle">x ≤ 1.8613</text>
+<text class="small" x="880.0" y="358.0" text-anchor="middle">n=9</text>
+<rect class="leaf" x="1032.0" y="305.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="321.0" text-anchor="middle">1.0248</text>
+<text class="small" x="1080.0" y="335.0" text-anchor="middle">n=7</text>
+<rect class="leaf" x="1032.0" y="351.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="367.0" text-anchor="middle">0.9150</text>
+<text class="small" x="1080.0" y="381.0" text-anchor="middle">n=2</text>
+<rect class="node" x="620.0" y="431.5" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="680.0" y="447.5" text-anchor="middle">x ≤ 2.0706</text>
+<text class="small" x="680.0" y="461.5" text-anchor="middle">n=16</text>
+<rect class="leaf" x="832.0" y="397.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="880.0" y="413.0" text-anchor="middle">−0.5167</text>
+<text class="small" x="880.0" y="427.0" text-anchor="middle">n=1</text>
+<rect class="node" x="820.0" y="466.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="482.0" text-anchor="middle">x ≤ 2.9397</text>
+<text class="small" x="880.0" y="496.0" text-anchor="middle">n=15</text>
+<rect class="leaf" x="1032.0" y="443.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="459.0" text-anchor="middle">0.5425</text>
+<text class="small" x="1080.0" y="473.0" text-anchor="middle">n=14</text>
+<rect class="leaf" x="1032.0" y="489.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="505.0" text-anchor="middle">1.3496</text>
+<text class="small" x="1080.0" y="519.0" text-anchor="middle">n=1</text>
+<rect class="node" x="220.0" y="831.1" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="280.0" y="847.1" text-anchor="middle">x ≤ 3.8502</text>
+<text class="small" x="280.0" y="861.1" text-anchor="middle">n=29</text>
+<rect class="node" x="420.0" y="678.8" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="480.0" y="694.8" text-anchor="middle">x ≤ 3.4293</text>
+<text class="small" x="480.0" y="708.8" text-anchor="middle">n=14</text>
+<rect class="node" x="620.0" y="604.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="680.0" y="620.0" text-anchor="middle">x ≤ 3.3733</text>
+<text class="small" x="680.0" y="634.0" text-anchor="middle">n=4</text>
+<rect class="node" x="820.0" y="558.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="574.0" text-anchor="middle">x ≤ 3.3357</text>
+<text class="small" x="880.0" y="588.0" text-anchor="middle">n=2</text>
+<rect class="leaf" x="1032.0" y="535.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="551.0" text-anchor="middle">−0.1765</text>
+<text class="small" x="1080.0" y="565.0" text-anchor="middle">n=1</text>
+<rect class="leaf" x="1032.0" y="581.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="597.0" text-anchor="middle">−0.2092</text>
+<text class="small" x="1080.0" y="611.0" text-anchor="middle">n=1</text>
+<rect class="node" x="820.0" y="650.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="666.0" text-anchor="middle">x ≤ 3.4101</text>
+<text class="small" x="880.0" y="680.0" text-anchor="middle">n=2</text>
+<rect class="leaf" x="1032.0" y="627.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="643.0" text-anchor="middle">−0.2499</text>
+<text class="small" x="1080.0" y="657.0" text-anchor="middle">n=1</text>
+<rect class="leaf" x="1032.0" y="673.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="689.0" text-anchor="middle">−0.2807</text>
+<text class="small" x="1080.0" y="703.0" text-anchor="middle">n=1</text>
+<rect class="node" x="620.0" y="753.5" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="680.0" y="769.5" text-anchor="middle">x ≤ 3.4459</text>
+<text class="small" x="680.0" y="783.5" text-anchor="middle">n=10</text>
+<rect class="leaf" x="832.0" y="719.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="880.0" y="735.0" text-anchor="middle">−1.6353</text>
+<text class="small" x="880.0" y="749.0" text-anchor="middle">n=1</text>
+<rect class="node" x="820.0" y="788.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="804.0" text-anchor="middle">x ≤ 3.6158</text>
+<text class="small" x="880.0" y="818.0" text-anchor="middle">n=9</text>
+<rect class="leaf" x="1032.0" y="765.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="781.0" text-anchor="middle">−0.3190</text>
+<text class="small" x="1080.0" y="795.0" text-anchor="middle">n=5</text>
+<rect class="leaf" x="1032.0" y="811.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="827.0" text-anchor="middle">−0.5451</text>
+<text class="small" x="1080.0" y="841.0" text-anchor="middle">n=4</text>
+<rect class="node" x="420.0" y="983.5" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="480.0" y="999.5" text-anchor="middle">x ≤ 4.6803</text>
+<text class="small" x="480.0" y="1013.5" text-anchor="middle">n=15</text>
+<rect class="node" x="620.0" y="914.5" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="680.0" y="930.5" text-anchor="middle">x ≤ 4.5903</text>
+<text class="small" x="680.0" y="944.5" text-anchor="middle">n=11</text>
+<rect class="node" x="820.0" y="880.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="896.0" text-anchor="middle">x ≤ 4.3907</text>
+<text class="small" x="880.0" y="910.0" text-anchor="middle">n=10</text>
+<rect class="leaf" x="1032.0" y="857.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="873.0" text-anchor="middle">−0.8288</text>
+<text class="small" x="1080.0" y="887.0" text-anchor="middle">n=6</text>
+<rect class="leaf" x="1032.0" y="903.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="919.0" text-anchor="middle">−0.9717</text>
+<text class="small" x="1080.0" y="933.0" text-anchor="middle">n=4</text>
+<rect class="leaf" x="832.0" y="949.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="880.0" y="965.0" text-anchor="middle">−0.2083</text>
+<text class="small" x="880.0" y="979.0" text-anchor="middle">n=1</text>
+<rect class="node" x="620.0" y="1052.5" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="680.0" y="1068.5" text-anchor="middle">x ≤ 4.8928</text>
+<text class="small" x="680.0" y="1082.5" text-anchor="middle">n=4</text>
+<rect class="node" x="820.0" y="1018.0" width="120" height="34" rx="7" ry="7" />
+<text class="thr" x="880.0" y="1034.0" text-anchor="middle">x ≤ 4.8154</text>
+<text class="small" x="880.0" y="1048.0" text-anchor="middle">n=3</text>
+<rect class="leaf" x="1032.0" y="995.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="1011.0" text-anchor="middle">−0.9985</text>
+<text class="small" x="1080.0" y="1025.0" text-anchor="middle">n=2</text>
+<rect class="leaf" x="1032.0" y="1041.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="1080.0" y="1057.0" text-anchor="middle">−0.9917</text>
+<text class="small" x="1080.0" y="1071.0" text-anchor="middle">n=1</text>
+<rect class="leaf" x="832.0" y="1087.0" width="96" height="34" rx="7" ry="7" />
+<text class="pred" x="880.0" y="1103.0" text-anchor="middle">−0.9732</text>
+<text class="small" x="880.0" y="1117.0" text-anchor="middle">n=1</text>
+<text class="footer" x="620.0" y="1174" text-anchor="middle">max_depth=5：23 个内部节点、24 个叶子；内部节点写 x 的阈值，叶子写预测值与样本数</text>
+</svg>

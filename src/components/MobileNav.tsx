@@ -27,6 +27,8 @@ export default function MobileNav() {
 
   const siteLinks = getSiteLinks();
   const isTutorials = pathname.startsWith("/tutorials");
+  // 教程导航的标题不带图标；论文/博客保持原样。
+  const showIcons = !isTutorials;
   const isPapers = pathname.startsWith("/papers");
   const isFrontier = pathname.startsWith("/posts");
   const showTree = isTutorials || isPapers || isFrontier;
@@ -162,18 +164,36 @@ export default function MobileNav() {
               <div className="space-y-6 text-sm">
                 {tree.map((dir) => (
                   <div key={dir.name}>
-                    <div className="mb-2 flex items-center gap-1.5 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
-                      <span>{dir.icon}</span>
-                      <span>{dir.name}</span>
-                    </div>
+                    {dir.href ? (
+                      <Link
+                        href={dir.href}
+                        className="mb-2 flex items-center gap-1.5 text-[15px] font-semibold text-zinc-900 transition hover:text-emerald-700 dark:text-zinc-100 dark:hover:text-emerald-400"
+                      >
+                        {showIcons && <span>{dir.icon}</span>}
+                        <span>{dir.name}</span>
+                      </Link>
+                    ) : (
+                      <div className="mb-2 flex items-center gap-1.5 text-[15px] font-semibold text-zinc-900 dark:text-zinc-100">
+                        {showIcons && <span>{dir.icon}</span>}
+                        <span>{dir.name}</span>
+                      </div>
+                    )}
                     <div className="space-y-3">
                       {dir.topics.map((topic) => (
                         <div key={topic.name ?? "__flat__"}>
-                          {topic.name && (
-                            <div className="mb-1 px-2 text-sm font-semibold text-zinc-500 dark:text-zinc-400">
-                              {topic.name}
-                            </div>
-                          )}
+                          {topic.name &&
+                            (topic.href ? (
+                              <Link
+                                href={topic.href}
+                                className="mb-1 block px-2 text-sm font-semibold text-zinc-500 transition hover:text-emerald-700 dark:text-zinc-400 dark:hover:text-emerald-400"
+                              >
+                                {topic.name}
+                              </Link>
+                            ) : (
+                              <div className="mb-1 px-2 text-sm font-semibold text-zinc-500 dark:text-zinc-400">
+                                {topic.name}
+                              </div>
+                            ))}
                           <ul
                             className={`space-y-0.5 ${
                               topic.name
@@ -195,7 +215,7 @@ export default function MobileNav() {
                                         : "border-transparent text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                                     }`}
                                   >
-                                    <span className="text-base">{leaf.icon}</span>
+                                    {showIcons && <span className="text-base">{leaf.icon}</span>}
                                     <span className="flex-1 truncate" title={leaf.title}>
                                       {leaf.navTitle ?? leaf.title}
                                     </span>

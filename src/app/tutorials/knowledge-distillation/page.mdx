@@ -9,7 +9,7 @@ export const metadata = tutorialMetadata("knowledge-distillation");
 
 一个几亿参数的大模型准确率很高，但太慢太重，塞不进手机。能不能训练一个**小模型**，让它学会大模型的本事？直接用原始标签训练，小模型效果往往差一截。**知识蒸馏（Knowledge Distillation）** 给出的答案是：**让小模型（学生）去模仿大模型（老师）的输出概率分布**，而不只是模仿硬标签——大模型概率里藏着的「暗知识」，才是它真正值钱的地方。
 
-## 硬标签丢掉了什么：暗知识
+## 一、硬标签丢掉了什么：暗知识
 
 假设一张猫的图片，真实标签是 one-hot:`猫=1, 狗=0, 狐狸=0, 汽车=0`。但一个好老师模型的输出可能是：
 
@@ -17,7 +17,7 @@ export const metadata = tutorialMetadata("knowledge-distillation");
 
 这里的信息量远超硬标签：老师告诉学生「这张图**像狗、更像狐狸，但绝不像汽车或飞机**」。这种**类别之间的相对相似度**就是**暗知识（dark knowledge）**——硬标签（`猫=1` 其余全 0）把它彻底抹掉了。
 
-## 温度：把暗知识「点亮」
+## 二、温度：把暗知识「点亮」
 
 问题是，老师的 softmax 通常很**尖锐**（最高类接近 1，其余趋近 0），暗知识被压得看不见。解决办法是给 softmax 加一个**温度 $T$**：
 
@@ -38,12 +38,12 @@ $$
 <figure className="my-6">
   <img src="./distillm-paradigms.png" alt="三种蒸馏范式对比示意图：（a） 经典知识蒸馏，老师在固定数据集上输出软标签，学生模仿，效率高但性能受限；（b） on-policy 蒸馏，学生自己生成序列、老师逐 token 打分；（c） DistiLLM 的自适应 off-policy 方法，复用历史学生样本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">三种蒸馏范式对比示意图：（a） 经典知识蒸馏，老师在固定数据集上输出软标签，学生模仿，效率高但性能受限；（b） on-policy 蒸馏，学生自己生成序列、老师逐 token 打分；（c） DistiLLM 的自适应 off-policy 方法，复用历史学生样本</span>
+    <span className="figure-caption-main">图 1：三种蒸馏范式对比示意图：（a） 经典知识蒸馏，老师在固定数据集上输出软标签，学生模仿，效率高但性能受限；（b） on-policy 蒸馏，学生自己生成序列、老师逐 token 打分；（c） DistiLLM 的自适应 off-policy 方法，复用历史学生样本</span>
     <span className="figure-caption-source">图源：Ko et al., <em>DistiLLM: Towards Streamlined Distillation for Large Language Models</em>(arXiv:2402.03898)Figure 4</span>
   </figcaption>
 </figure>
 
-## 蒸馏损失：学生模仿软标签
+## 三、蒸馏损失：学生模仿软标签
 
 学生用**同样的温度 $T$** 产生自己的软标签 $q^{\text{学生}}$，然后最小化它与老师软标签 $p^{\text{老师}}$ 的 **KL 散度**（这正是[前向 KL](/tutorials/forward-reverse-kl)：让学生**覆盖**老师的整个分布）：
 
@@ -94,13 +94,13 @@ print(f"硬损失 (CE)     = {loss_hard:.4f}")
 print(f"总损失 = {alpha}*软 + {1-alpha:.1f}*硬 = {loss:.4f}")
 `} />
 
-## 为什么有效
+## 四、为什么有效
 
 - **暗知识是更丰富的监督信号**：一个软标签等于告诉学生「各类之间的相对关系」,信息量远超一个 one-hot,相当于每个样本携带了更多「梯度」.
 - **正则化效果**：软标签比硬标签平滑,防止学生对训练集过度自信,泛化更好（和[标签平滑](/tutorials/overfitting-regularization)异曲同工）.
 - **小模型也能逼近大模型**：著名的 **DistilBERT** 用蒸馏把 BERT 压缩 40%、提速 60%,却保留了约 97% 的性能.
 
-## 蒸馏什么：三种「知识」
+## 五、蒸馏什么：三种「知识」
 
 前面蒸馏的是老师**输出层的概率**，但「知识」不止藏在输出里。综述通常按**知识来源**把蒸馏分三类：
 
@@ -112,7 +112,7 @@ print(f"总损失 = {alpha}*软 + {1-alpha:.1f}*硬 = {loss:.4f}")
 
 > 💡 响应型只看最终概率，像只对答案；特征型像连解题的中间步骤一起对；关系型则学「这些题目彼此有多像」。三者可组合，但简单叠加常有信息冗余。
 
-## 怎么蒸馏：三种「方案」
+## 六、怎么蒸馏：三种「方案」
 
 再按**训练方式**分，又有三种方案——这条轴是理解[在线蒸馏](/tutorials/on-policy-distillation)的关键：
 
@@ -124,7 +124,7 @@ print(f"总损失 = {alpha}*软 + {1-alpha:.1f}*硬 = {loss:.4f}")
 
 本篇前面讲的都是**离线**方案：老师是冻结的、数据由老师/数据集提供，学生被动模仿。它简单高效，但有个隐患——**学生只在「老师会遇到的情况」下学，一旦自己跑偏到没见过的地方就抓瞎**.**在线 / on-policy 蒸馏**专门解决这个问题，是大模型时代的新主流，下一篇专门讲：[在线蒸馏(on-policy distillation)](/tutorials/on-policy-distillation)。
 
-## 在哪里用
+## 七、在哪里用
 
 - **模型压缩**：手机端、边缘设备上的小模型,多数是大模型蒸馏来的.
 - **大模型蒸馏成小模型**：GPT-4 级别的模型给数据打标/生成回答,蒸馏出更小更便宜的部署模型（近年开源小模型的常见做法）.
@@ -132,7 +132,7 @@ print(f"总损失 = {alpha}*软 + {1-alpha:.1f}*硬 = {loss:.4f}")
 
 > 🔗 蒸馏、[RLHF](/tutorials/rlhf)、变分推断都在「让一个分布逼近另一个分布」，区别只在**用哪个方向的 KL**：蒸馏用前向（学生覆盖老师），RLHF 用反向（策略朝偏好收窄）。理解了[前向 vs 反向 KL](/tutorials/forward-reverse-kl)，这些方法就串成了一条线。
 
-## 源码走读：三份实现，一条主线
+## 八、源码走读：三份实现，一条主线
 
 前面各节把蒸馏的每个概念都讲了一遍，这一节换个视角：**到真实代码里看「温度 + KL + 加权组合」长什么样**。挑三份有代表性的实现——DistilBERT 的官方训练代码（Hinton 配方在 NLP 的标志性落地）、torchdistill 的 `KDLoss`（学术蒸馏框架里最忠实的教科书式实现）、HuggingFace TRL 的 `DistillationTrainer`（大模型时代 on-policy 蒸馏的新一代写法）。三份代码相隔七年，但软损失那一行几乎没变——变的是围绕它的工程。
 
@@ -142,7 +142,7 @@ print(f"总损失 = {alpha}*软 + {1-alpha:.1f}*硬 = {loss:.4f}")
 | [torchdistill](https://github.com/yoshitomo-matsubara/torchdistill/blob/main/torchdistill/losses/mid_level.py) `losses/mid_level.py` | 配置驱动的学术蒸馏框架，25 种中高层损失全家桶 | $\alpha\,\mathcal{L}_{CE}+(1-\alpha)\,T^2\,\mathcal{L}_{KL}$ 一行写全 | 想看「Hinton 配方直译」的人 |
 | [trl](https://github.com/huggingface/trl/blob/main/trl/trainer/distillation_trainer.py) `DistillationTrainer` | on-policy 蒸馏训练器（对应本站[下一篇](/tutorials/on-policy-distillation)） | 广义 JSD（前向/反向 KL 一键切换） | 想接着读大模型蒸馏的人 |
 
-### KDLoss：论文配方的忠实直译
+### 8.1 KDLoss：论文配方的忠实直译
 
 torchdistill 的 `KDLoss` 把 Hinton 论文第 2 节的配方**原样**写进一个类里——软损失、硬损失、加权组合一个不缺，是三份实现里最清晰的一版：
 
@@ -196,7 +196,7 @@ torchdistill 的 `KDLoss` 把 Hinton 论文第 2 节的配方**原样**写进一
 
 同一个 `if` 同时服务本篇讲的**离线**蒸馏和下一篇的**在线**蒸馏——区别只是「老师要不要跟着学」，这正是「怎么蒸馏：三种方案」一节那张表在代码里的化身。
 
-### DistilBERT：工业配方的三项组合
+### 8.2 DistilBERT：工业配方的三项组合
 
 DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transformers-research-projects` 仓库）把同一个软损失写进了更大的组合里：
 
@@ -236,7 +236,7 @@ DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transfor
 
 对照教程概念，这正好是「蒸馏什么」一节的**组合示范**：`loss_ce` 是响应型（软标签），`loss_cos` 是特征型（中间层方向对齐），`loss_mlm` 则是硬标签正则。论文的消融显示组合有效——同时去掉 `L_cos` 和 `L_mlm` 只留软损失，GLUE 宏平均掉约 3 分。默认超参（`train.py`）取 $T=2$、`alpha_ce=0.5`，即软硬各半。注意它没有像 `KDLoss` 那样把 $(1-\alpha)$ 挂在软损失上，而是给**每一项独立配一个 alpha**——论文里的两项加权到了工程里长成了多项线性组合，这是配方复杂化后的常见演化。
 
-### TRL DistillationTrainer：新一代的写法
+### 8.3 TRL DistillationTrainer：新一代的写法
 
 到了大模型时代，HuggingFace TRL 的 `DistillationTrainer` 换了一套骨架：数据由学生 on-policy 生成、损失从 KL 家族换成广义 JSD。但**温度软化**和**老师不反传**这两件最核心的事，代码形态几乎没变：
 
@@ -270,7 +270,7 @@ DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transfor
 
 其余实现细节见源码：[transformers-research-projects/distillation](https://github.com/huggingface/transformers-research-projects/tree/main/distillation)、[torchdistill/losses/mid_level.py](https://github.com/yoshitomo-matsubara/torchdistill/blob/main/torchdistill/losses/mid_level.py)、[trl/trainer/distillation_trainer.py](https://github.com/huggingface/trl/blob/main/trl/trainer/distillation_trainer.py)。想自己动手改，从 torchdistill 的 `KDLoss` 起步最省力：去掉 `** 2` 看 alpha 失衡、把 `softmax` 换成 logit 直接回归、再翻一个 `if` 让老师也训练——「动手作业」的四个实验它都装得下。
 
-## ❓ 常见问题 FAQ
+## 九、❓ 常见问题 FAQ
 
 **Q：温度 $T$ 怎么选？**
 常用 2~10。太小暗知识出不来，太大分布过平、区分度下降。$T$ 是超参数，需按验证集调。注意：**训练时用高温，部署推理时把 $T$ 调回 1**。
@@ -284,18 +284,18 @@ DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transfor
 **Q：蒸馏和迁移学习什么区别？**
 迁移学习是**搬参数**（拿预训练权重接着训）；蒸馏是**搬行为**（模仿输出分布，两个模型结构可以完全不同）。
 
-## ✏️ 动手作业
+## 十、✏️ 动手作业
 
 1. **温度扫描**：改代码里的 `T`（1、3、6、10），打印老师软标签，观察暗知识如何随温度显现，以及软损失量级怎么变。
 2. **权重 $\alpha$**：把 `alpha` 从 0（只用硬标签）扫到 1（只用软标签），思考纯软标签会丢掉什么。
 3. **学生进步**：手动把 `student_logits` 改得更接近老师，看软损失如何下降。
 4. **验证 $T^2$**：去掉 `T*T` 因子，对比不同 $T$ 下软/硬损失的量级失衡，理解这个因子为什么必要。
 
-## 🔭 讨论与展望
+## 十一、🔭 讨论与展望
 
 经典知识蒸馏（Hinton 2015）已经十年了，它仍是工业压缩的主力，但「温度 + 前向 KL + 离线」这套原配方在今天看得到了不少补丁。
 
-### ⚠️ 当前方法的局限
+### 11.1 ⚠️ 当前方法的局限
 
 - **离线方案带来暴露偏差**。老师固定、数据预生成，学生只在「老师会遇到的输入」上练过；一旦自己生成时跑偏到没见过的状态，就一步错步步错。这是离线蒸馏最根本的病，长序列/推理任务上尤其明显——也是 [on-policy 蒸馏](/tutorials/on-policy-distillation)要解决的核心问题。
 - **前向 KL 逼学生摊平到学不像的多样性上**。前向 $D_{KL}(p_\text{老师}\parallel q_\text{学生})$ 迫使学生**覆盖**老师所有模式，容易摊平到学不像的多样性上、甚至给老师低概率的类放质量。对「要学生抓住老师的具体行为」不如反向 KL（mode-seeking）干脆。
@@ -303,7 +303,7 @@ DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transfor
 - **暗知识依赖老师质量，也搬运偏见**。学生只能学到老师「会」的；老师分类错的那张图，它的软标签也是错的——蒸馏搬运能力，也搬运偏见。
 - **只对齐输出，丢失了中间层结构信息**。经典蒸馏只对齐最终输出分布，不传老师中间层的特征表示；对判别任务够用，对需要老师「思考方式」的任务（推理链、注意力模式）信息利用率低。
 
-### 🚀 前沿进展
+### 11.2 🚀 前沿进展
 
 1. **on-policy 蒸馏 + GKD**。让学生自采样、老师逐 token 用反向 KL 打分，补暴露偏差；GKD 用「数据源 × 损失方向」两个旋钮把离线/在线/前向/反向统一。详见[下一篇](/tutorials/on-policy-distillation).
 2. **特征蒸馏（feature distillation）**。不只对齐输出，还让学生中间层对齐老师中间层（FitNets 及后续）：传「怎么思考」而不只是「答什么」，在视觉任务上常带来明显增益。
@@ -311,7 +311,7 @@ DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transfor
 4. **自蒸馏（self-distillation）**。把一个模型蒸回自己（或同架构新初始化）：去掉噪声、收敛到更稳的解；Thinking Machines 的实验显示自蒸馏能以 7~10× 更少梯度步追平 RL 训练的老师——说明瓶颈常在探索而非容量。
 5. **跨模态 / 跨架构蒸馏**。把视觉老师蒸给文本学生、或把大 Transformer 蒸给 RNN/Mamba 等异构学生；难点在中间层对齐变得不可行，只能靠输出分布对齐。
 
-### 🤔 反思
+### 11.3 🤔 反思
 
 1. **蒸馏是终点，还是中途一站？** 整个生态越来越依赖少数几个大模型当老师：DistilBERT、各路小模型越来越强，但它们的「强」很多是从某个闭源大模型蒸出来的——蒸馏在搬运能力，也在**集中能力**。如果蒸馏是终点，开源小模型的上限就永远被少数老师的上限锁死吗？更可能的情况是蒸馏只是**中途一站**：学生先靠蒸馏拿到「会做题」的基础，再用 RL / 自对弈 / 环境反馈**自己产生新能力**——从「模仿老师」过渡到「站在老师肩膀上探索老师没去过的地方」。
 
@@ -321,7 +321,7 @@ DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transfor
 
 > 🎯 **一句话**：经典蒸馏把「能力搬运」做到了便宜、稠密、可缓存；但搬运的天花板是老师本身——所以下一篇要看 on-policy 蒸馏怎么补它的暴露偏差，以及更远的「学生自己长出新本事」。
 
-## 延伸阅读
+## 十二、延伸阅读
 
 - **站内论文笔记**：[DeepSeek-V3](/papers/deepseek-v3) —— 蒸馏的最著名工业案例之一：R1 的推理能力被蒸进 V3 系列小模型，看大厂怎么把「暗知识」搬进部署模型
 - **站内论文笔记**：[GLM-4.5](/papers/glm-45) —— MoE 大模型的训练配方里，自蒸馏/蒸馏是控制总算力的一环
@@ -333,7 +333,7 @@ DistilBERT 的官方训练代码（`distiller.py`，现居 `huggingface/transfor
 - **官方源码**：[torchdistill](https://github.com/yoshitomo-matsubara/torchdistill)（Matsubara, [arXiv:2011.12913](https://arxiv.org/abs/2011.12913)）—— 配置驱动的通用蒸馏框架，`KDLoss` 是 Hinton 配方最清晰的直译，还带数十种变体损失
 - **官方源码**：[TRL DistillationTrainer](https://github.com/huggingface/trl/blob/main/trl/trainer/distillation_trainer.py)（`huggingface/trl`）—— on-policy 蒸馏训练器：广义 JSD 一键切换前向/反向 KL，对应本站[在线蒸馏](/tutorials/on-policy-distillation)篇
 
-## 📌 小结
+## 小结
 
 | 概念 | 含义 |
 |---|---|

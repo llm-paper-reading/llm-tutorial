@@ -15,7 +15,7 @@ $$
 
 这不只是个数学细节——**朝哪个方向优化，会让模型学出完全不同的结果**。这是理解 VAE、扩散模型、RLHF、知识蒸馏的分水岭，也是本篇要讲清楚的唯一一件事。
 
-## 一个会「暴露」方向差异的场景
+## 一、一个会「暴露」方向差异的场景
 
 设真实分布 $P$ 是**双峰**的（数据里有两簇），而我们只能用一个**单峰**高斯 $Q$ 去拟合——这是模型能力有限时的常见处境。逼近不完美时，两种方向会给出**截然不同**的「最优解」：
 
@@ -29,7 +29,7 @@ $$
 
 <KLDirectionExplorer />
 
-## 两个方向，两种性格
+## 二、两个方向，两种性格
 
 - **前向 KL** $D_{KL}(P\parallel Q)=\sum P\log\frac{P}{Q}$：期望在**真实分布 $P$ 下**取。凡是 $P$ 有质量的地方，$Q$ 一旦为 0 就会被 $\log\frac{P}{0}\to\infty$ 重罚——所以 $Q$ 被迫**覆盖所有峰**，宁可摊宽落在两峰中间（**模式覆盖 / 求均值 · mean-seeking**）.**这正是最大似然、分类交叉熵训练做的事**（只需从数据集 $P$ 采样）。
 - **反向 KL** $D_{KL}(Q\parallel P)=\sum Q\log\frac{Q}{P}$：期望在**模型 $Q$ 下**取。凡是 $Q$ 有质量的地方，$P$ 必须也有——所以 $Q$ 被「零强制（zero-forcing）」远离 $P\approx0$ 的低谷，干脆**收窄抓住单个峰**，忽略其余（**模式寻找 / 择一 · mode-seeking**）。变分推断、最大熵强化学习、RLHF 用的是这个方向。
@@ -49,7 +49,7 @@ $$
 <figure className="my-6">
   <img src="./mode-seeking-mean-covering.png" alt="均值场近似二维相关高斯的对比：蓝色倾斜椭圆是真实分布（相关系数0.9），红色小圆是 exclusive（反向）KL 的解——收窄在峰顶，绿色大圆是 inclusive（前向）KL 的解——铺宽覆盖整个分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">均值场近似二维相关高斯的对比：蓝色倾斜椭圆是真实分布（相关系数0.9），红色小圆是 exclusive（反向）KL 的解——收窄在峰顶，绿色大圆是 inclusive（前向）KL 的解——铺宽覆盖整个分布</span>
+    <span className="figure-caption-main">图 1：均值场近似二维相关高斯的对比：蓝色倾斜椭圆是真实分布（相关系数0.9），红色小圆是 exclusive（反向）KL 的解——收窄在峰顶，绿色大圆是 inclusive（前向）KL 的解——铺宽覆盖整个分布</span>
     <span className="figure-caption-source">图源：Dhaka et al., <em>Challenges and Opportunities in High-dimensional Variational Inference</em>(arXiv:2103.01085)Figure 1a</span>
   </figcaption>
 </figure>
@@ -136,15 +136,15 @@ plt.show()
 >
 > $$ D_{JS}(P,Q) = \tfrac12 D_{KL}(P\parallel M) + \tfrac12 D_{KL}(Q\parallel M),\qquad M=\tfrac{P+Q}{2} $$
 
-## 实际应用案例
+## 三、实际应用案例
 
 方向的选择不是纸上谈兵——它直接决定了下面这些真实系统的行为。规律始终是那一条：**要「不漏、覆盖全部」就用前向；要「求稳、收窄择一」就用反向。**
 
-### 案例 1 · 语言模型预训练 → 前向 KL
+### 3.1 案例 1 · 语言模型预训练 → 前向 KL
 
 GPT 预训练最小化交叉熵，等价于最小化 $D_{KL}(P_\text{数据}\parallel Q_\theta)$——**前向**。数据分布 $P$ 里出现过的说法，模型 $Q$ 都得给上概率，否则漏一处就被 $\log\frac{P}{0}\to\infty$ 重罚。这也是为什么基础模型「什么都会一点」、生成多样但偶尔一本正经胡说：它被迫覆盖所有模式，包括低质量的那些。
 
-### 案例 2 · RLHF / 对齐 → 反向 KL 约束
+### 3.2 案例 2 · RLHF / 对齐 → 反向 KL 约束
 
 对齐阶段（PPO、DPO 等）的目标里通常有一项 $\beta\,D_{KL}(\pi_\theta\parallel\pi_\text{ref})$——**反向**，把新策略 $\pi_\theta$ 拴在参考模型 $\pi_\text{ref}$ 附近。反向的「零强制」性格正合需要：$\pi_\theta$ 不敢跑到 $\pi_\text{ref}$ 概率极低的地方去，于是**收窄到少数高奖励、又不离谱的回答**，避免为了刷奖励而胡乱冒进（reward hacking）。系数 $\beta$ 就是「探索 vs 守规矩」的旋钮。
 
@@ -168,15 +168,15 @@ for beta in [0.0, 0.5, 2.0]:
 print("\\nbeta=0 完全听参考模型;beta 越大越追奖励,但反向 KL 拦着它别跑太偏")
 `} />
 
-### 案例 3 · 变分推断 / VAE → 反向 KL
+### 3.3 案例 3 · 变分推断 / VAE → 反向 KL
 
 VAE、贝叶斯变分推断要用一个简单分布 $q$ 去近似复杂后验 $p$，最小化的是 $D_{KL}(q\parallel p)$——**反向**。好处是只需在 $q$ 下采样、可导好优化；代价是**低估不确定性**：$q$ 会缩进后验的某一个峰，把其他峰忽略掉（variational inference 的经典「过度自信」）。
 
-### 案例 4 · 知识蒸馏 → 通常前向
+### 3.4 案例 4 · 知识蒸馏 → 通常前向
 
 标准知识蒸馏让学生 $Q$ 匹配老师的软标签 $P$，最小化 $D_{KL}(P\parallel Q)$——**前向**，要学生**覆盖老师的整个概率分布**（不只是 top-1），这正是软标签比硬标签更有信息量的原因。近年一些「on-policy 蒸馏」反过来用反向，让学生只在自己会生成的地方对齐老师，各有取舍。
 
-### 案例 5 · GAN → JS 散度（两个方向的平均）
+### 3.5 案例 5 · GAN → JS 散度（两个方向的平均）
 
 原始 GAN 的判别器最优时，生成器目标等价于最小化 $D_{JS}(P\parallel Q)$——前向与反向的对称平均。它的**反向成分**正是 GAN 臭名昭著的 **mode collapse**（模式坍缩）根源：生成器倾向龟缩到少数几个能骗过判别器的模式，而不去覆盖数据的全部多样性。
 
@@ -188,7 +188,7 @@ VAE、贝叶斯变分推断要用一个简单分布 $q$ 去近似复杂后验 $p
 | 知识蒸馏 | 多为前向 $D_{KL}(P_\text{师}\|Q_\text{生})$ | 学生覆盖老师整个软分布 |
 | GAN | JS（前向+反向平均） | 对称相似度（易 mode collapse） |
 
-## 常见问题 FAQ
+## 四、常见问题 FAQ
 
 **Q：前向、反向到底谁是「前」？容易记混。**
 按惯例 $D_{KL}(P\parallel Q)$ 里 $P$ 是**真实分布**、$Q$ 是**模型**：「从真实到模型」为**前向**。判断行为只需记一条：**期望在谁下取，就迁就谁的支撑**——前向在 $P$ 下取，所以不敢漏掉 $P$ 的任何峰（铺开）；反向在 $Q$ 下取，所以只要 $Q$ 待的地方 $P$ 不为 0 就行（收窄）。
@@ -202,14 +202,14 @@ VAE、贝叶斯变分推断要用一个简单分布 $q$ 去近似复杂后验 $p
 **Q：JS 散度既然对称，为什么不总用它？**
 JS 有界（0 到 1 bit）、对称，适合当「相似度」度量（GAN 早期目标）。但它没有 KL 那种「一个方向对应最大似然、另一个方向对应变分下界」的漂亮解析结构，优化性质也不如 KL 友好，所以训练目标里 KL 仍是主力。
 
-## 动手作业
+## 五、动手作业
 
 1. **不对称性**：用代码取一组 $P\neq Q$，分别算 $D_{KL}(P\|Q)$ 和 $D_{KL}(Q\|P)$，确认两者不相等。
 2. **复现两种偏好**：改上面代码框里 `Q_mid`、`Q_peak` 的 $\mu,\sigma$，找一个让**前向 KL 最小**的 $Q$ 和一个让**反向 KL 最小**的 $Q$，对比它们长得多不一样。
 3. **零强制惩罚**：构造一个在 $P>0$ 处 $Q=0$ 的例子，看前向 KL 如何爆到无穷；再反过来构造 $Q>0$ 处 $P=0$，看反向 KL 爆炸。
 4. **JS 散度**：实现 $D_{JS}$，验证它对调 $P,Q$ 不变，且始终 $\le 1$ bit.
 
-## 延伸阅读
+## 六、延伸阅读
 
 - **站内教程**：[知识蒸馏](/tutorials/knowledge-distillation)—— 学生用哪个方向的 KL 对齐老师的软标签,直接决定学到「全集」还是「择优」;[混合蒸馏](/tutorials/mixed-distillation)—— 蒸馏中损失方向组合的进阶实践
 - **综述**：Dhaka et al. (2021). *Challenges and Opportunities in High-dimensional Variational Inference*. [arXiv:2103.01085](https://arxiv.org/abs/2103.01085) —— 变分推断里 exclusive/inclusive KL 的系统对比：本篇配图出自此文，并给出「低维直觉在高维失效」的重要修正

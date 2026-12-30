@@ -22,7 +22,7 @@ M4 的答案是三层协同设计：
 <figure className="my-6">
   <img src="./fig-3-architecture.svg" alt="MiniMax-M4 整体架构：文本 embedding 与 MiniMax ViT 特征进入堆叠的 MSA2 与 MoE 层；主分支对当前隐藏状态做稀疏注意力，前视索引分支用前两层状态压缩索引 key 并选 Top-k 块；MoE 路由对文本 token 用 token-choice，对视觉 token 用 block-wise expert-choice" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">MiniMax-M4 整体架构：文本 embedding 与 MiniMax ViT 特征进入堆叠的 MSA2 + MoE 层；第 n 层主分支对当前状态做稀疏注意力，前视索引分支用前两层状态压缩 4× 索引 key 并选 Top-k 块；MoE 路由对文本 token 用 token-choice，对视觉 token 用 block-wise expert-choice</span>
+    <span className="figure-caption-main">图 1：MiniMax-M4 整体架构：文本 embedding 与 MiniMax ViT 特征进入堆叠的 MSA2 + MoE 层；第 n 层主分支对当前状态做稀疏注意力，前视索引分支用前两层状态压缩 4× 索引 key 并选 Top-k 块；MoE 路由对文本 token 用 token-choice，对视觉 token 用 block-wise expert-choice</span>
     <span className="figure-caption-source">图源：MiniMax, <em>MiniMax-M4: Scaling Model Intelligence Under Compute Constraints</em>（arXiv:2612.11484）Figure 3</span>
   </figcaption>
 </figure>

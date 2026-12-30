@@ -30,7 +30,7 @@ Moirai 2.0 的判断是：这些复杂度没有换来相称的收益。与其继
 <figure className="my-6">
   <img src="./fig1-architecture.svg" alt="Moirai 2.0 架构总览：左上为 patch 输入经 Transformer 堆栈输出分位数；右上为分位数损失、patch 级随机遮罩与自回归多分位数解码四个面板" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">Moirai 2.0 的四个设计面板：端到端分位数预测管线、分位数损失、patch 级随机遮罩、以及深度 2 的自回归多分位数解码</span>
+    <span className="figure-caption-main">图 1：Moirai 2.0 的四个设计面板：端到端分位数预测管线、分位数损失、patch 级随机遮罩、以及深度 2 的自回归多分位数解码</span>
     <span className="figure-caption-source">图源：Liu et al., <em>Moirai 2.0: When Less Is More for Time Series Forecasting</em>（arXiv:2511.11698）Figure 1</span>
   </figcaption>
 </figure>
@@ -108,7 +108,7 @@ Chronos-Mixup 的做法是随机采样 $k$ 条序列做凸组合，能造出比�
 <figure className="my-6">
   <img src="./fig2-gift-mase.svg" alt="GIFT-Eval 归一化 MASE 与 CRPS 条形图：Chronos-2、TimesFM-2.5、TiRex 居前，Moirai 2.0 以黄色标出，位于前五/前六，明显优于 Moirai-Large" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">GIFT-Eval 上的归一化 MASE（左）与 CRPS（右）：Moirai 2.0 位于第一梯队，且显著优于参数更多的 Moirai-Large；虚线标记存在数据泄漏的模型</span>
+    <span className="figure-caption-main">图 2：GIFT-Eval 上的归一化 MASE（左）与 CRPS（右）：Moirai 2.0 位于第一梯队，且显著优于参数更多的 Moirai-Large；虚线标记存在数据泄漏的模型</span>
     <span className="figure-caption-source">图源：Liu et al., <em>Moirai 2.0: When Less Is More for Time Series Forecasting</em>（arXiv:2511.11698）Figure 2</span>
   </figcaption>
 </figure>
@@ -118,7 +118,7 @@ Chronos-Mixup 的做法是随机采样 $k$ 条序列做凸组合，能造出比�
 <figure className="my-6">
   <img src="./fig5-speed-size.svg" alt="速度—参数量—精度散点图：横轴为 GPU 推理时间（对数），纵轴为参数量，点旁标注 MASE 或 CRPS 排名；Moirai 2.0 在低参数、低延迟区域，精度排名靠前" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">速度—参数量—精度权衡：每点标注该模型的 MASE 排名（左）与 CRPS 排名（右），越靠左下且排名数字越小越好；Moirai 2.0 位于低参数、低延迟、高排名的区域</span>
+    <span className="figure-caption-main">图 3：速度—参数量—精度权衡：每点标注该模型的 MASE 排名（左）与 CRPS 排名（右），越靠左下且排名数字越小越好；Moirai 2.0 位于低参数、低延迟、高排名的区域</span>
     <span className="figure-caption-source">图源：Liu et al., <em>Moirai 2.0: When Less Is More for Time Series Forecasting</em>（arXiv:2511.11698）Figure 5</span>
   </figcaption>
 </figure>

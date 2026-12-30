@@ -1,0 +1,236 @@
+import paper from "./meta";
+import { paperMetadata } from "@/lib/papers";
+
+export const metadata = paperMetadata(paper);
+
+<PaperHeader slug={paper.slug} />
+
+# Medusa：多个解码头与树状验证的投机解码
+
+Medusa 是 ICML 2024 的论文<Cite n={1} />，目标是解决 speculative decoding 的一个工程痛点：**不想单独维护一个 draft model，能不能直接在目标模型上长几个头来猜后续 token？** 它在目标模型最后一层 hidden state 上追加多个轻量解码头，一次前向并行预测多个位置，再用 **tree attention** 同时验证多条候选<Cite n={1} />。
+
+论文给出两档训练方式<Cite n={1} />：
+
+- **Medusa-1**：冻结 backbone，只训练 Medusa heads，报告 **>2.2×** 加速且不损生成质量；
+- **Medusa-2**：heads 与 backbone 联合训练，让 backbone 的表示更适合后续 heads 预测，提高预测准确率与每步接受 token 数；同时用组合损失、差分学习率和 heads warmup 等训练配方防止原模型能力退化，报告 **2.3–2.8×** 加速。
+
+此外还提出 **typical acceptance**、**self-distillation** 和 **优化树构造**等扩展<Cite n={1} />。
+
+> 📌 前置：speculative decoding 的基本流程（draft → verify → 接受/重采样）见 [Speculative Decoding 综述](/posts/speculative-decoding-survey/)；Medusa 属于其中的「并行 draft head」路线。对照工作可看 [DSpark](/papers/dspark/) 与 [FlashAttention-3](/papers/flash-attention-3)。
+
+## 一、动机：为什么不要单独的 Draft Model
+
+LLM 自回归解码每一步只生成一个 token，是典型的 memory-bandwidth-bound：每生成一个 token 都要把完整模型参数从 HBM 搬一遍。投机解码用一个小的 draft model 先猜多个 token，再由大模型一次验证，从而减少串行步数<Cite n={[1,2,3]} />。
+
+但独立 draft model 有几个问题<Cite n={1} />：
+
+1. **获得合适的 draft model 很难**：它要足够小、又要足够准；有些方案需要单独预训练，例如 SpecInfer 报告过 275 NVIDIA A100 GPU 小时的预训练成本；
+2. **分布偏移**：独立预训练的 draft 与目标模型分布不完全一致，候选容易被拒绝；
+3. **系统集成复杂**：分布式 serving 里同时维护两个模型、同步权重与调度状态并不轻松。
+
+Medusa 的思路是：**不引入独立 draft model，而是复用目标模型的 hidden state，在其上接多个解码头**<Cite n={1} />。这些头只有单层 FFN + residual，训练成本低，也可以像 LoRA 一样加到现有模型上。
+
+## 二、Medusa Heads：并列预测后续 Token
+
+设目标模型在位置 $t$ 的最后一层 hidden state 为 $h_t$<Cite n={1} />：
+
+- 原始 LM head 预测第 $t+1$ 个 token，分布记为 $p_t^{(0)}$；
+- 额外加 $K$ 个 Medusa head，第 $k$ 个 head 预测第 $t+k+1$ 个 token，分布记为 $p_t^{(k)}$；
+- 每个 Medusa head 采用「单层 FFN + residual」结构，训练参数很少<Cite n={1} />。
+
+因此一次前向可以得到 $K+1$ 个位置的预测：原始 LM head 给一个 token，$K$ 个 Medusa head 再给 $K$ 个后续 token。
+
+<figure className="my-6">
+  <img src="./fig-1-medusa-heads.svg" alt="Medusa 结构示意：原始模型的 Transformer Layers 输出 Last Hidden，原始 LM Head 预测下一个 token；Medusa Head 1/2/3 接在同一 hidden state 上，并行预测后续位置，并各自给出 top-k 候选" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 1：Medusa 在目标模型最后一层 hidden state 上追加多个解码头，原始 LM head 与 Medusa heads 并行预测不同位置的 token。</span>
+    <span className="figure-caption-source">图源：Cai et al., <em>Medusa</em>（arXiv:2401.10774）Figure 1</span>
+  </figcaption>
+</figure>
+
+论文的观察是：Medusa heads 与 backbone 共享 hidden representation，因此天然比独立 draft model 更接近目标模型的分布；同时 heads 只是一层 FFN，不增加 serving 系统的复杂度<Cite n={1} />。
+
+## 三、Tree Attention：一次验证多条候选
+
+只有一条候选链时，任一位预测错，后面的候选都会失效。Medusa 让每个 head 产生 **top-$s_k$** 个候选，再把这些候选组合成树，用 **tree attention** 一次验证所有候选<Cite n={1} />。
+
+具体做法<Cite n={1} />：
+
+- 第 $k$ 个 head 取 top-$s_k$ 预测；
+- 各 head 的预测做 Cartesian product，每条组合对应树的一条路径；
+- 设计树状 attention mask：每个 token 只能看到自己的祖先节点，不能看到其他分支；
+- 相应调整位置编码的 positional index；
+- 这样可以在**不扩大 batch size** 的情况下并行处理整棵树。
+
+树中新增 token 的总数为<Cite n={1} />：
+
+$$
+\sum_{k=1}^{K}\prod_{i=1}^{k}s_i
+$$
+
+<figure className="my-6">
+  <img src="./fig-2-tree-attention.svg" alt="Medusa 树状注意力读图：左为候选树，Head 1 的 top-2 It/I 与 Head 2 的 top-3 is/'/the 组成 6 条候选路径；右为树状 attention mask，每行是 query、每列是 key，勾号表示可注意，每个节点只能看到自己和祖先节点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：Tree Attention 读图：左为候选树（Head 1 top-2 × Head 2 top-3 = 6 条路径）；右为树状 mask，行是 query、列是 key，✓ 表示可注意。每个节点只能看到自己和祖先，不能跨分支；不同分支的同名 token 是独立节点。图中只画树节点关系，所有节点仍可 attend 已确认前缀的 KV。</span>
+    <span className="figure-caption-source">图源：Cai et al., <em>Medusa</em>（arXiv:2401.10774）Figure 2</span>
+  </figcaption>
+</figure>
+
+为了更直观地看候选树，下面暂时去掉 mask、只保留树的形状：Head 1 取 top-2（`It` / `I`），每个 Head 1 分支再由 Head 2 取 top-3（`is` / `'` / `the`），一共 $2\times3=6$ 条候选路径。注意两组 `is` / `'` / `the` 位于不同分支，是不同节点，分别拥有自己的 KV。
+
+<figure className="my-6">
+  <img src="./fig-3-candidate-tree.svg" alt="Medusa 简化候选树：Root 接 Head 1 的 top-2 候选 It 和 I；每个分支再接 Head 2 的 top-3 候选 is、'、the，共六条候选路径；不同分支中的同名 token 是不同节点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 3：简化候选树：2 × 3 个候选节点，每条 Root-to-leaf 路径对应一条候选 continuation；原论文 Figure 2 的右半部分进一步给出了对应的树状 attention mask。</span>
+    <span className="figure-caption-source">图源：根据 Cai et al., <em>Medusa</em>（arXiv:2401.10774）Figure 2 的候选树结构重绘。</span>
+  </figcaption>
+</figure>
+
+论文把这种做法称为 **top-down** 的树构造：先由 Medusa heads 生成候选，再组织成树。SpecInfer 等工作则从多个 draft 模型的候选出发做 bottom-up 合并，二者目标相同、构造方向不同<Cite n={[1,4]} />。
+
+这里的关键难点是：**heads 只按各自位置给出 top-k 边际预测，彼此不作为输入，组合出的路径未必连贯，那最终怎么保证输出连贯？** 答案是交给目标模型验证：Tree attention 把候选组织成树，候选路径中的每个 token 在目标模型里只能 attend 到自己的祖先节点，目标模型会按**真实前缀**计算每个节点的条件概率；不连贯的分支会在对应节点得到低概率并被拒绝。最终输出的是所有候选中**最长的被接受前缀**，所以连贯性由目标模型验证保证，而不是由几个 head 独立预测保证<Cite n={1} />。
+
+**KV cache 仍然适用，但需要按树管理。** 已确认前缀的 KV cache 可以完全复用，不必重算；候选树新增的节点要临时保存各自的 KV，每个节点只能根据祖先路径计算 attention，位置编码的 index 也按树深度对齐<Cite n={1} />。标准 causal attention 其实是一棵单链树的特例：它的下三角 mask 可以看作「每个 token 只看到祖先」；Medusa 的树 mask 则是一般化的祖先矩阵，需要支持分支的 attention kernel、按节点索引的 KV 布局，以及验证后把 accepted prefix 合并回主干、释放被拒分支的临时 KV。树的候选节点越多，临时 KV 与验证计算越大，这也是候选数不能无限增大的原因之一<Cite n={1} />。示意图中的 mask 只画出候选节点之间的祖先关系；所有候选节点仍然可以 attend 到已提交前缀的 KV，这一部分在图中省略。
+
+## 四、训练策略：Medusa-1 与 Medusa-2
+
+### 4.1 Medusa-1：冻结 Backbone
+
+Medusa-1 冻结原始模型，只训练 Medusa heads<Cite n={1} />。给定位置 $t+k+1$ 的 ground truth token $y_{t+k+1}$，第 $k$ 个 head 的损失为交叉熵：
+
+$$
+\mathcal{L}_k = -\log p_t^{(k)}(y_{t+k+1})
+$$
+
+不同 head 的预测难度不同（$k$ 越大越难），因此加权重 $\lambda_k$，总损失为<Cite n={1} />：
+
+$$
+\mathcal{L}_{\mathrm{Medusa-1}} = \sum_{k=1}^{K} -\lambda_k \log p_t^{(k)}(y_{t+k+1})
+$$
+
+论文在实践中取 $\lambda_k = 0.8^k$<Cite n={1} />。因为 backbone 冻结，训练时还可以使用量化版 backbone 降低显存，像 QLoRA 一样在单张消费级 GPU 上训练；论文举例：Vicuna 7B 的 Medusa-1 在单张 A100 PCIe 上训练 60k ShareGPT 样本约需 5 小时<Cite n={1} />。
+
+### 4.2 Medusa-2：联合训练
+
+Medusa-2 把 backbone 和 Medusa heads 一起训练，以提高 heads 的预测准确率<Cite n={1} />。但直接联合训练可能破坏 backbone 的 next-token 能力，论文用三个策略保持质量：
+
+1. **Combined loss**：把原始 LM head 的交叉熵 $L_{LM}$ 加回来：
+
+$$
+\mathcal{L}_{\mathrm{Medusa-2}} = \mathcal{L}_{\mathrm{LM}} + \lambda_0 \mathcal{L}_{\mathrm{Medusa-1}}
+$$
+
+2. **Differential learning rates**：backbone 和 Medusa heads 使用不同学习率，让 heads 更快收敛，同时保护已训练好的 backbone；
+3. **Heads warmup**：先只训练 heads（相当于 Medusa-1），再联合训练；或者逐渐增大 backbone loss 的权重 $\lambda_0$<Cite n={1} />。
+
+这套配方也可以和 SFT 结合，训练出原生支持 Medusa 的模型<Cite n={1} />。论文还观察到 **5 个 heads 通常已经足够**；配合优化后的树结构，推理时 3–4 个 heads 有时就够用，多余的 heads 可以直接忽略<Cite n={1} />。
+
+## 五、三个扩展
+
+### 5.1 Typical Acceptance：用阈值代替严格拒绝采样
+
+标准 speculative decoding 用 rejection sampling 保证输出分布严格一致<Cite n={[1,2,3]} />。但在 temperature 较高时，即使 draft 与目标模型分布完全一致，rejection sampling 也会因为独立采样而拒绝不少候选，降低加速。
+
+Medusa 提出 **typical acceptance**：给定候选序列，若原始模型对每个候选 token 的条件概率满足<Cite n={1} />：
+
+$$
+p_{\mathrm{original}}(x_{n+k}\mid x_1,\dots,x_{n+k-1}) >
+\min\left(\epsilon,\ \delta\exp(-H(p_{\mathrm{original}}(\cdot\mid x_1,\dots,x_{n+k-1})))\right)
+$$
+
+就接受该候选前缀，其中 $H(\cdot)$ 是熵，$\epsilon$、$\delta$ 是两个阈值。思路是：高概率 token 可以接受；当模型分布熵较高时，更多样的续写也可以接受<Cite n={1} />。
+
+每个解码步至少会接受第一个 token（greedy 且无条件接受），然后取所有候选中**最长被接受的前缀**<Cite n={1} />。论文报告 typical acceptance 能比 rejection sampling 获得更好的加速，同时保持与随机采样相近的生成质量；但需要注意，它**不再严格保证输出分布与目标模型一致**，属于质量/速度的权衡<Cite n={1} />。
+
+### 5.2 Self-Distillation：没有训练数据怎么办
+
+Medusa-1/Medusa-2 的训练假设有一份与目标模型输出分布匹配的数据；但有些模型只发布权重、不发布训练数据，或者经过 RLHF 后分布已经和原始 SFT 数据不同<Cite n={1} />。
+
+Self-distillation 的做法是：用一个公开 seed 数据集（如 ShareGPT）的 prompt 让目标模型自己生成回复，构造约 100k 样本的数据集<Cite n={1} />。对 Medusa-2，如果只用硬标签训练 backbone 可能导致质量下降，因此改用原始模型作为教师的 KL 蒸馏；为了不额外占一份模型显存，可以在 backbone 上用 LoRA，把 LoRA 关掉就得到原始模型（教师），避免维护两个完整模型<Cite n={1} />。论文提醒：这里用 LoRA 时最好不要量化，否则教师会变成量化模型，质量可能下降<Cite n={1} />。
+
+论文在 Vicuna-33B 和 Zephyr-7B 上验证了这条路线：Zephyr-7B 的 Medusa-2 质量 7.25（比原模型 −0.07），Vicuna-33B 为 7.18（+0.05），基本保持原模型质量<Cite n={1} />。
+
+### 5.3 优化树构造：不是树越大越好
+
+简单的 Cartesian product 树在固定节点预算下未必最优：不同 head 的 top-$i$ 预测准确率不同，组合出来的节点价值也不同<Cite n={1} />。
+
+论文用一个校准数据集估计每个 head 第 $i$ 个 top 预测的准确率 $a_k^{(i)}$，假设各预测独立，则候选路径的期望接受长度可写成各节点准确率的乘积之和；然后按「每次加入贡献最大的节点」贪心地扩展树，直到达到节点预算<Cite n={1} />。实验显示：
+
+- 稀疏树配置（例如 64 个节点）可以比随机采样的 dense 树（256 个节点）取得更好的加速率；
+- 但候选 token 越多，linear / attention 的计算开销越大，速度会下降；当加速收益赶不上 overhead 时会变慢<Cite n={1} />。
+
+## 六、实验结果
+
+### 6.1 Medusa-1 vs Medusa-2（Vicuna 7B / 13B）
+
+论文在 Vicuna-7B / 13B 上对比 baseline、Medusa-1 和 Medusa-2<Cite n={1} />：
+
+| 模型 | Vicuna-7B 加速 | Vicuna-13B 加速 |
+|---|---:|---:|
+| Medusa-1 | **2.18×** | **2.33×** |
+| Medusa-2 | **2.83×** | **2.83×** |
+
+Table 2 的消融还显示，直接微调模型（不采用两阶段配方）会把 MT-Bench 质量从 baseline 6.17 降到 5.925；Medusa-1 保持 6.23，Medusa-2 保持 6.18<Cite n={1} />。说明 **Medusa-2 的特殊训练配方确实有必要**。
+
+在 MT-Bench 的不同类别上，Vicuna-7B + Medusa-2 的加速从 2.58× 到 3.62× 不等，其中 Extraction 最高 3.62×，Coding 3.29×<Cite n={1} />。
+
+### 6.2 不同模型与 self-distillation
+
+Table 1 报告了 Medusa-2 在四个模型上的结果<Cite n={1} />：
+
+| 模型 | 每步接受 token 数（Acc. rate） | Overhead | MT-Bench 质量差 | 端到端加速 |
+|---|---:|---:|---:|---:|
+| Vicuna-7B | 3.47 | 1.22 | +0.01 | 2.83× |
+| Zephyr-7B | 3.14 | 1.18 | −0.07 | 2.66× |
+| Vicuna-13B | 3.51 | 1.23 | −0.14 | 2.83× |
+| Vicuna-33B | 3.01 | 1.27 | +0.05 | 2.35× |
+
+其中 Vicuna-33B 与 Zephyr-7B 走的是 self-distillation 路线<Cite n={1} />。
+
+### 6.3 技术贡献拆解
+
+论文 Table 3 把加速来源拆开<Cite n={1} />：
+
+| 配置 | 加速 |
+|---|---:|
+| Medusa-1 heads，无 tree attention | ~1.5× |
+| 加 tree attention | ~1.9× |
+| 加优化后的树结构 | ~2.2× |
+| 联合训练 Medusa-2 | ~2.8× |
+
+也就是说：**解码头本身带来约 1.5×，树验证和树优化把加速推到 ~2.2×，Medusa-2 联合训练再推到 ~2.8×**。
+
+## 七、与 Speculative Decoding 的关系和局限
+
+Medusa 与经典 speculative decoding 的核心差异是<Cite n={[1,2,3]} />：
+
+- 不单独训练 / 维护 draft model，直接复用目标模型的 hidden state；
+- heads 只增加很少参数，不需要多模型 serving；
+- 可以用 rejection sampling 保持严格无损（Medusa-1），也可以用 typical acceptance 换取更高接受率，但后者不是严格分布一致；
+- 树构造和 tree attention 决定了「一次验证多条候选」的效率。
+
+局限方面<Cite n={1} />：
+
+- 论文实验主要聚焦 **batch size = 1** 的本地推理场景，作者认为可以扩展到更大 batch，但需要 serving 框架支持；
+- Medusa-2 需要特殊训练配方，否则容易损伤 backbone 质量；
+- tree attention 的候选数不是越多越好，树越大计算量越高，存在加速率与 overhead 的平衡；
+- typical acceptance 是近似方案，需要按任务评估质量。
+
+## 小结
+
+Medusa 的核心贡献可以概括成三点<Cite n={1} />：
+
+1. **多个并行解码头**：在目标模型 hidden state 上接轻量 heads，一次前向预测多个 token；
+2. **Tree Attention**：把多个 head 的 top-k 候选组织成树，用树状 mask 一次验证多条候选；
+3. **两档训练 + 扩展**：Medusa-1 冻结 backbone 保证无损，Medusa-2 联合微调提升接受率；再用 typical acceptance、self-distillation 和树优化扩大适用范围。
+
+它让 speculative decoding 从「必须有一个独立 draft model」变成「在目标模型上长几个头」，是后续 EAGLE、DSpark 等工作的基础对照之一。
+
+## 参考资料
+
+<References>
+1. Tianle Cai, Yuhong Li, Zhengyang Geng, Hongwu Peng, Jason D. Lee, Deming Chen, Tri Dao (2024). *Medusa: Simple LLM Inference Acceleration Framework with Multiple Decoding Heads*. ICML 2024, arXiv: [2401.10774](https://arxiv.org/abs/2401.10774). —— 本文主论文：Medusa heads、tree attention、Medusa-1/2、typical acceptance、self-distillation 与实验结果。
+2. Yaniv Leviathan, Matan Kalman, Yossi Matias (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023, arXiv: [2211.17192](https://arxiv.org/abs/2211.17192). —— 投机解码与 rejection sampling。
+3. Charlie Chen, Sebastian Borgeaud, Geoffrey Irving, et al. (2023). *Accelerating Large Language Model Decoding with Speculative Sampling*. arXiv: [2302.01318](https://arxiv.org/abs/2302.01318). —— 独立提出的 speculative sampling。
+4. Xupeng Miao, Gabriele Oliaro, Zhihang Zhang, et al. (2023). *SpecInfer: Accelerating Generative Large Language Model Serving with Tree-based Speculative Inference and Verification*. arXiv: [2305.09781](https://arxiv.org/abs/2305.09781). —— 多候选 token tree 与并行 tree verification，Medusa 的对照工作。
+</References>
