@@ -76,6 +76,7 @@ import onPolicyDistillation from "@/app/tutorials/on-policy-distillation/meta";
 import mixedDistillation from "@/app/tutorials/mixed-distillation/meta";
 import studentBeatsTeacher from "@/app/tutorials/student-beats-teacher/meta";
 import llmDecoding from "@/app/tutorials/llm-decoding/meta";
+import speculativeDecoding from "@/app/tutorials/speculative-decoding/meta";
 import gpuBasics from "@/app/tutorials/gpu-basics/meta";
 import gemmTiling from "@/app/tutorials/gemm-tiling/meta";
 import llmInferenceOptimization from "@/app/tutorials/llm-inference-optimization/meta";
@@ -98,6 +99,8 @@ export interface Tutorial {
    * 同一领域内,板块顺序由首次出现决定。
    */
   topic?: string;
+  /** 额外搜索关键词(不展示,只进入 Pagefind 索引) */
+  searchKeywords?: string[];
   /** 图标(emoji),用于列表与侧边栏视觉区分 */
   icon: string;
 }
@@ -195,11 +198,12 @@ export const tutorials: Tutorial[] = [
   onPolicyDistillation,
   mixedDistillation,
   studentBeatsTeacher,
-  llmDecoding,
   gpuBasics,
   gemmTiling,
   llmInferenceOptimization,
   llmBatching,
+  llmDecoding,
+  speculativeDecoding,
 ];
 
 /** 领域 → 图标。新增领域记得在这里加一条。 */

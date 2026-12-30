@@ -66,7 +66,7 @@ export const tutorialSections: TutorialSection[] = [
     slug: "frontier-and-alignment",
     icon: "🚀",
     description:
-      "知识蒸馏与 LLM 解码等前沿主题：把模型能力压缩、迁移或稳定地生成出来。",
+      "知识蒸馏等前沿主题：把模型能力压缩、迁移到更小的模型。",
   },
   {
     kind: "category",

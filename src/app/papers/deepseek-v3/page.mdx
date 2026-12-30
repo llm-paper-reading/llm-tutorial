@@ -270,7 +270,7 @@ MTP 在推理阶段有两种处理方式<Cite n={1} />：
 1. **直接丢弃 MTP 模块**：主模型完全照常工作，不增加任何参数或显存；
 2. **把 MTP 模块当作投机解码的 drafter**：利用共享主干的 MTP 头起草额外 token，再由主模型验证。论文报告第二个 token 的预测接受率在不同生成主题上为 **85%–90%**，带来 **1.8× TPS** 的解码加速<Cite n={1} />。
 
-这也是后来 DSpark 等工作把 **MTP-1** 作为生产基线的来源：MTP 不只是训练技巧，也可以变成模型自带的投机解码头；而更深的多 token MTP 头在静态验证下未必划算，需要动态调度来重新分配验证预算。站内可继续读 [DSpark](/papers/dspark/) 与 [Speculative Decoding 综述](/posts/speculative-decoding-survey/)。
+这也是后来 DSpark 等工作把 **MTP-1** 作为生产基线的来源：MTP 不只是训练技巧，也可以变成模型自带的投机解码头；而更深的多 token MTP 头在静态验证下未必划算，需要动态调度来重新分配验证预算。站内可继续读 [DSpark](/papers/dspark/) 与 [Speculative Decoding 综述](/tutorials/speculative-decoding/)。
 
 ## 五、训练账本与系统：14.8T token，2.788M GPU 小时，FP8 与 DualPipe
 
@@ -395,5 +395,5 @@ V3 技术报告真正的信息量不在某个单点创新，而在于它示范�
 4. Touvron / Meta AI et al. (2024). *The Llama 3 Herd of Models*. arXiv: [2407.21783](https://arxiv.org/abs/2407.21783). —— Llama-3.1-405B 训练规模与对照基线背景。
 5. YaRN authors (2023). *YaRN: Efficient Context Window Extension of Large Language Models*. arXiv: [2309.00071](https://arxiv.org/abs/2309.00071). —— V3 上下文扩展所用 RoPE scaling 方法背景。
 6. Fabian Gloeckle, Badr Youbi Idrissi, Baptiste Rozière, et al. (2024). *Better & Faster Large Language Models via Multi-token Prediction*. arXiv: [2404.19737](https://arxiv.org/abs/2404.19737). —— MTP 训练目标的前置工作；DeepSeek-V3 对比了其并行独立头与自己的顺序因果链设计。
-7. Yuhui Li, Fangyun Wei, Chao Zhang, Hongyang Zhang (2024). *EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty*. arXiv: [2401.15077](https://arxiv.org/abs/2401.15077). —— 保留因果链预测的相似思路；站内 [Speculative Decoding 综述](/posts/speculative-decoding-survey/) 有 EAGLE 线介绍。
+7. Yuhui Li, Fangyun Wei, Chao Zhang, Hongyang Zhang (2024). *EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty*. arXiv: [2401.15077](https://arxiv.org/abs/2401.15077). —— 保留因果链预测的相似思路；站内 [Speculative Decoding 综述](/tutorials/speculative-decoding/) 有 EAGLE 线介绍。
 </References>

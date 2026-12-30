@@ -38,6 +38,7 @@ export default function SearchMeta({ section, slug }: { section: Section; slug: 
     tags = [tutorial.category, tutorial.topic].filter(
       (tag): tag is string => Boolean(tag),
     );
+    searchKeywords = tutorial.searchKeywords ?? [];
   } else {
     const report = getReport(slug);
     if (!report) return null;

@@ -15,7 +15,6 @@ import jepaDebate from "@/app/posts/jepa-debate/meta";
 import textVectorRepresentations from "@/app/posts/text-vector-representations/meta";
 import llmEnsemble from "@/app/posts/llm-ensemble/meta";
 import llmSpeedBenchmark from "@/app/posts/llm-speed-benchmark/meta";
-import speculativeDecodingSurvey from "@/app/posts/speculative-decoding-survey/meta";
 import aiCudaCompilerOptimization from "@/app/posts/ai-cuda-compiler-optimization/meta";
 
 export interface Report {
@@ -75,7 +74,6 @@ export const TAGS: { name: string; icon: string; hint?: string }[] = [
 
 export const reports: Report[] = [
   aiCudaCompilerOptimization,
-  speculativeDecodingSurvey,
   llmSpeedBenchmark,
   llmEnsemble,
   textVectorRepresentations,

@@ -10,7 +10,7 @@ export const metadata = tutorialMetadata("llm-inference-optimization");
 
 这篇总览把 LLM 推理优化按「模型 → 解码 → KV cache → 调度 → kernel → 并行」六层串起来，每层回答三个问题：**解决什么瓶颈、常见手段是什么、代价是什么**。具体论文和实现会在对应章节链接到站内精读。
 
-> 📌 前置：[GPU 基础](/tutorials/gpu-basics/) 与 [GEMM 与 Tiling](/tutorials/gemm-tiling/)；指标与 benchmark 口径见 [LLM 推理速度 benchmark](/posts/llm-speed-benchmark/)；投机解码专题见 [Speculative Decoding 综述](/posts/speculative-decoding-survey/)。
+> 📌 前置：[GPU 基础](/tutorials/gpu-basics/) 与 [GEMM 与 Tiling](/tutorials/gemm-tiling/)；指标与 benchmark 口径见 [LLM 推理速度 benchmark](/posts/llm-speed-benchmark/)；投机解码专题见 [Speculative Decoding 综述](/tutorials/speculative-decoding/)。
 
 ## 一、先看全貌：推理优化地图
 
@@ -144,7 +144,7 @@ Routing 不改变单个 kernel，但会显著影响集群利用率、命中率�
 - **训练无关 / 检索式**：REST、Lookahead；
 - **原生 MTP**：DeepSeek-V3 的 MTP 模块<Cite n={7} />。
 
-收益取决于接受率、draft 成本和验证成本；高并发时验证会挤占 batch capacity，所以不是任何场景都越快<Cite n={6} />。[Speculative Decoding 综述](/posts/speculative-decoding-survey/) 有更完整的路线图。
+收益取决于接受率、draft 成本和验证成本；高并发时验证会挤占 batch capacity，所以不是任何场景都越快<Cite n={6} />。[Speculative Decoding 综述](/tutorials/speculative-decoding/) 有更完整的路线图。
 
 ## 八、并行：DP、TP、PP 与 EP
 
@@ -214,7 +214,7 @@ Routing 不改变单个 kernel，但会显著影响集群利用率、命中率�
 1. [GPU 基础](/tutorials/gpu-basics/) → [GEMM 与 Tiling](/tutorials/gemm-tiling/)：硬件与 kernel 层基础；
 2. [LLM 推理速度 benchmark](/posts/llm-speed-benchmark/)：指标、卡、模型与 benchmark 口径；
 3. [vLLM](/papers/vllm/)：PagedAttention 与连续批处理；
-4. [Speculative Decoding 综述](/posts/speculative-decoding-survey/)：投机解码全貌；
+4. [Speculative Decoding 综述](/tutorials/speculative-decoding/)：投机解码全貌；
 5. [Medusa](/papers/medusa/)、[DSpark](/papers/dspark/)、[FlashInfer](/papers/flashinfer/)：具体算法与 kernel 系统；
 6. [AI CUDA 算子优化与编译器优化](/posts/ai-cuda-compiler-optimization/)：GPU kernel 与编译器总览。
 
@@ -234,7 +234,7 @@ Routing 不改变单个 kernel，但会显著影响集群利用率、命中率�
 3. Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*. SOSP 2023. arXiv: [2309.06180](https://arxiv.org/abs/2309.06180). —— PagedAttention 与 vLLM，站内精读见 [vLLM](/papers/vllm/)。
 4. Amey Agrawal, Nitin Kedia, Ashish Panwar, et al. (2024). *Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve*. arXiv: [2403.02310](https://arxiv.org/abs/2403.02310). —— chunked prefill 与 stall-free scheduling，2.6× / 5.6× 服务容量。
 5. Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, et al. (2023). *SGLang: Efficient Execution of Structured Language Model Programs*. arXiv: [2312.07104](https://arxiv.org/abs/2312.07104). —— RadixAttention、prefix caching 与结构化生成。
-6. Yaniv Leviathan, Matan Kalman, Yossi Matias (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023. arXiv: [2211.17192](https://arxiv.org/abs/2211.17192). —— 投机解码与 rejection sampling；站内综述见 [Speculative Decoding 综述](/posts/speculative-decoding-survey/)。
+6. Yaniv Leviathan, Matan Kalman, Yossi Matias (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023. arXiv: [2211.17192](https://arxiv.org/abs/2211.17192). —— 投机解码与 rejection sampling；站内综述见 [Speculative Decoding 综述](/tutorials/speculative-decoding/)。
 7. DeepSeek-AI (2024). *DeepSeek-V3 Technical Report*. arXiv: [2412.19437](https://arxiv.org/abs/2412.19437). —— MLA、EP、DualPipe、MTP 等生产推理相关设计，站内精读见 [DeepSeek-V3](/papers/deepseek-v3/)。
 8. Mohammad Shoeybi, Mostofa Patwary, Raul Puri, et al. (2019). *Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism*. arXiv: [1909.08053](https://arxiv.org/abs/1909.08053). —— tensor parallelism / pipeline parallelism 的经典实现。
 9. Elias Frantar, Saleh Ashkboos, Torsten Hoefler, Dan Alistarh (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*. ICLR 2023. arXiv: [2210.17323](https://arxiv.org/abs/2210.17323). —— 4-bit 权重量化与推理加速。

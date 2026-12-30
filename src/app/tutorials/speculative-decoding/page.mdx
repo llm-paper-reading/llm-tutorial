@@ -1,11 +1,11 @@
-import { frontierMetadata } from "@/lib/posts";
+import { tutorialMetadata } from "@/lib/tutorials";
 
-export const metadata = frontierMetadata("speculative-decoding-survey");
+export const metadata = tutorialMetadata("speculative-decoding");
 
-<SearchMeta section="posts" slug="speculative-decoding-survey" />
+<SearchMeta section="tutorials" slug="speculative-decoding" />
 
 
-# 🎲 Speculative Decoding 综述：draft-then-verify 的领域版图
+# 🎲 投机解码：draft-then-verify 的领域版图
 
 **Speculative decoding（投机解码）也叫 draft-then-verify（草稿-验证），是解码层的推理加速协议：让便宜的 drafter 先提出多个候选 token，再由目标模型一次前向并行验证，接受最长的一致前缀，并在第一个被拒的位置重采样<Cite n={[1,2]} />。**
 

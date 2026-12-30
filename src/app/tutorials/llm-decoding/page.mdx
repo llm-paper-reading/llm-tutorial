@@ -5,7 +5,7 @@ export const metadata = tutorialMetadata("llm-decoding");
 <SearchMeta section="tutorials" slug="llm-decoding" />
 
 
-# ✍️ 大模型解码：如何生成文字
+# ✍️ 自回归解码：如何生成文字
 
 [实战损失](/tutorials/ml-losses)一篇讲了 GPT **训练**时怎么学——最小化下一个词的交叉熵。但训练好的模型每一步只是吐出一个**概率分布**（词表上每个词的概率），它**本身不会「写字」**。把这个分布变成一个真正被选中的词、再一步步接成句子，靠的是**解码（decoding）**。同一个模型，换一种解码策略，输出可以从「刻板严谨」到「天马行空」——这一篇讲清这几种策略。
 
@@ -160,7 +160,7 @@ print("把 T 调到接近 0(贪心),4 次会输出完全一样的句子;试试�
   </figcaption>
 </figure>
 
-这招如今是大模型推理的标配：[Kimi K3](/papers/kimi-k3) 用 EAGLE-3 做草稿头，[DeepSeek-V3](/papers/deepseek-v3) 的 MTP（多 token 预测）则把「草稿模型」直接内建成主模型的一个额外预测头——同一个思想，两种工程化。
+这招如今是大模型推理的标配：[Kimi K3](/papers/kimi-k3) 用 EAGLE-3 做草稿头，[DeepSeek-V3](/papers/deepseek-v3) 的 MTP（多 token 预测）则把「草稿模型」直接内建成主模型的一个额外预测头——同一个思想，两种工程化。更完整的 drafter 路线、验证结构与调度问题见下一篇 [投机解码](/tutorials/speculative-decoding/)。
 
 ## 八、怎么选？一张速查表
 
