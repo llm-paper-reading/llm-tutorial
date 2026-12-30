@@ -403,7 +403,7 @@ $$A_i(s,\mathbf{a}) = Q(s,\mathbf{a}) - \sum_{a_i'} \pi_i(a_i'\mid o_i)\, Q(s, (
 
 把 CTDE 策略梯度写成代码，骨架就是「集中 critic 看全局训练、分散 actor 看局部执行」——MADDPG 与 COMA 只差 actor 用什么优势：
 
-```
+```python
 # CTDE 策略梯度训练一步 伪代码 (MADDPG / COMA)
 批 (o, a, r, o', s, s') = buffer.sample()   # s=全局状态, o_i=各自局部观测
 for i in range(N):                          # 对每个智能体

@@ -94,7 +94,7 @@ Tensor Core / CUDA Core 计算
 
 一个 CTA 计算一个 C tile 时的逻辑循环是：
 
-```text
+```python
 for each C tile (m, n):
     acc = 0
     for k_tile in 0 .. K/BK:

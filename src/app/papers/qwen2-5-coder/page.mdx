@@ -61,13 +61,13 @@ Text-Code 交错数据的四级过滤是报告里最扎实的一段实验：每�
 
 **文件级预训练**（第一阶段）：序列长 8,192，覆盖 5.2T token，训练目标是 next-token prediction + FIM。FIM 格式用三个特殊 token 标记挖空边界<Cite n={1} />：
 
-```
+```text
 <|fim_prefix|>{code_pre}<|fim_suffix|>{code_suf}<|fim_middle|>{code_mid}
 ```
 
 **仓库级预训练**（第二阶段）：上下文从 8,192 扩到 32,768，RoPE 基频 10,000 → 1,000,000，配约 300B 高质量长上下文代码数据；推理期叠 YARN 外推到 131,072 token<Cite n={1} />。关键改动是 FIM 格式升级为仓库级：
 
-```
+```text
 <|repo_name|>{repo_name}
 <|file_sep|>{file_path1}
 {file_content1}

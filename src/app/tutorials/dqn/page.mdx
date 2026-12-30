@@ -930,7 +930,7 @@ $$
 
 上面 FQF-vs-QR-DQN 的 CodeRunner 只演示「分位落在哪」，并不含**分位回归的训练步**。把 QR-DQN 的核心更新拼出来其实很短——学 $N$ 个分位值，用分位 Huber 损失去逼近 Bellman 目标分位：
 
-```
+```python
 # QR-DQN 训练一步 伪代码 (Dabney et al. 2017)
 # 网络对每个 (s,a) 输出 N 个分位值 θ_i(s,a), 对应 τ_i=(i-0.5)/N
 a* = argmax_a  (1/N) Σ_i θ_i(s', a)        # 用分位均值当 Q 值,选贪心动作
@@ -2054,7 +2054,7 @@ R2D2（Recurrent Replay Distributed DQN,Kapturowski et al., ICLR 2019 [30]）用
 
 三件套单独讲清了，但它们如何在**一次训练更新**里拼到一起？核心是「用存下的 $h_0$ 初始化 → burn-in 空跑对齐 → 只在后半段回传梯度」：
 
-```
+```python
 # R2D2 训练一段序列 伪代码 (Kapturowski et al. 2019)
 seq, h0_stored = replay.sample()      # 采一段轨迹, 连同 actor 当时的隐状态 h0
 h = h0_stored                         # ① 用真实 h0 初始化 LSTM(而非零), 贴近执行分布

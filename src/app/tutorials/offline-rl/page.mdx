@@ -503,7 +503,7 @@ $$
 
 写成训练一步就是「标准 TD 损失 + 一个保守正则」，只多了压低/抬高那两项：
 
-```
+```python
 # CQL 训练一步 伪代码 (Kumar et al. 2020)
 batch (s, a, r, s') = D.sample()          # 只从固定数据集采,绝不与环境交互
 # --- 标准 TD 项:和普通 Q-learning 一样 ---
@@ -605,7 +605,7 @@ IQL 完整训练（原文 Algorithm 1）：每步先更新 $V$（expectile 回�
 
 三步拼成代码就是「V 学上尾 → Q 用 V（s'） 做 TD → π 优势加权抽取」，全程只碰数据动作：
 
-```
+```python
 # IQL 训练 伪代码 (Kostrikov et al. 2022)
 # --- 价值学习(反复迭代)---
 for step in range(N):

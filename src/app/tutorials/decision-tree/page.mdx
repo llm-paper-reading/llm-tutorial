@@ -37,7 +37,7 @@ $$
 
 `scikit-learn` 的 `fit()` 背后藏着一段**递归**：选最佳切分 → 把数据一分为二 → 对左右两半各自再建一棵树，直到子集足够纯或到达深度上限。核心逻辑就这几行<Cite n={[2,4]} />：
 
-```
+```python
 # 决策树递归建树 伪代码 (CART)
 def build(data, depth):
     if 全同类(data) or depth == 最大深度 or len(data) < 最小样本:

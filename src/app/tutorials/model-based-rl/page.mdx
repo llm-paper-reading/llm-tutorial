@@ -253,7 +253,7 @@ $V_i/N_i$ 是子节点 $i$ 的平均价值（利用项），探索项 $c\sqrt{\l
 
 上面的交互组件把四步演示出来了，写成代码就是一个「跑够预算次数」的循环，每次迭代都做一遍选-展-滚-传：
 
-```
+```python
 # 蒙特卡洛树搜索 MCTS 伪代码 (UCT)
 def mcts(root, 预算):
     for _ in range(预算):
@@ -305,7 +305,7 @@ AlphaZero 的训练循环是**专家迭代（expert iteration, exIt）** 框架 
 
 把这个循环写成代码，就是「自对弈产数据 → 训网络 → 更强的网络再自对弈」的三步自举：
 
-```
+```python
 # AlphaZero 专家迭代 (expert iteration) 伪代码
 初始化网络 f_θ  (输出 策略 p、价值 v)
 loop:
@@ -447,7 +447,7 @@ $$
 
 写成训练循环，Dreamer 是三个阶段轮流跑——学世界模型、在想象里训 actor-critic、拿新策略去真实环境收集数据：
 
-```
+```python
 # Dreamer 主循环 伪代码 (Hafner et al.)
 buffer = 少量随机交互数据
 loop:

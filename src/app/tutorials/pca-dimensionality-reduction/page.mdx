@@ -41,7 +41,7 @@ Shlens 的经典教程 *A Tutorial on Principal Component Analysis* 里有一张
 
 那 PCA「解方向」到底怎么解？不是靠拖滑块试，而是一步到位的线性代数——**协方差矩阵的特征分解**。特征向量就是各主成分方向，对应的特征值就是该方向上的方差：
 
-```
+```python
 # PCA 伪代码(特征分解版)
 Xc = X - X.mean(axis=0)          # 1. 中心化:每列减去均值
 C  = (Xc.T @ Xc) / (n - 1)       # 2. 协方差矩阵 (d×d)

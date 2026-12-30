@@ -108,7 +108,7 @@ print("\\nbeta 大→贴近参考、稳;beta 小→猛追奖励,连'胡言乱语
 
 上面算的是**闭式最优**（理论终点）。实际训练拿不到闭式解——真实 RLHF 是用 PPO 在这个目标上做迭代：模型自己生成回答、奖励模型打分、把 KL 惩罚折进逐 token 奖励，再跑一步 PPO。核心循环：
 
-```
+```python
 # RLHF 第 3 步:PPO 对齐 伪代码 (Ouyang et al. 2022)
 for iter in range(N):
     x = 采一批提示
@@ -392,7 +392,7 @@ $$
 
 把优势、裁剪、逐 token KL 拼成完整训练循环——注意 GRPO 的基线是「同组其它回答的平均分」，不需要 critic:
 
-```
+```python
 # GRPO 训练一步 伪代码 (Shao et al. 2024)
 for q in 一批提问:
     o_1..o_G ~ π_θ_old(·|q)                # ① 对每个提问采一组 G 个回答

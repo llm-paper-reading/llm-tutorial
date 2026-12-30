@@ -279,7 +279,7 @@ $$
 
 - **本地算梯度并异步写回**：policy 梯度 $d\theta \leftarrow d\theta + \nabla_{\theta'}\log\pi_{\theta'}(a_t|s_t)\,(R - V_{w'}(s_t))$,value 梯度 $dw \leftarrow dw + \nabla_{w'}(R - V_{w'}(s_t))^2$,累加完一步**直接异步写回全局 $\theta, w$**——**不加锁**（Hogwild! 式<Cite n={5} />）,写回期间别的 worker 可能正在读或写.这就是 A3C 名字里 **Asynchronous** 的来源.
 
-```
+```python
 # A3C 单个 worker 伪代码(Mnih et al. 2016 [3])
 θ', w' ← sync from global θ, w          # 本地副本
 for t in range(t_max):                   # 本地 rollout

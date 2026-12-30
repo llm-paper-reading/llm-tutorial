@@ -180,7 +180,7 @@ print("-> 全程没有离散化、没有 argmax,actor 顺着 critic 的动作梯
 
 上面的 toy 只演示了「actor 顺 critic 梯度爬坡」这一件事。把 DDPG 的完整每步更新拼起来——回放采样、critic 拟合 TD 目标、actor 沿动作梯度上升、目标网络 Polyak 软更新：
 
-```
+```python
 # DDPG 训练一步 伪代码 (Lillicrap et al. 2016)
 # 网络: actor μ_θ、critic Q_φ; 目标网络 μ_θ⁻、Q_φ⁻
 a = μ_θ(s) + noise                       # 确定性动作 + 外挂噪声(探索)
@@ -357,7 +357,7 @@ $$
 
 三副药如何在一次更新里合起来？就是在 DDPG 的骨架上，把 TD 目标换成「双 critic 取小 + 目标平滑」，再让 actor「延迟」更新：
 
-```
+```python
 # TD3 训练一步 伪代码 (Fujimoto et al. 2018)
 # 双 critic Q_φ1, Q_φ2; actor μ_θ; 各自的目标网络
 # --- 目标策略平滑:给目标动作加裁剪噪声,防 actor 钻 critic 虚假尖峰 ---
@@ -678,7 +678,7 @@ $$
 
 把软 Bellman、重参数化 actor、双 Q 取小、α 自动调温合到一起，SAC 每步更新就是：
 
-```
+```python
 # SAC 训练一步 伪代码 (Haarnoja et al. 2018)
 batch = buffer.sample()
 # --- critic:软 Bellman 目标(下一动作来自当前策略,含熵项)---
