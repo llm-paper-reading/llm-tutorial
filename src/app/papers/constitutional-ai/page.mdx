@@ -25,7 +25,7 @@ export const metadata = paperMetadata(paper);
 ## 二、方法：两阶段流水线
 
 <figure className="my-6">
-  <img src="./fig-1-rlhf-rlaif.png" alt="RLHF 与 Constitutional AI（RLAIF）流程对比：上半部分 RLHF 用人工对有害 prompt 的响应做偏好标注训练偏好模型；下半部分 CAI 在监督阶段让模型自我批评并按宪法原则改写响应做 SFT，在 RL 阶段用 AI 按原则的偏好对比（RLAIF）替代人工标注训练偏好模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-rlhf-rlaif.webp" alt="RLHF 与 Constitutional AI（RLAIF）流程对比：上半部分 RLHF 用人工对有害 prompt 的响应做偏好标注训练偏好模型；下半部分 CAI 在监督阶段让模型自我批评并按宪法原则改写响应做 SFT，在 RL 阶段用 AI 按原则的偏好对比（RLAIF）替代人工标注训练偏好模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：RLHF 与 Constitutional AI（RLAIF）流程对比：上半部分 RLHF 用人工对有害 prompt 的响应做偏好标注训练偏好模型；下半部分 CAI 在监督阶段让模型自我批评并按宪法原则改写响应做 SFT，在 RL 阶段用 AI 按原则的偏好对比（RLAIF）替代人工标注训练偏好模型</span>
     <span className="figure-caption-source">图源：Bai et al., <em>Constitutional AI: Harmlessness from AI Feedback</em>（arXiv:2212.08073）Figure 1</span>
@@ -39,7 +39,7 @@ export const metadata = paperMetadata(paper);
 两阶段分工的表述值得记住：**第一阶段上分布，第二阶段做精修**——与 [DeepSeek-R1](/papers/deepseek-r1) 的冷启动 SFT + RL 同构，说明这是偏好优化的通用骨架。
 
 <figure className="my-6">
-  <img src="./fig-2-two-stage.png" alt="Constitutional AI 两阶段训练流程详图：监督阶段（上）为响应生成、按原则批评、修订、监督学习；强化学习阶段（下）为从 SFT 模型采样成对响应、AI 按宪法原则做偏好对比、训练偏好模型、RLAIF 训练" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-two-stage.webp" alt="Constitutional AI 两阶段训练流程详图：监督阶段（上）为响应生成、按原则批评、修订、监督学习；强化学习阶段（下）为从 SFT 模型采样成对响应、AI 按宪法原则做偏好对比、训练偏好模型、RLAIF 训练" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：Constitutional AI 两阶段训练流程详图：监督阶段（上）为响应生成、按原则批评、修订、监督学习；强化学习阶段（下）为从 SFT 模型采样成对响应、AI 按宪法原则做偏好对比、训练偏好模型、RLAIF 训练</span>
     <span className="figure-caption-source">图源：Bai et al., <em>Constitutional AI: Harmlessness from AI Feedback</em>（arXiv:2212.08073）Figure 1（两阶段分解）</span>

@@ -171,7 +171,7 @@ print("稳定  先减均值:      ", var_stable)
 这不是理论洁癖——一篇专门研究数据库系统方差实现的论文用下图量化了这个现象：横轴是给数据加的平移量 $10^{\text{shift}}$（相当于把均值抬到越来越大），纵轴是结果**正确的十进制位数**。教科书一遍公式（Textbook1Pass，即 $E[x^2]-E[x]^2$）随平移增大急剧崩溃，而两遍法（Two Pass）几乎不受影响：
 
 <figure className="my-6">
-  <img src="./float-precision-shift.png" alt="方差计算正确位数随平移指数的变化：横轴为平移指数 1-15，纵轴为正确十进制位数，六条曲线中两遍法 Two Pass 始终保持约 16 位正确数字，教科书一遍公式 Textbook1Pass 随平移增大从 15 位以上急剧跌向 0" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./float-precision-shift.webp" alt="方差计算正确位数随平移指数的变化：横轴为平移指数 1-15，纵轴为正确十进制位数，六条曲线中两遍法 Two Pass 始终保持约 16 位正确数字，教科书一遍公式 Textbook1Pass 随平移增大从 15 位以上急剧跌向 0" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：方差计算正确位数随平移指数的变化：横轴为平移指数 1-15，纵轴为正确十进制位数，六条曲线中两遍法 Two Pass 始终保持约 16 位正确数字，教科书一遍公式 Textbook1Pass 随平移增大从 15 位以上急剧跌向 0</span>
     <span className="figure-caption-source">图源：Kamat & Nandi, <em>A Closer Look at Variance Implementations in Modern Database Systems</em>(arXiv:1509.04349)Figure 3</span>

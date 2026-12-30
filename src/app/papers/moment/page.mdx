@@ -111,7 +111,7 @@ MOMENT 不要求每个任务都端到端重训，而是提供三种使用方式<
 论文用合成正弦波和 UCR 表示可视化来检查编码器。图 4 显示，MOMENT 的表示能区分 trend、amplitude、frequency、baseline shift 和 phase 这些因素；图 5 显示，即使不做数据集特定微调，不同类别的表示也能在 PCA/t-SNE 上分开<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig4-representation.png" alt="MOMENT 在合成正弦波上的表示：五个面板分别展示 trend、amplitude、frequency、baseline shift、phase 的变化，颜色表示对应参数，说明编码器能捕捉这些时序特征" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig4-representation.webp" alt="MOMENT 在合成正弦波上的表示：五个面板分别展示 trend、amplitude、frequency、baseline shift、phase 的变化，颜色表示对应参数，说明编码器能捕捉这些时序特征" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：合成正弦波实验：MOMENT 的表示能区分 trend、amplitude、frequency、baseline shift 与 phase</span>
     <span className="figure-caption-source">图源：Goswami et al., <em>MOMENT: A Family of Open Time-series Foundation Models</em>, Figure 4（arXiv:2402.03885）</span>
@@ -119,7 +119,7 @@ MOMENT 不要求每个任务都端到端重训，而是提供三种使用方式<
 </figure>
 
 <figure className="my-6">
-  <img src="./fig5-classification.png" alt="MOMENT 在 Crop、ElectricDevices、ECG5000 三个 UCR 数据集上的 PCA/t-SNE 表示，不同颜色代表不同类别，未做数据集特定微调也能看到类别分离" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig5-classification.webp" alt="MOMENT 在 Crop、ElectricDevices、ECG5000 三个 UCR 数据集上的 PCA/t-SNE 表示，不同颜色代表不同类别，未做数据集特定微调也能看到类别分离" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：UCR 分类数据的表示可视化：即使没有标签微调，MOMENT 的表示也呈现出按类别分离的结构</span>
     <span className="figure-caption-source">图源：Goswami et al., <em>MOMENT: A Family of Open Time-series Foundation Models</em>, Figure 5（arXiv:2402.03885）</span>

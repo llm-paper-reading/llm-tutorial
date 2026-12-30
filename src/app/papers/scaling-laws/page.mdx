@@ -31,7 +31,7 @@ $$
 三条趋势分别跨六个（$N$、$D$）到八个（$C_{\min}$）数量级成立，高端无偏离迹象：
 
 <figure className="my-6">
-  <img src="./fig-1-power-law.png" alt="语言建模性能随三个规模因素的幂律关系：横轴分别为参数量（非嵌入）、数据集大小（token 数）与训练算力（PF-days），纵轴为测试损失；双对数坐标下三者均呈跨多个数量级的直线幂律趋势" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-power-law.webp" alt="语言建模性能随三个规模因素的幂律关系：横轴分别为参数量（非嵌入）、数据集大小（token 数）与训练算力（PF-days），纵轴为测试损失；双对数坐标下三者均呈跨多个数量级的直线幂律趋势" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：语言建模性能随三个规模因素的幂律关系：横轴分别为参数量（非嵌入）、数据集大小（token 数）与训练算力（PF-days），纵轴为测试损失；双对数坐标下三者均呈跨多个数量级的直线幂律趋势</span>
     <span className="figure-caption-source">图源：Kaplan et al., <em>Scaling Laws for Neural Language Models</em>（arXiv:2001.08361）Figure 1</span>
@@ -59,7 +59,7 @@ $$
 它预测的过拟合行为只取决于比值 $N^{0.74}/D$——这是「数据该配多少」的第一个定量拇指法则。类似地，训练动力学有 $L(N, S)$ 联合式（$S$ 为优化步数），学习曲线因此可以按尺寸无关的方式归一化：
 
 <figure className="my-6">
-  <img src="./fig-2-smooth.png" alt="规模化的训练曲线两图：左为大模型用更少样本达到同样性能（不同参数量的训练损失随处理 token 数下降，大模型曲线更低），右为最优模型尺寸随损失目标与算力预算平滑增长" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-smooth.webp" alt="规模化的训练曲线两图：左为大模型用更少样本达到同样性能（不同参数量的训练损失随处理 token 数下降，大模型曲线更低），右为最优模型尺寸随损失目标与算力预算平滑增长" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：规模化的训练曲线两图：左为大模型用更少样本达到同样性能（不同参数量的训练损失随处理 token 数下降，大模型曲线更低），右为最优模型尺寸随损失目标与算力预算平滑增长</span>
     <span className="figure-caption-source">图源：Kaplan et al., <em>Scaling Laws for Neural Language Models</em>（arXiv:2001.08361）Figure 2</span>
@@ -77,7 +77,7 @@ $$
 指数分布的结论非常不均衡：**算力增长几乎全部应该花在更大的模型上**，batch size 温和增长，串行步数几乎不增（大部分数据增量用于并行），数据只需 $D \sim C^{0.27}$ 缓慢增长——并且最优训练应远未收敛时停止：
 
 <figure className="my-6">
-  <img src="./fig-4-compute-optimal.png" alt="计算最优训练前沿：固定算力预算下，最优模型尺寸随算力增长快速上升，最优停止点远在收敛之前；图中的前沿由不同尺寸模型的早停损失包络构成" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-4-compute-optimal.webp" alt="计算最优训练前沿：固定算力预算下，最优模型尺寸随算力增长快速上升，最优停止点远在收敛之前；图中的前沿由不同尺寸模型的早停损失包络构成" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：计算最优训练前沿：固定算力预算下，最优模型尺寸随算力增长快速上升，最优停止点远在收敛之前；图中的前沿由不同尺寸模型的早停损失包络构成</span>
     <span className="figure-caption-source">图源：Kaplan et al., <em>Scaling Laws for Neural Language Models</em>（arXiv:2001.08361）Figure 3–4</span>

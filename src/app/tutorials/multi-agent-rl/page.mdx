@@ -272,7 +272,7 @@ QMIX 的局限在于：单调性**排除了**非单调的价值交互（某些�
 QMIX 论文的 Figure 2 画出了整套结构：下方各智能体的 $Q_i$ 独立选动作（分布执行）；上方红色的**超网络（hypernetwork）**以全局状态 $s$ 为输入，生成混合网络每一层的权重与偏置（经绝对值保证非负），把各 $Q_i$ 单调地混合成 $Q_\text{tot}$——集中训练时才允许用全局信息：
 
 <figure className="my-6">
-  <img src="./qmix-mixing.png" alt="QMIX 混合网络结构：底部为各智能体独立的效用网络 Q1 到 Qn，顶部红色超网络以全局状态为输入生成混合网络的非负权重与偏置，把各智能体的 Q 值单调合成为总价值 Qtot，保证局部 argmax 拼起来等于全局 argmax" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./qmix-mixing.webp" alt="QMIX 混合网络结构：底部为各智能体独立的效用网络 Q1 到 Qn，顶部红色超网络以全局状态为输入生成混合网络的非负权重与偏置，把各智能体的 Q 值单调合成为总价值 Qtot，保证局部 argmax 拼起来等于全局 argmax" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：QMIX 混合网络结构：底部为各智能体独立的效用网络 Q1 到 Qn，顶部红色超网络以全局状态为输入生成混合网络的非负权重与偏置，把各智能体的 Q 值单调合成为总价值 Qtot，保证局部 argmax 拼起来等于全局 argmax</span>
     <span className="figure-caption-source">图源：Rashid et al., <em>QMIX: Monotonic Value Function Factorisation for Deep Multi-Agent Reinforcement Learning</em>(arXiv:1803.11485)Figure 2</span>

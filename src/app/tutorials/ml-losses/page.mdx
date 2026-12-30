@@ -81,8 +81,8 @@ print(f"   参考:在 {V} 个词里瞎猜 -> PPL={V}, CE={np.log(V):.2f} nat")
 这个「损失」到底是什么样子？把交叉熵（在分类网络上）看作参数的函数，就是一张高维的**损失景观（loss landscape）**。下面两张图来自一篇著名的可视化研究：同一个 ResNet-56，去掉跳跃连接（左）后损失面变得崎岖、被高损失墙隔开；保留跳跃连接（右）则开阔平滑，训练容易滑进宽谷。深度学习里的「损失」不是抽象数字，而是这样一片真实的地形：
 
 <figure className="my-6 grid gap-4 sm:grid-cols-2">
-  <img src="./loss-surface-noshort.png" alt="去掉跳跃连接的 ResNet-56 损失景观：3D 表面图显示崎岖的地形，被高损失的墙分隔出多个深坑" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
-  <img src="./loss-surface-short.png" alt="保留跳跃连接的 ResNet-56 损失景观：3D 表面图显示开阔平滑的盆地，最低点连成一片" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./loss-surface-noshort.webp" alt="去掉跳跃连接的 ResNet-56 损失景观：3D 表面图显示崎岖的地形，被高损失的墙分隔出多个深坑" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./loss-surface-short.webp" alt="保留跳跃连接的 ResNet-56 损失景观：3D 表面图显示开阔平滑的盆地，最低点连成一片" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="sm:col-span-2 mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：保留跳跃连接的 ResNet-56 损失景观：3D 表面图显示开阔平滑的盆地，最低点连成一片</span>
     <span className="figure-caption-source">图源：Li, Xu & Taylor, <em>Visualizing the Loss Landscape of Neural Nets</em>(arXiv:1712.09913)Figure 1 左（无跳跃连接）与右（有跳跃连接）</span>

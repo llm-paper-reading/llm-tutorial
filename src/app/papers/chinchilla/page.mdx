@@ -12,7 +12,7 @@ export const metadata = paperMetadata(paper);
 按这个比例，他们训练了一个 **70B 参数、1.4T token** 的模型 Chinchilla，用与 280B Gopher 相同的算力<Cite n={3} />，却在几乎所有基准上超过 Gopher、GPT-3（175B）、Jurassic-1（178B）和 Megatron-Turing NLG（530B）<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-2-training-curves.png" alt="Chinchilla 的训练曲线包络：左图是不同模型规模在不同 token 数下的训练损失，右两图是拟合出的最优参数量与 token 数随算力变化的幂律关系" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-training-curves.webp" alt="Chinchilla 的训练曲线包络：左图是不同模型规模在不同 token 数下的训练损失，右两图是拟合出的最优参数量与 token 数随算力变化的幂律关系" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Chinchilla 的训练曲线包络：左图是不同模型规模在不同 token 数下的训练损失，右两图是拟合出的最优参数量与 token 数随算力变化的幂律关系</span>
     <span className="figure-caption-source">图源：Hoffmann et al., <em>Training Compute-Optimal Large Language Models</em>（arXiv:2203.15556）Figure 2</span>

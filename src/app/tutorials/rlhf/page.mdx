@@ -24,7 +24,7 @@ RLHF 经典流程（InstructGPT / ChatGPT）分三步<Cite n={3} />：
 InstructGPT 论文把这三步画成了 RLHF 最经典的示意图——左边：SFT 用人工示范起步；中间：标注者比较多个回答，训练奖励模型 RM；右边：PPO 用 RM 当奖励优化策略，同时用「pretrained model + KL」把策略拴在参考模型附近，防止 reward hacking:
 
 <figure className="my-6">
-  <img src="./rlhf-three-stages.png" alt="InstructGPT 的 RLHF 三阶段流程图：第一步监督微调（SFT），用人类示范数据训练；第二步奖励模型（RM）训练，用人类对不同回答的排序标注；第三步强化学习（PPO），以奖励模型分数为奖励、以对预训练模型的 KL 惩罚为约束来优化策略" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./rlhf-three-stages.webp" alt="InstructGPT 的 RLHF 三阶段流程图：第一步监督微调（SFT），用人类示范数据训练；第二步奖励模型（RM）训练，用人类对不同回答的排序标注；第三步强化学习（PPO），以奖励模型分数为奖励、以对预训练模型的 KL 惩罚为约束来优化策略" className="mx-auto h-auto max-w-xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：InstructGPT 的 RLHF 三阶段流程图：第一步监督微调（SFT），用人类示范数据训练；第二步奖励模型（RM）训练，用人类对不同回答的排序标注；第三步强化学习（PPO），以奖励模型分数为奖励、以对预训练模型的 KL 惩罚为约束来优化策略</span>
     <span className="figure-caption-source">图源：Ouyang et al., <em>Training language models to follow instructions with human feedback</em>(arXiv:2203.02155)Figure 2</span>

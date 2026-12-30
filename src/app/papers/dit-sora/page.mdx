@@ -206,7 +206,7 @@ Sora 报告的第一句话就把目标说清楚了：在可变时长、分辨率
 这套表示的关键是「统一」：不同分辨率、不同时长、不同宽高比的视觉数据，不再需要先 resize、crop 或 trim 到固定尺寸，而是各自切成 patch 序列。模型看到的 token 数可变，但 token 的语义一致。
 
 <figure className="my-6">
-  <img src="./sora-spacetime-patches.png" alt="Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./sora-spacetime-patches.webp" alt="Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 4：Sora 的时空 patch 表示：左侧视频帧序列经视觉编码器压缩到潜空间，得到三维的时空特征网格，再展开成一维 patch 序列作为 Transformer token；图像可以看作只有一帧的视频，因此共享同一套表示</span>
     <span className="figure-caption-source">图源：OpenAI, <em>Video Generation Models as World Simulators</em>（2024）报告中的 spacetime patches 示意图</span>

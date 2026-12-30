@@ -12,7 +12,7 @@ export const metadata = paperMetadata(paper);
 这是一个需要独立验证的强声明。GLM-5.4 目前只有官方博客与开发者文档，没有可引用的技术报告或 arXiv 论文，也没有完整的旗舰 benchmark 表；公开的定量证据主要是 **30B 同参数量消融**与若干定性案例。因此本文会把「官方声明」「架构图可读出的结构」「本站的判断」分开写，不把 2T–3T 当作既成事实。
 
 <figure className="my-6">
-  <img src="./fig-1-loop-architecture.png" alt="GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-loop-architecture.webp" alt="GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：GLM-5.4 的 Loop Transformer 架构：Prelude 26 层、Loop Pass 1 的 28 层循环、Loop Pass 2 复用同一组权重并配合 Damp Gate、DSA 稀疏注意力与 KV 缓存复用、Coda 24 层，最后接 LM Head</span>
     <span className="figure-caption-source">图源：Z.ai, <em>GLM-5.4: Toward Generalized Coding with Our First Loop Transformer</em>（官方博客，2026-11-23）</span>

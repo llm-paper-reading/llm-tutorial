@@ -55,7 +55,7 @@ H100 SXM5 为了良率会屏蔽一部分 TPC / SM，实际启用 8 GPC / 66 TPC 
 下面是根据官方架构图整理的**简化示意图**，把 H100 SXM5 封装里的 GH100 Die → 8 个 GPC → 1 个 GPC 的 9 个 TPC × 2 个 SM → 单个 SM 的主要单元放在一起看：
 
 <figure className="my-6">
-  <img src="./gh100-gpc-tpc-sm.png" alt="GH100 层级关系简化图：H100 SXM5 模块中的 GH100 Die 包含 8 个 GPC，完整 GH100 共 144 个 SM；1 个 GPC 包含 9 个 TPC，每个 TPC 包含 2 个 SM，共 18 个 SM；单个 SM 内部简化展示 CUDA Cores、第四代 Tensor Cores、Warp Scheduler、Register File、Shared Memory / L1 和 TMA" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./gh100-gpc-tpc-sm.webp" alt="GH100 层级关系简化图：H100 SXM5 模块中的 GH100 Die 包含 8 个 GPC，完整 GH100 共 144 个 SM；1 个 GPC 包含 9 个 TPC，每个 TPC 包含 2 个 SM，共 18 个 SM；单个 SM 内部简化展示 CUDA Cores、第四代 Tensor Cores、Warp Scheduler、Register File、Shared Memory / L1 和 TMA" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：简化图：8 GPC × 9 TPC/GPC × 2 SM/TPC = 144 SM；1 个 GPC = 18 SM，1 个 TPC = 2 SM。右侧 SM 为简化示意，实际还包含 SFU、L1 instruction cache、LD/ST units、4 个 warp scheduler / processing block 等。</span>
     <span className="figure-caption-source">图源：根据 NVIDIA Hopper Architecture In-Depth 相关架构图整理的简化图；H100 SXM5 实际启用 132 个 SM<Cite n={9} />。</span>
@@ -113,7 +113,7 @@ H100 的 SM 有 4 个 processing block（也称 SM sub-partition），每个 pro
 下图是 NVIDIA H100 的 SM 结构示意：一个 SM 内有多个 warp scheduler、register file、Tensor Core、CUDA Core、SFU、TMA 单元，以及底部的 L1 / shared memory<Cite n={9} />。可以看到寄存器文件和共享内存都位于 SM 内部——数据要先靠近计算单元，才能被 Tensor Core 高效复用；这正是 tiling、shared memory 布局和寄存器管理的意义。
 
 <figure className="my-6">
-  <img src="./h100-sm.png" alt="NVIDIA H100 SM 结构图：SM 内有多个 warp scheduler / dispatch unit、register file、CUDA core、Tensor Core、SFU、TMA 单元，以及底部的 L1 数据缓存 / shared memory" className="mx-auto h-auto max-w-2xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./h100-sm.webp" alt="NVIDIA H100 SM 结构图：SM 内有多个 warp scheduler / dispatch unit、register file、CUDA core、Tensor Core、SFU、TMA 单元，以及底部的 L1 数据缓存 / shared memory" className="mx-auto h-auto max-w-2xl rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：NVIDIA H100 的 SM 结构：warp scheduler、register file、Tensor Core / CUDA Core / SFU、TMA 以及 L1 / shared memory。</span>
     <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>
@@ -335,7 +335,7 @@ Hopper 在 Grid 和 Thread Block 之间增加了一个可选层级：**Thread Bl
 下图对比 A100 的 LDGSTS 与 H100 的 TMA：前者由线程生成地址，后者由 TMA 单元生成地址，线程可以专注计算。
 
 <figure className="my-6">
-  <img src="./tma-vs-ldgsts.jpg" alt="A100 使用 LDGSTS 指令：由线程生成地址，数据从 Global Memory 搬到 SMEM；H100 使用 TMA 单元：由 TMA 生成地址，单线程发起异步搬运，数据与事务计数由 TMA 处理" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./tma-vs-ldgsts.webp" alt="A100 使用 LDGSTS 指令：由线程生成地址，数据从 Global Memory 搬到 SMEM；H100 使用 TMA 单元：由 TMA 生成地址，单线程发起异步搬运，数据与事务计数由 TMA 处理" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 7：A100 的 LDGSTS vs H100 的 TMA：TMA 用专用硬件生成地址并异步搬运，减少线程参与。</span>
     <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>
@@ -352,7 +352,7 @@ Hopper 的第四代 Tensor Core 新增了 FP8 支持，包含两种格式<Cite n
 FP8 矩阵乘可以在 Tensor Core 中完成，累加器支持 FP32 / FP16，再经过 bias / activation / convert 得到输出。NVIDIA 的 **Transformer Engine** 会在每一层动态选择 FP8 或 16-bit 计算，并负责 FP8 与 16-bit 之间的 recast 和 scaling，试图在吞吐和数值稳定性之间取得平衡<Cite n={9} />。
 
 <figure className="my-6">
-  <img src="./fp8-precision.jpg" alt="FP8 精度格式与 Tensor Core 计算示意：左侧比较 FP32、FP16、BF16、FP8 E5M2 与 E4M3 的符号位、指数位和尾数位；右侧展示两个 FP8 matrix 相乘，累加到 FP32 或 FP16，再经 bias/activation/convert 得到输出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fp8-precision.webp" alt="FP8 精度格式与 Tensor Core 计算示意：左侧比较 FP32、FP16、BF16、FP8 E5M2 与 E4M3 的符号位、指数位和尾数位；右侧展示两个 FP8 matrix 相乘，累加到 FP32 或 FP16，再经 bias/activation/convert 得到输出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 8：FP8 的两种格式（E5M2 / E4M3）与 Tensor Core 中的累加路径；FP8 主要收益是更高 Tensor Core 吞吐和更低带宽需求。</span>
     <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>

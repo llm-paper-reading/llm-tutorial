@@ -36,7 +36,7 @@ $$
 蒸馏的整体数据流可以一张图说清：老师（大模型）与学生（小模型）对同一输入各自给出 logits，同样在温度 $T$ 下软化成软标签，再算 KL;Hinton 原文没有画示意图（它通篇无图），这里用 DistiLLM 论文的范式总览图代替——面板 （a） 就是本篇讲的「固定数据集上的经典蒸馏」：
 
 <figure className="my-6">
-  <img src="./distillm-paradigms.png" alt="三种蒸馏范式对比示意图：（a） 经典知识蒸馏，老师在固定数据集上输出软标签，学生模仿，效率高但性能受限；（b） on-policy 蒸馏，学生自己生成序列、老师逐 token 打分；（c） DistiLLM 的自适应 off-policy 方法，复用历史学生样本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./distillm-paradigms.webp" alt="三种蒸馏范式对比示意图：（a） 经典知识蒸馏，老师在固定数据集上输出软标签，学生模仿，效率高但性能受限；（b） on-policy 蒸馏，学生自己生成序列、老师逐 token 打分；（c） DistiLLM 的自适应 off-policy 方法，复用历史学生样本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：三种蒸馏范式对比示意图：（a） 经典知识蒸馏，老师在固定数据集上输出软标签，学生模仿，效率高但性能受限；（b） on-policy 蒸馏，学生自己生成序列、老师逐 token 打分；（c） DistiLLM 的自适应 off-policy 方法，复用历史学生样本</span>
     <span className="figure-caption-source">图源：Ko et al., <em>DistiLLM: Towards Streamlined Distillation for Large Language Models</em>(arXiv:2402.03898)Figure 4</span>

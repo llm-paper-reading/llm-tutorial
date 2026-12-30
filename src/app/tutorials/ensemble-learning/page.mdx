@@ -156,7 +156,7 @@ for m in range(树的数量):
 XGBoost 原始论文的首图正是这个思想的「全家福」：每轮加入一棵回归树去拟合当前残差，若干轮之后，所有树的预测**相加**就是最终模型<Cite n={4} />：
 
 <figure className="my-6">
-  <img src="./xgb-tree-ensemble.png" alt="梯度提升树的模型结构示意图：上方两棵 CART 回归树各自对输入样本给出叶子分数，树的预测相加得到最终得分，配合学习率逐步累加成集成模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./xgb-tree-ensemble.webp" alt="梯度提升树的模型结构示意图：上方两棵 CART 回归树各自对输入样本给出叶子分数，树的预测相加得到最终得分，配合学习率逐步累加成集成模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：梯度提升树的模型结构示意图：上方两棵 CART 回归树各自对输入样本给出叶子分数，树的预测相加得到最终得分，配合学习率逐步累加成集成模型</span>
     <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>(arXiv:1603.02754)Figure 1</span>

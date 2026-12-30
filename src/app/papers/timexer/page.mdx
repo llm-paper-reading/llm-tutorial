@@ -167,7 +167,7 @@ TimeXer 还能直接做普通多变量预测。做法是 channel independence：
 **大规模。** 论文构建了一个 3,850 个气象站的数据集：内生是站点小时温度，外生是周围 3×3 网格、每格 4 个气象变量，共 36 条外生序列；用 7 天历史预测未来 3 天，且外生采样间隔为 3 小时、与内生频率不同<Cite n={1} />。TimeXer 的 MSE 为 0.200，优于 iTransformer 0.207、PatchTST 0.208、DLinear 0.212、RLinear 0.216<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig4-scalability.png" alt="大规模外生预测：左图为全球气象站分布，中图为内生站点与周围 3×3 网格、每格 4 个外生变量的示意，右图为 TimeXer 0.200 MSE 优于 iTransformer 0.207、PatchTST 0.208、DLinear 0.212、RLinear 0.216" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig4-scalability.webp" alt="大规模外生预测：左图为全球气象站分布，中图为内生站点与周围 3×3 网格、每格 4 个外生变量的示意，右图为 TimeXer 0.200 MSE 优于 iTransformer 0.207、PatchTST 0.208、DLinear 0.212、RLinear 0.216" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：大规模气象预测：3,850 个站点、36 条外生变量、内外生频率不一致；TimeXer 的 MSE 最低（0.200）</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeXer: Empowering Transformers for Time Series Forecasting with Exogenous Variables</em>, Figure 4（arXiv:2402.19072）</span>

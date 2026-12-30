@@ -159,7 +159,7 @@ plt.show()
 这条路的现代终点是 **Transformer** —— 它同样由「线性组合 + 非线性」的层堆叠而成，只是把神经元组织成了带注意力的结构。下图是 *Attention Is All You Need* 里的经典架构图，你可以对照着找熟悉的元素：前馈网络（Feed Forward，就是两层全连接）、残差连接、LayerNorm:
 
 <figure className="my-6">
-  <img src="./transformer-architecture.png" alt="Transformer 模型架构图：左侧为编码器堆叠、右侧为解码器堆叠，每层包含多头自注意力、逐位置前馈网络、残差连接与层归一化，解码器额外带遮蔽注意力和编码器-解码器注意力，底部是输入嵌入与位置编码" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./transformer-architecture.webp" alt="Transformer 模型架构图：左侧为编码器堆叠、右侧为解码器堆叠，每层包含多头自注意力、逐位置前馈网络、残差连接与层归一化，解码器额外带遮蔽注意力和编码器-解码器注意力，底部是输入嵌入与位置编码" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Transformer 模型架构图：左侧为编码器堆叠、右侧为解码器堆叠，每层包含多头自注意力、逐位置前馈网络、残差连接与层归一化，解码器额外带遮蔽注意力和编码器-解码器注意力，底部是输入嵌入与位置编码</span>
     <span className="figure-caption-source">图源：Vaswani et al., <em>Attention Is All You Need</em>(arXiv:1706.03762)Figure 1</span>

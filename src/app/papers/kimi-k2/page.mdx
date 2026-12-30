@@ -20,7 +20,7 @@ K2 的出发点是一个朴素判断：高质量人类数据见顶，**token 效
 论文原版的 sparsity scaling law 曲线（固定 8 激活专家 + 1 共享专家，变化总专家数）：同等训练 FLOPs 下，sparsity 越高验证损失越低——
 
 <figure className="my-6">
-  <img src="./fig-sparsity-scaling-law.png" alt="稀疏度扩展定律：横轴为训练 FLOPs（对数刻度），纵轴为验证损失；固定激活专家数、增加总专家数，sparsity 8/16/32/48/64 五条曲线显示稀疏度越高损失下降越快，同损失下 sparsity 48 比 sparsity 8 省约 1.69 倍 FLOPs" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-sparsity-scaling-law.webp" alt="稀疏度扩展定律：横轴为训练 FLOPs（对数刻度），纵轴为验证损失；固定激活专家数、增加总专家数，sparsity 8/16/32/48/64 五条曲线显示稀疏度越高损失下降越快，同损失下 sparsity 48 比 sparsity 8 省约 1.69 倍 FLOPs" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：稀疏度扩展定律：横轴为训练 FLOPs（对数刻度），纵轴为验证损失；固定激活专家数、增加总专家数，sparsity 8/16/32/48/64 五条曲线显示稀疏度越高损失下降越快，同损失下 sparsity 48 比 sparsity 8 省约 1.69 倍 FLOPs</span>
     <span className="figure-caption-source">图源：Kimi Team, <em>Kimi K2: Open Agentic Intelligence</em>（arXiv:2507.20534）Figure 5</span>
@@ -40,8 +40,8 @@ $$
 论文原版的对照实验（论文 Figure 2）：左侧裸 Muon 中型训练里最大 attention logit 冲破 1000，右侧 K2 加 MuonClip(τ=100)后全程被钳在 100 以内——
 
 <figure className="my-6 grid gap-4 sm:grid-cols-2">
-  <img src="./fig-muon-logit-explosion.png" alt="裸 Muon 中型训练的最大 attention logit 曲线：横轴为训练步数，纵轴为最大 logit，一路增长冲破 1000，对应数值不稳定与 loss spike" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
-  <img src="./fig-muonclip-max-logits.png" alt="Kimi K2 用 MuonClip 的最大 attention logit 曲线：横轴为训练步数，纵轴为最大 logit，先被钳制在 100，约 30% 训练进度后自然衰减到常规区间，QK-Clip 自我失活" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-muon-logit-explosion.webp" alt="裸 Muon 中型训练的最大 attention logit 曲线：横轴为训练步数，纵轴为最大 logit，一路增长冲破 1000，对应数值不稳定与 loss spike" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-muonclip-max-logits.webp" alt="Kimi K2 用 MuonClip 的最大 attention logit 曲线：横轴为训练步数，纵轴为最大 logit，先被钳制在 100，约 30% 训练进度后自然衰减到常规区间，QK-Clip 自我失活" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="sm:col-span-2 mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：Kimi K2 用 MuonClip 的最大 attention logit 曲线：横轴为训练步数，纵轴为最大 logit，先被钳制在 100，约 30% 训练进度后自然衰减到常规区间，QK-Clip 自我失活</span>
     <span className="figure-caption-source">图源：Kimi Team, <em>Kimi K2: Open Agentic Intelligence</em>（arXiv:2507.20534）Figure 2</span>

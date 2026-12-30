@@ -25,7 +25,7 @@ export const metadata = frontierMetadata("ecommerce-overview");
 文中出现的英文缩写，文末有“术语速查”表；不关心技术细节的读者，可以只看每节的“一句话理解”和最后的小结。
 
 <figure className="my-6">
-  <img src="./ecommerce-overview-journey.png" alt="从一次购物看电商经营链路：用户在手机上搜索推荐、加购支付，商家接单，仓库库存与补货，干线运输与末端配送，最终售后评价与复购；平台算法在上方提供搜索推荐、广告、定价、营销、销量预测，数据反馈贯穿全链路" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./ecommerce-overview-journey.webp" alt="从一次购物看电商经营链路：用户在手机上搜索推荐、加购支付，商家接单，仓库库存与补货，干线运输与末端配送，最终售后评价与复购；平台算法在上方提供搜索推荐、广告、定价、营销、销量预测，数据反馈贯穿全链路" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：从一次购物看电商经营链路：用户侧的动作、平台算法的支撑、商家/供应链/库存/物流的执行，以及数据反馈如何驱动下一轮优化</span>
     <span className="figure-caption-source">图源：GPT-image-2 生成，本站整理提示词与结构</span>
@@ -50,7 +50,7 @@ export const metadata = frontierMetadata("ecommerce-overview");
 这张表是**责任划分**，不是数据流。真实系统里，预测会反过来影响定价和库存，履约能力会限制前端承诺的时效，营销会改变需求曲线，用户行为数据又会喂给搜索、推荐和广告<Cite n={[19,27,31,33]} />。读每个问题域时，最好同时问：它的上游输入是什么、下游决策是谁、评估指标和业务成本如何对齐。
 
 <figure className="my-6">
-  <img src="./ecommerce-overview-matrix.png" alt="电商业务全景信息图：四阶段（发现与决策、下单支付、履约交付、售后复购）× 三角色（用户、平台算法与运营、商家与供应链库存物流），下方是库存与物流状态带，以及商品物流、资金、数据反馈三条流和 GMV、费比、利润等核心指标" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./ecommerce-overview-matrix.webp" alt="电商业务全景信息图：四阶段（发现与决策、下单支付、履约交付、售后复购）× 三角色（用户、平台算法与运营、商家与供应链库存物流），下方是库存与物流状态带，以及商品物流、资金、数据反馈三条流和 GMV、费比、利润等核心指标" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：电商业务全景：四个购物阶段 × 三类角色，库存与物流状态贯穿其中；底部是商品/物流、资金、数据/反馈三条流和核心指标</span>
     <span className="figure-caption-source">图源：GPT-image-2 生成，本站整理提示词与结构</span>

@@ -14,7 +14,7 @@ export const metadata = paperMetadata(paper);
 这篇精读按「动机—方法—部署—实验—边界」展开，重点回答三个问题：两种意图为什么能在同一个算子下对齐、Direct 模式省掉的到底是什么计算、以及 60% 的真实机器人成功率说明了什么<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-2-training.png" alt="INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图，局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证/世界模型 rollout" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-training.webp" alt="INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图，局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证/世界模型 rollout" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：INTACT 的训练与提议生成：四个视觉任务共享视觉编码器；每个演示动作配两种意图——局部转移意图与未来目标意图；同一个 INTACT 预测器在两种意图上训练，部署时支持无搜索 Direct 模式与可选的局部验证 / 世界模型 rollout</span>
     <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 2</span>
@@ -238,7 +238,7 @@ Pure CEM 关闭动作算子，只测编码器—Forward 栈，宏平均 80.86%�
 - 部署端每次推理约 15–16 ms（RTX 5060），构成接近实时的闭环。
 
 <figure className="my-6">
-  <img src="./intact-fig8-clickbell.png" alt="ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./intact-fig8-clickbell.webp" alt="ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 4：ClickBell 真实机器人结果：LeWM 出现精度不足、选错手臂、错过目标三类失败；INTACT 在相同初始状态与视觉目标下成功按下铃铛；两者均为仿真训练后直接部署到未见真实场景</span>
     <span className="figure-caption-source">图源：Sun et al., <em>INTACT: Isomorphic Intent-to-Action Learning for Search-Free World Models</em>（arXiv:2607.26056）Figure 8</span>

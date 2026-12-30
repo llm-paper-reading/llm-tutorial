@@ -20,7 +20,7 @@ MSA 的立场是**保留精确 softmax、只裁剪感受野，并且让选择器
 论文原版的架构总览——左半 Index Branch 用单头轻量索引给全上下文 KV 块打分，右半 Main Branch 只在选中块上做精确注意力：
 
 <figure className="my-6">
-  <img src="./fig-1-msa-arch.png" alt="MSA 架构：左侧 Index Branch 用单 KV 头的轻量索引器对全上下文打分，为每个 query 与 GQA 组选出 k 个 KV 块（局部块强制包含）；右侧 Main Branch 只在选中块上做精确 softmax 注意力；训练时 KL 损失对齐索引分布与组平均主分支分布，索引分支梯度与主干分离" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-msa-arch.webp" alt="MSA 架构：左侧 Index Branch 用单 KV 头的轻量索引器对全上下文打分，为每个 query 与 GQA 组选出 k 个 KV 块（局部块强制包含）；右侧 Main Branch 只在选中块上做精确 softmax 注意力；训练时 KL 损失对齐索引分布与组平均主分支分布，索引分支梯度与主干分离" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：MSA 架构：左侧 Index Branch 用单 KV 头的轻量索引器对全上下文打分，为每个 query 与 GQA 组选出 k 个 KV 块（局部块强制包含）；右侧 Main Branch 只在选中块上做精确 softmax 注意力；训练时 KL 损失对齐索引分布与组平均主分支分布，索引分支梯度与主干分离</span>
     <span className="figure-caption-source">图源：MiniMax Team, <em>MiniMax Sparse Attention</em>（arXiv:2606.13392）Figure 1</span>
@@ -178,7 +178,7 @@ print(f"降为 {F_gqa/F_msa:.1f} 分之一 —— 1M 上下文、k=16 时这个�
 论文原版的长上下文基准图：
 
 <figure className="my-6">
-  <img src="./fig-5-benchmarks.png" alt="长上下文扩展结果：MSA-CPT 与全注意力基线在 HELMET 与 RULER 上的对比，各子任务分数接近，检索类子任务差异最大" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-5-benchmarks.webp" alt="长上下文扩展结果：MSA-CPT 与全注意力基线在 HELMET 与 RULER 上的对比，各子任务分数接近，检索类子任务差异最大" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：长上下文扩展结果：MSA-CPT 与全注意力基线在 HELMET 与 RULER 上的对比，各子任务分数接近，检索类子任务差异最大</span>
     <span className="figure-caption-source">图源：MiniMax Team, <em>MiniMax Sparse Attention</em>（arXiv:2606.13392)</span>

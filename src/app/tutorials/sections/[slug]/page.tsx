@@ -100,6 +100,8 @@ export default async function TutorialSectionPage({
           <img
             src={content.image.src}
             alt={content.image.alt}
+            loading="lazy"
+            decoding="async"
             className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800"
           />
           <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">

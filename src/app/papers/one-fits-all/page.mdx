@@ -58,7 +58,7 @@ NLP 和 CV 已经证明，一个在大规模数据上预训练的主干加上轻
 更关键的对照实验：把自注意力模块整体换成 PCA，token 相似度的分布形态基本不变<Cite n={1} />。于是论文提出，训练后的自注意力在做的事，与对输入模式做主成分分析密切相关。
 
 <figure className="my-6">
-  <img src="./fig-4-pca.png" alt="替换预训练权重比例的实验：随预训练权重比例与层数增加，深层 token 相似度升高、预测误差先降后升；用 PCA 替换注意力后相似度分布与预训练模型一致；不同随机比例下各层相似度直方图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-4-pca.webp" alt="替换预训练权重比例的实验：随预训练权重比例与层数增加，深层 token 相似度升高、预测误差先降后升；用 PCA 替换注意力后相似度分布与预训练模型一致；不同随机比例下各层相似度直方图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：替换实验：把预训练权重按比例换成随机初始化后，性能与层内 token 相似度同步变化；(b) 用 PCA 直接替换注意力，相似度分布仍与预训练模型一致，说明两者在做类似的主成分投影</span>
     <span className="figure-caption-source">图源：Zhou et al., <em>One Fits All</em>（arXiv:2302.11939）Figure 4</span>

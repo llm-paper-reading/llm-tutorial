@@ -20,7 +20,7 @@ export const metadata = paperMetadata(paper);
 这篇精读按「预训练—规模—理解/预测—规划—对齐—边界」展开，重点解释 JEPA 为什么在表征空间预测、V-JEPA 2-AC 如何把表征变成动作条件世界模型，以及 62 小时机器人数据为什么足够<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-1-overview.png" alt="V-JEPA 2 总览：用 100 万小时互联网视频与 100 万图像预训练视频编码器；分别接语言对齐、attentive probe 与机器人动作条件后训练，支持视频问答、动作分类/预测与机器人规划" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-overview.webp" alt="V-JEPA 2 总览：用 100 万小时互联网视频与 100 万图像预训练视频编码器；分别接语言对齐、attentive probe 与机器人动作条件后训练，支持视频问答、动作分类/预测与机器人规划" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：V-JEPA 2 总览：用 100 万小时互联网视频与 100 万图像预训练视频编码器；分别接语言对齐、attentive probe 与机器人动作条件后训练，支持视频问答、动作分类/预测与机器人规划</span>
     <span className="figure-caption-source">图源：Meta FAIR, <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（arXiv:2506.09985）Figure 1</span>
@@ -52,7 +52,7 @@ $$
 与图像 JEPA 相比，视频 JEPA 多了时间维度：模型不仅要理解「画面里有什么」，还要理解「接下来会发生什么」。V-JEPA 2 的编码器与预测器都是 ViT，视频被切成 $2\times16\times16$（T×H×W）的 tubelet；位置编码从绝对 sincos 换成 **3D-RoPE**，把特征维分成时间、高、宽三段分别做 1D 旋转。论文报告 3D-RoPE 对最大模型的训练稳定性很重要<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./vjepa2-fig2-training.png" alt="V-JEPA 2 的两阶段训练：左侧为视频掩码去噪预训练，编码器处理可见 token，预测器结合 mask token 回归 EMA 编码器的目标表征；右侧为冻结编码器后训练 V-JEPA 2-AC，以动作、末端状态与历史帧为条件自回归预测未来帧表征" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./vjepa2-fig2-training.webp" alt="V-JEPA 2 的两阶段训练：左侧为视频掩码去噪预训练，编码器处理可见 token，预测器结合 mask token 回归 EMA 编码器的目标表征；右侧为冻结编码器后训练 V-JEPA 2-AC，以动作、末端状态与历史帧为条件自回归预测未来帧表征" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：V-JEPA 2 的两阶段训练：左侧为视频掩码去噪预训练，编码器处理可见 token，预测器结合 mask token 回归 EMA 编码器的目标表征；右侧为冻结编码器后训练 V-JEPA 2-AC，以动作、末端状态与历史帧为条件自回归预测未来帧表征</span>
     <span className="figure-caption-source">图源：Meta FAIR, <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（arXiv:2506.09985）Figure 2</span>
@@ -143,7 +143,7 @@ $$
 rollout 项只反传一步循环，用来缓解自回归推理时的误差累积<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./vjepa2-fig6-ac-training.png" alt="V-JEPA 2-AC 的自回归训练：左侧 teacher forcing 损失用当前帧表征预测下一帧；右侧 rollout 损失把预测结果反馈为输入，训练多步预测；两者都通过冻结的帧编码器与时间因果注意力预测器计算 L1 损失" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./vjepa2-fig6-ac-training.webp" alt="V-JEPA 2-AC 的自回归训练：左侧 teacher forcing 损失用当前帧表征预测下一帧；右侧 rollout 损失把预测结果反馈为输入，训练多步预测；两者都通过冻结的帧编码器与时间因果注意力预测器计算 L1 损失" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：V-JEPA 2-AC 的自回归训练：左侧 teacher forcing 损失用当前帧表征预测下一帧；右侧 rollout 损失把预测结果反馈为输入，训练多步预测；两者都通过冻结的帧编码器与时间因果注意力预测器计算 L1 损失</span>
     <span className="figure-caption-source">图源：Meta FAIR, <em>V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning</em>（arXiv:2506.09985）Figure 6</span>

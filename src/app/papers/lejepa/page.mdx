@@ -142,7 +142,7 @@ $$
 这也是 SIGReg 能用 **1024 个方向、17 个积分节点、$[-5,5]$ 积分区间**就工作的原因；论文报告这些超参对最终线性探针影响很小，甚至 512 个方向也有竞争力<Cite n={1} />。SIGReg 的前向/反向复杂度是 $O(N)$（$N$ 为 batch size），在 V100 上 8192×512 的配置约 6.2 ms<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./lejepa-fig2-sigreg.png" alt="SIGReg 的构造：编码器把输入映射到 embedding；沿多个随机方向做一维投影；比较每个投影分布与标准正态的投影分布；用统计检验的统计量作为正则项，把高维分布推向各向同性高斯" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./lejepa-fig2-sigreg.webp" alt="SIGReg 的构造：编码器把输入映射到 embedding；沿多个随机方向做一维投影；比较每个投影分布与标准正态的投影分布；用统计检验的统计量作为正则项，把高维分布推向各向同性高斯" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：SIGReg 的构造：编码器把输入映射到 embedding；沿多个随机方向做一维投影；比较每个投影分布与标准正态的投影分布；用统计检验的统计量作为正则项，把高维分布推向各向同性高斯</span>
     <span className="figure-caption-source">图源：Balestriero &amp; LeCun, <em>LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics</em>（arXiv:2511.08544）Figure 2</span>

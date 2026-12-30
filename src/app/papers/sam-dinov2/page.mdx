@@ -313,7 +313,7 @@ DINOv2 不只在分类上强。论文在 12 个基准上评估，包括<Cite n={
 论文报告，DINOv2 在密集预测任务上接线性头即可取得有竞争力的结果，在检索任务上优势尤其明显<Cite n={2} />。这与自监督目标的性质一致：patch 级 iBOT 损失迫使模型保留局部信息，而全局 DINO 损失保证语义一致性。
 
 <figure className="my-6">
-  <img src="./fig-1-pca.png" alt="DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-pca.webp" alt="DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 4：DINOv2 特征的第一主成分可视化：同一物体在不同图像、姿态、背景与域之间的 patch 特征呈现一致的颜色分布，说明模型学到了跨图像的语义对应关系</span>
     <span className="figure-caption-source">图源：Oquab et al., <em>DINOv2: Learning Robust Visual Features without Supervision</em>（arXiv:2304.07193）Figure 1</span>

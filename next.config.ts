@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 import createMDX from "@next/mdx";
 
@@ -23,7 +24,13 @@ const nextConfig: NextConfig = {
 const withMDX = createMDX({
   options: {
     // Turbopack 需要可序列化配置:插件用字符串名而非导入的函数
-    remarkPlugins: [["remark-gfm"], ["remark-math"]],
+    remarkPlugins: [
+      ["remark-gfm"],
+      ["remark-math"],
+      // 给手写 <img> 补 loading="lazy" / decoding="async"；loader 用 require.resolve
+      // 解析插件路径，必须传绝对路径
+      [path.join(process.cwd(), "scripts/remark-mdx-lazy-images.mjs")],
+    ],
     // rehype-slug 给每个标题生成 id 锚点,供「本页目录」跳转
     // rehype-highlight 给 ```python 等代码块加语法高亮(highlight.js)
     rehypePlugins: [["rehype-slug"], ["rehype-katex", { strict: false }], ["rehype-highlight"]],

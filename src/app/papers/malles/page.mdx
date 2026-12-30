@@ -45,7 +45,7 @@ MALLES 的数据来自真实工业销售记录，覆盖 **119,252 名消费者�
 每条样本被构造成一个结构化 prompt，包含：竞争商品信息与价格、历史购买记录与成交价、市场购买趋势、评论评分、促销信息；输出是购买选择与购买数量<Cite n={1} />。商品信息里还包含图片嵌入，用于多模态对齐。
 
 <figure className="my-6">
-  <img src="./fig1-dataset.png" alt="MALLES 数据集构建流程：原始出货数据经过特征工程与画像构建，生成客户画像库、商品信息库、商品候选与历史成交商品，再组装成 prompt 模板和标准答案，形成真实经济消费者偏好反馈数据集" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig1-dataset.webp" alt="MALLES 数据集构建流程：原始出货数据经过特征工程与画像构建，生成客户画像库、商品信息库、商品候选与历史成交商品，再组装成 prompt 模板和标准答案，形成真实经济消费者偏好反馈数据集" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：MALLES 的数据构建：原始出货数据 → 客户画像 / 商品信息 / 候选商品 / 历史成交 → prompt 输入与标准答案输出，最终形成消费者偏好反馈数据集</span>
     <span className="figure-caption-source">图源：Wu, Liu & Deng, <em>MALLES: A Multi-agent LLMs-based Economic Sandbox with Consumer Preference Alignment</em>（arXiv:2603.17694）Figure 1</span>
