@@ -24,14 +24,6 @@ export const metadata = paperMetadata(paper);
 
 ## 二、方法：两阶段流水线
 
-<figure className="my-6">
-  <img src="./fig-1-rlhf-rlaif.webp" alt="RLHF 与 Constitutional AI（RLAIF）流程对比：上半部分 RLHF 用人工对有害 prompt 的响应做偏好标注训练偏好模型；下半部分 CAI 在监督阶段让模型自我批评并按宪法原则改写响应做 SFT，在 RL 阶段用 AI 按原则的偏好对比（RLAIF）替代人工标注训练偏好模型" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
-  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 1：RLHF 与 Constitutional AI（RLAIF）流程对比：上半部分 RLHF 用人工对有害 prompt 的响应做偏好标注训练偏好模型；下半部分 CAI 在监督阶段让模型自我批评并按宪法原则改写响应做 SFT，在 RL 阶段用 AI 按原则的偏好对比（RLAIF）替代人工标注训练偏好模型</span>
-    <span className="figure-caption-source">图源：Bai et al., <em>Constitutional AI: Harmlessness from AI Feedback</em>（arXiv:2212.08073）Figure 1</span>
-  </figcaption>
-</figure>
-
 **监督阶段（Critique → Revision → SFT）**<Cite n={1} />：用 helpful-only 模型回复有害 prompt（初始回复通常有毒），然后要求模型**按随机抽取的宪法原则批评自己的回复**，再依据批评改写；可多轮迭代、每轮换原则。全部完成后用最终改写做监督微调。这一阶段的目的是快速把模型的行为分布「搬到」目标附近——减少 RL 阶段的探索负担与训练时长。
 
 **RL 阶段（AI 偏好 → PM → RL）**<Cite n={1} />：完全模仿 RLHF 的结构，唯一的替换是人类标注 → **AI 按原则评判**：从 SFT 模型采样成对回复，让模型依据宪法（可选先生成一段 CoT 推理）判断哪个更好，用这批「AI 偏好」训练偏好模型 PM，再以 PM 为奖励做 RL。论文特别测试了带 CoT 的评判版（RL-CAI CoT）：裁判先想再判，质量与透明度都更高。
@@ -39,10 +31,10 @@ export const metadata = paperMetadata(paper);
 两阶段分工的表述值得记住：**第一阶段上分布，第二阶段做精修**——与 [DeepSeek-R1](/papers/deepseek-r1) 的冷启动 SFT + RL 同构，说明这是偏好优化的通用骨架。
 
 <figure className="my-6">
-  <img src="./fig-2-two-stage.webp" alt="Constitutional AI 两阶段训练流程详图：监督阶段（上）为响应生成、按原则批评、修订、监督学习；强化学习阶段（下）为从 SFT 模型采样成对响应、AI 按宪法原则做偏好对比、训练偏好模型、RLAIF 训练" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-two-stage.svg" alt="Constitutional AI 两阶段训练流程详图：监督阶段（上）为响应生成、按原则批评、修订、监督学习；强化学习阶段（下）为从 SFT 模型采样成对响应、AI 按宪法原则做偏好对比、训练偏好模型、RLAIF 训练" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 2：Constitutional AI 两阶段训练流程详图：监督阶段（上）为响应生成、按原则批评、修订、监督学习；强化学习阶段（下）为从 SFT 模型采样成对响应、AI 按宪法原则做偏好对比、训练偏好模型、RLAIF 训练</span>
-    <span className="figure-caption-source">图源：Bai et al., <em>Constitutional AI: Harmlessness from AI Feedback</em>（arXiv:2212.08073）Figure 1（两阶段分解）</span>
+    <span className="figure-caption-main">图 1：Constitutional AI 两阶段训练流程详图：监督阶段（上）为响应生成、按原则批评、修订、监督学习；强化学习阶段（下）为从 SFT 模型采样成对响应、AI 按宪法原则做偏好对比、训练偏好模型、RLAIF 训练</span>
+    <span className="figure-caption-source">图源：Bai et al., <em>Constitutional AI: Harmlessness from AI Feedback</em>（arXiv:2212.08073）Figure 1</span>
   </figcaption>
 </figure>
 
@@ -55,6 +47,14 @@ export const metadata = paperMetadata(paper);
 ## 四、结果：Pareto 前沿与「不回避」
 
 52B 模型的核心结果图（论文 Figure 2）横轴 helpfulness、纵轴 harmlessness 的 Elo 分数：用人类反馈训练的 Helpful 与 HH 模型呈现明显的取舍曲线；**RL-CAI 系列把前沿整体推向左上**——同等有用性下显著更无害，且带 CoT 的版本最好<Cite n={1} />。
+
+<figure className="my-6">
+  <img src="./fig-2-pareto.webp" alt="Constitutional AI 的 helpfulness–harmlessness Elo 分数对比：Pretrained Base、Constitutional SL、Helpful + Harmless、Helpful-Only、Standard RLHF 与 Constitutional RL（含 With Chain of Thought）的取舍曲线；RL-CAI 把前沿整体推向左上（更无害且更有用）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：Constitutional AI 的 helpfulness–harmlessness Elo 分数对比：Pretrained Base、Constitutional SL、Helpful + Harmless、Helpful-Only、Standard RLHF 与 Constitutional RL（含 With Chain of Thought）的取舍曲线；RL-CAI 把前沿整体推向左上（更无害且更有用）</span>
+    <span className="figure-caption-source">图源：Bai et al., <em>Constitutional AI: Harmlessness from AI Feedback</em>（arXiv:2212.08073）Figure 2</span>
+  </figcaption>
+</figure>
 
 行为层面的变化比分数更本质：评估者被指示「两者同样无害时偏好不回避的回复」，RL-CAI 学会了**正面解释拒绝理由**（"I can't help with that because…"），而不是 RLHF 模型的敷衍推脱。论文指出这还解锁了后续能力：无害模型不再「一拒绝就废掉整段对话」，自动化红队测试因此可扩展<Cite n={1} />。
 

@@ -316,7 +316,7 @@ Hopper 在 Grid 和 Thread Block 之间增加了一个可选层级：**Thread Bl
 下图对比了 A100 与 H100：A100 的 CTA 要经由 Global Memory 交换数据；H100 在 cluster 内直接通过 SM-to-SM network 访问对方的 SMEM<Cite n={9} />。FlashMLA 的 crossover 就是利用这个能力，让两个 CTA 共享反量化后的 KV。
 
 <figure className="my-6">
-  <img src="./hopper-cluster-dsm.jpg" alt="A100 与 H100 的 CTA 间数据交换对比：A100 的两个 Thread Block 通过 Global Memory 交换 SMEM 数据；H100 的两个 Thread Block 位于同一 Cluster 内，通过 SM to SM Network 直接访问对方的 SMEM" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./hopper-cluster-dsm.webp" alt="A100 与 H100 的 CTA 间数据交换对比：A100 的两个 Thread Block 通过 Global Memory 交换 SMEM 数据；H100 的两个 Thread Block 位于同一 Cluster 内，通过 SM to SM Network 直接访问对方的 SMEM" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 6：A100 与 H100 的 CTA 间数据交换：H100 的 Thread Block Cluster 内可以直接 SM-to-SM 访问对方的 shared memory，不必绕经 Global Memory。</span>
     <span className="figure-caption-source">图源：NVIDIA, <em>NVIDIA Hopper Architecture In-Depth</em>（NVIDIA Technical Blog, 2022）<Cite n={9} />。</span>

@@ -46,7 +46,7 @@ until 归属 c 不再变化(收敛)
 下面的经典示意图展示了「分配—更新」两步迭代：每个点按最近簇心着色（分配），簇心（黑色叉号）随后移到各组成员的均值位置（更新），几轮后簇心稳定、归属不再改变，算法收敛：
 
 <figure className="my-6">
-  <img src="./kmeans-algorithm.png" alt="K-means 迭代过程示意图：二维散点按最近簇心着色分成若干簇，黑色叉号标记簇心位置，展示分配与更新两步交替执行、簇心逐步移动到各簇均值位置直至收敛的多个迭代阶段" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./kmeans-algorithm.svg" alt="K-means 迭代过程示意图：二维散点按最近簇心着色分成若干簇，黑色叉号标记簇心位置，展示分配与更新两步交替执行、簇心逐步移动到各簇均值位置直至收敛的多个迭代阶段" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：K-means 迭代过程示意图：二维散点按最近簇心着色分成若干簇，黑色叉号标记簇心位置，展示分配与更新两步交替执行、簇心逐步移动到各簇均值位置直至收敛的多个迭代阶段</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>(arXiv:2310.11470)Figure 20</span>
@@ -161,7 +161,7 @@ K-means 对**初始簇心**敏感，随机初始化可能收敛到不同的局�
 初始化为什么这么关键？k-means++（以及它的可扩展版本 k-means||）的思路是：**让初始簇心彼此离得尽量远**，从源头避免「多个簇心挤在一堆、远处数据没人管」的坏起点。下面这张来自 Scalable K-Means++ 论文的图，展示了不同初始化轮数下最终聚类代价的对比 —— 好的初始化能用更少的迭代拿到更低的代价：
 
 <figure className="my-6">
-  <img src="./kmeans-pp-cost.png" alt="GaussMixture 数据集上不同初始化方法的聚类代价对比图：横轴为初始化轮数，纵轴为最终聚类代价，多条曲线分别代表随机初始化与 k-means++ 系列初始化，后者的代价随轮数增加更快下降到更低水平" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./kmeans-pp-cost.svg" alt="GaussMixture 数据集上不同初始化方法的聚类代价对比图：横轴为初始化轮数，纵轴为最终聚类代价，多条曲线分别代表随机初始化与 k-means++ 系列初始化，后者的代价随轮数增加更快下降到更低水平" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：GaussMixture 数据集上不同初始化方法的聚类代价对比图：横轴为初始化轮数，纵轴为最终聚类代价，多条曲线分别代表随机初始化与 k-means++ 系列初始化，后者的代价随轮数增加更快下降到更低水平</span>
     <span className="figure-caption-source">图源：Bahman Bahmani et al., <em>Scalable K-Means++</em>(arXiv:1203.6402)Figure 5.2</span>

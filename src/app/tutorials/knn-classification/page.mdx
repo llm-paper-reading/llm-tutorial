@@ -40,7 +40,7 @@ $$
 近邻的「投票方式」也有讲究：可以让 K 个邻居**等权投票**（uniform），也可以让**越近的邻居票越重**（距离倒数加权）。下图对比了两种权重下 3-NN 的预测函数 —— 距离加权时，离哪个样本越近，就越容易被它的标签主导：
 
 <figure className="my-6">
-  <img src="./knn-weights.png" alt="三张并排的图展示 3 近邻分类器的预测函数：左图为等权投票，中图和右图为不同距离加权方式，阶梯形的预测函数随权重定义变化，距离加权的边界对离群点更敏感" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./knn-weights.svg" alt="三张并排的图展示 3 近邻分类器的预测函数：左图为等权投票，中图和右图为不同距离加权方式，阶梯形的预测函数随权重定义变化，距离加权的边界对离群点更敏感" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：三张并排的图展示 3 近邻分类器的预测函数：左图为等权投票，中图和右图为不同距离加权方式，阶梯形的预测函数随权重定义变化，距离加权的边界对离群点更敏感</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>(arXiv:2310.11470)Figure 2</span>

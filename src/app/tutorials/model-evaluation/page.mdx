@@ -46,7 +46,7 @@ $$
 混淆矩阵的「混淆」之名正来自 Fawcett 的经典综述 *ROC Graphs: Notes and Practical Considerations for Researchers* —— 下图是论文中著名的「混淆矩阵举例」：一个把样本分成正（p）负（n）两类的分类器，预测对角线上是「确定」（correct），错的那两格才是评估真正要盯住的「混淆」（confusion）：
 
 <figure className="my-6">
-  <img src="./confusion-matrix.png" alt="混淆矩阵示意图：行为真实类别、列为预测类别组成的四格表，对角线两格是判对的真正例与真负例，标为正确，反对角线两格是判错的假正例与假负例，标为混淆，即需要重点关注的错误" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./confusion-matrix.svg" alt="混淆矩阵示意图：行为真实类别、列为预测类别组成的四格表，对角线两格是判对的真正例与真负例，标为正确，反对角线两格是判错的假正例与假负例，标为混淆，即需要重点关注的错误" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：混淆矩阵示意图：行为真实类别、列为预测类别组成的四格表，对角线两格是判对的真正例与真负例，标为正确，反对角线两格是判错的假正例与假负例，标为混淆，即需要重点关注的错误</span>
     <span className="figure-caption-source">图源：Tom Fawcett, <em>An introduction to ROC analysis</em>(Pattern Recognition Letters, 2006)Figure 1</span>
@@ -153,7 +153,7 @@ plt.show()
 Fawcett 论文中的下一张图展示了 ROC 空间里的**五个离散分类器**：点越靠左上角越好，落在对角线上的是随机猜测 —— 单点分类器在 ROC 空间里各占一点，把它们连起来正是 ROC 曲线的雏形：
 
 <figure className="my-6">
-  <img src="./roc-graph.png" alt="ROC 空间中五个离散分类器的散点图：横轴为假正例率，纵轴为真正例率，分类器 A 至 E 各占一点，点 C 位于对角线上代表随机猜测，其余点越靠近左上角分类器越优" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./roc-graph.svg" alt="ROC 空间中五个离散分类器的散点图：横轴为假正例率，纵轴为真正例率，分类器 A 至 E 各占一点，点 C 位于对角线上代表随机猜测，其余点越靠近左上角分类器越优" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：ROC 空间中五个离散分类器的散点图：横轴为假正例率，纵轴为真正例率，分类器 A 至 E 各占一点，点 C 位于对角线上代表随机猜测，其余点越靠近左上角分类器越优</span>
     <span className="figure-caption-source">图源：Tom Fawcett, <em>An introduction to ROC analysis</em>(Pattern Recognition Letters, 2006)Figure 2</span>

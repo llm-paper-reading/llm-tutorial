@@ -36,7 +36,7 @@ R1-Zero 的设计哲学是**把一切非必需约束拿掉**<Cite n={1} />：
 **数字线**：AIME 2024 的 pass@1 在训练曲线上从 15.6% 爬到 77.9%；同一训练步数轴上，平均响应长度从约 2,000 token 稳定增长到约 15,000+——模型学会**用更多思考时间换正确率**，这个趋势没有外部干预<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-1-aime.webp" alt="DeepSeek-R1-Zero 训练过程双图：左为 AIME 准确率随训练步数的曲线（pass@1 从 15.6% 升至 77.9%，cons@16 达 86.7%，虚线为人类参赛者平均水平）；右为训练集上的平均响应长度随步数稳定增长，从约 2000 token 升至约 15000 token 以上" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-aime.svg" alt="DeepSeek-R1-Zero 训练过程双图：左为 AIME 准确率随训练步数的曲线（pass@1 从 15.6% 升至 77.9%，cons@16 达 86.7%，虚线为人类参赛者平均水平）；右为训练集上的平均响应长度随步数稳定增长，从约 2000 token 升至约 15000 token 以上" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：DeepSeek-R1-Zero 训练过程双图：左为 AIME 准确率随训练步数的曲线（pass@1 从 15.6% 升至 77.9%，cons@16 达 86.7%，虚线为人类参赛者平均水平）；右为训练集上的平均响应长度随步数稳定增长，从约 2000 token 升至约 15000 token 以上</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning</em>（arXiv:2501.12948）Figure 1</span>
@@ -57,7 +57,7 @@ R1-Zero 的两个硬伤——可读性差、中英混杂（基座双语训练的
 4. **第二轮 RL**：推理数据继续用规则奖励，通用数据用 helpful + safety 奖励模型（helpful 只评最终总结、不干扰推理过程；safety 评全程），温度降到 0.7，偏好奖励只放最后 400 步。
 
 <figure className="my-6">
-  <img src="./fig-2-pipeline.webp" alt="DeepSeek-R1 多阶段训练管线：V3-Base 经冷启动长 CoT SFT 与推理 RL 得到 Dev-1；对推理提示采样、过滤、精修后构造 SFT 数据，混合非推理数据训练得 Dev-3；再经规则奖励 + 语言一致性与偏好奖励的第二轮 RL 得到最终 R1；右上支线为跳过冷启动的 R1-Zero" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-pipeline.svg" alt="DeepSeek-R1 多阶段训练管线：V3-Base 经冷启动长 CoT SFT 与推理 RL 得到 Dev-1；对推理提示采样、过滤、精修后构造 SFT 数据，混合非推理数据训练得 Dev-3；再经规则奖励 + 语言一致性与偏好奖励的第二轮 RL 得到最终 R1；右上支线为跳过冷启动的 R1-Zero" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：DeepSeek-R1 多阶段训练管线：V3-Base 经冷启动长 CoT SFT 与推理 RL 得到 Dev-1；对推理提示采样、过滤、精修后构造 SFT 数据，混合非推理数据训练得 Dev-3；再经规则奖励 + 语言一致性与偏好奖励的第二轮 RL 得到最终 R1；右上支线为跳过冷启动的 R1-Zero</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning</em>（arXiv:2501.12948）Figure 2</span>

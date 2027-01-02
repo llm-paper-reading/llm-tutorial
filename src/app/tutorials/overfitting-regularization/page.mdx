@@ -27,12 +27,12 @@ export const metadata = tutorialMetadata("overfitting-regularization");
 
 **关键现象：训练误差随复杂度单调下降，但测试误差先降后升 —— 这条 U 形曲线就是过拟合的指纹。**
 
-「太简单→欠拟合、太复杂→过拟合、中间有甜蜜点」是机器学习的普适图景。下面这张来自经典方法综述的三联图，正是三个阶段的教科书示意：左图线性模型欠拟合、中图适中、右图高阶模型过拟合（曲线为迁就每个训练点而剧烈扭曲）：
+「太简单→欠拟合、太复杂→过拟合、中间有甜蜜点」是机器学习的普适图景。下面这张来自经典方法综述的图用误差—复杂度曲线与偏差/方差四象限说明了这一点：蓝线训练误差随复杂度单调下降，橙线测试误差先降后升；虚线左侧为欠拟合（高偏差），右侧为过拟合（高方差）：
 
 <figure className="my-6">
-  <img src="./underfitting-overfitting.webp" alt="三张并排的小图对比欠拟合、恰到好处与过拟合：左图模型过于简单无法贴合数据分布为欠拟合，中图复杂度适中贴合主要趋势，右图模型过于复杂为穿过每个训练点而剧烈扭曲为过拟合" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./underfitting-overfitting.svg" alt="欠拟合与过拟合示意：上方误差—复杂度曲线中训练误差单调下降、测试误差先降后升，虚线分隔欠拟合（高偏差、低方差）与过拟合（低偏差、高方差）；下方四象限对比四种偏差/方差组合下的数据分布与误差圆" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 1：三张并排的小图对比欠拟合、恰到好处与过拟合：左图模型过于简单无法贴合数据分布为欠拟合，中图复杂度适中贴合主要趋势，右图模型过于复杂为穿过每个训练点而剧烈扭曲为过拟合</span>
+    <span className="figure-caption-main">图 1：欠拟合与过拟合示意：上方误差—复杂度曲线中训练误差单调下降、测试误差先降后升，虚线分隔欠拟合（高偏差、低方差）与过拟合（低偏差、高方差）；下方四象限对比四种偏差/方差组合下的数据分布与误差圆</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>(arXiv:2310.11470)Figure 5</span>
   </figcaption>
 </figure>
@@ -105,7 +105,7 @@ print(f"L2 正则权重最大绝对值: {np.abs(ridge_w).max():.1f}  (被显著�
 Dropout 的原始论文（JMLR 2014）用一张对比图直观展示了它的做法：上面是标准的全连接网络，下面是训练时随机丢掉一半神经元后的「瘦身版」网络 —— 每次前向都相当于在训练一个不同的子网络：
 
 <figure className="my-6">
-  <img src="./dropout-net.png" alt="上下两张全连接神经网络结构对比图：上图为标准网络所有神经元全连接，下图为应用 Dropout 后随机删除约一半神经元及与其相连的连接，得到更稀疏的子网络" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./dropout-net.svg" alt="上下两张全连接神经网络结构对比图：上图为标准网络所有神经元全连接，下图为应用 Dropout 后随机删除约一半神经元及与其相连的连接，得到更稀疏的子网络" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：上下两张全连接神经网络结构对比图：上图为标准网络所有神经元全连接，下图为应用 Dropout 后随机删除约一半神经元及与其相连的连接，得到更稀疏的子网络</span>
     <span className="figure-caption-source">图源：Nitish Srivastava et al., <em>Dropout: A Simple Way to Prevent Neural Networks from Overfitting</em>(JMLR, 2014)Figure 1</span>

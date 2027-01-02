@@ -98,7 +98,7 @@ RL 部分是这份报告最有传承价值的设计<Cite n={1} />：
 **TTFT 延迟**：1M 窗口如果代价是首 token 延迟爆炸就没有产品意义。Turbo 相对 7B 全注意力基线在不同长度上取得 1.4x–5.6x 的 TTFT 加速：
 
 <figure className="my-6">
-  <img src="./fig-3-ttft.webp" alt="Qwen2.5-Turbo 与 Qwen2.5-7B 的 TTFT 对比：两组柱状图显示 Turbo 在不同上下文长度下的首 token 延迟相对 7B 全注意力基线加速 1.4 到 5.6 倍，长度越长加速越明显" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-3-ttft.svg" alt="Qwen2.5-Turbo 与 Qwen2.5-7B 的 TTFT 对比：两组柱状图显示 Turbo 在不同上下文长度下的首 token 延迟相对 7B 全注意力基线加速 1.4 到 5.6 倍，长度越长加速越明显" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：Qwen2.5-Turbo 与 Qwen2.5-7B 的 TTFT 对比：两组柱状图显示 Turbo 在不同上下文长度下的首 token 延迟相对 7B 全注意力基线加速 1.4 到 5.6 倍，长度越长加速越明显</span>
     <span className="figure-caption-source">图源：Qwen Team, <em>Qwen2.5 Technical Report</em>（arXiv:2412.15115）Figure 3</span>

@@ -102,7 +102,7 @@ $$
 对预测任务，这等价于 TimeMixer 的多预测器集成；对分类、插补和异常检测，则把输出头换成对应的任务头。**同一个主干、不同任务头**，是它被称为「模式机」的原因<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig2-architecture.svg" alt="TimeMixer++ 框架：多尺度输入经下采样与通道混合投影后进入 L 个 MixerBlock；每个块先把多尺度序列转成多分辨率时间图像，用双轴注意力分解季节与趋势，再做多尺度混合与多分辨率混合，最后由各尺度的预测头集成输出" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig2-architecture.webp" alt="TimeMixer++ 框架：多尺度输入经下采样与通道混合投影后进入 L 个 MixerBlock；每个块先把多尺度序列转成多分辨率时间图像，用双轴注意力分解季节与趋势，再做多尺度混合与多分辨率混合，最后由各尺度的预测头集成输出" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：TimeMixer++ 的 MixerBlock：多分辨率时间成像 → 双轴注意力分解季节/趋势 → 跨尺度混合 → 跨分辨率混合；整个主干被多个任务头共享</span>
     <span className="figure-caption-source">图源：Wang et al., <em>TimeMixer++: A General Time Series Pattern Machine for Universal Predictive Analysis</em>（ICLR 2025，arXiv:2410.16032）Figure 2</span>

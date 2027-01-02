@@ -17,7 +17,7 @@ Agent 的能力不只取决于模型，还取决于它的 **execution harness**�
 Harness² 的答案是两层递归：**任务级 recursion** 在当前任务内改 execution harness；**harness 级 recursion** 把「怎么改 harness」的经验沉淀成 improvement harness，用于未来任务<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-3-pipeline.webp" alt="Harness² 流程：任务级 recursion 由 Agent Executor、Harness Editor、候选探测（invariant/domain harness）与 Harness Composer 组成；harness 级 recursion 由 Experience Reflector 反思并更新 Improvement Harness" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-3-pipeline.svg" alt="Harness² 流程：任务级 recursion 由 Agent Executor、Harness Editor、候选探测（invariant/domain harness）与 Harness Composer 组成；harness 级 recursion 由 Experience Reflector 反思并更新 Improvement Harness" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Harness² 流程：任务级 recursion 由 Agent Executor、Harness Editor、候选探测（invariant / domain harness）与 Harness Composer 组成；harness 级 recursion 由 Experience Reflector 反思并更新 Improvement Harness</span>
     <span className="figure-caption-source">图源：Xu et al., <em>Harness^2: Recursive Agent Harnessing for an Open World</em>（arXiv:2610.14224）Figure 3</span>

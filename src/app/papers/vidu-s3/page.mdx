@@ -24,7 +24,7 @@ Vidu S3 不是一个模型，而是一个家族：
 > 📌 前置：扩散 Transformer 的基础见 [DiT 与 Sora](/papers/dit-sora)，扩散采样的概率视角见 [DDPM](/papers/ddpm)。Vidu S3 的流式化建立在因果化与少步蒸馏之上，读的时候可以把它看成「DiT + 自回归 KV cache + 分布匹配蒸馏」的系统工程。
 
 <figure className="my-6">
-  <img src="./fig-1-overview.webp" alt="Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-overview.svg" alt="Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Vidu S3 总览：S3-Avatar 用语音、文本与视觉参考驱动角色动作、物体交互和换装；S3-Editing 对输入视频做服装、背景、主体替换与局部编辑；S3-Game 由 coding agent 写游戏代码，流式渲染器按风格参考输出可玩画面并转成立体视图</span>
     <span className="figure-caption-source">图源：Zhang et al., <em>Vidu S3: Real-Time Interaction, Editing, and Code-Driven Gaming</em>（arXiv:2612.05429）Figure 1</span>

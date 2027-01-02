@@ -34,7 +34,7 @@ export const metadata = paperMetadata(paper);
 ## 三、三步法：每步都有反直觉的细节
 
 <figure className="my-6">
-  <img src="./fig-2-three-steps.svg" alt="InstructGPT 三步法示意图：第一步 SFT，用标注员示范数据微调 GPT-3；第二步奖励模型训练，标注员对同一 prompt 的多个模型输出（A–D）排序，训练 RM 预测偏好；第三步 PPO 强化学习，用 RM 作为奖励函数微调 SFT 模型，并对每 token 施加对 SFT 模型的 KL 惩罚" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-three-steps.webp" alt="InstructGPT 三步法示意图：第一步 SFT，用标注员示范数据微调 GPT-3；第二步奖励模型训练，标注员对同一 prompt 的多个模型输出（A–D）排序，训练 RM 预测偏好；第三步 PPO 强化学习，用 RM 作为奖励函数微调 SFT 模型，并对每 token 施加对 SFT 模型的 KL 惩罚" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：InstructGPT 三步法示意图：第一步 SFT，用标注员示范数据微调 GPT-3；第二步奖励模型训练，标注员对同一 prompt 的多个模型输出（A–D）排序，训练 RM 预测偏好；第三步 PPO 强化学习，用 RM 作为奖励函数微调 SFT 模型，并对每 token 施加对 SFT 模型的 KL 惩罚</span>
     <span className="figure-caption-source">图源：Ouyang et al., <em>Training language models to follow instructions with human feedback</em>（arXiv:2203.02155）Figure 2</span>
@@ -63,7 +63,7 @@ $\gamma$ 那一项就是**对齐税的补法**：混入预训练分布的似然�
 **偏好**：主评测是标注员在 held-out 用户 prompt 上的盲测。175B InstructGPT 的输出被偏好于 175B GPT-3 **85±3%** 的时间；即使加了帮助跟随指令的 few-shot 前缀的 GPT-3，也被偏好 71±4%<Cite n={1} />。跨尺寸的对比更直观：
 
 <figure className="my-6">
-  <img src="./fig-1-winrate.png" alt="各模型相对 175B SFT 的胜率随模型尺寸变化：1.3B、6B、175B 三档上，PPO-ptx 与 PPO 均显著高于 GPT-3 基线（GPT 与 prompted GPT）；1.3B PPO-ptx 的胜率已超过 175B GPT-3 的水平" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-winrate.svg" alt="各模型相对 175B SFT 的胜率随模型尺寸变化：1.3B、6B、175B 三档上，PPO-ptx 与 PPO 均显著高于 GPT-3 基线（GPT 与 prompted GPT）；1.3B PPO-ptx 的胜率已超过 175B GPT-3 的水平" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：各模型相对 175B SFT 的胜率随模型尺寸变化：1.3B、6B、175B 三档上，PPO-ptx 与 PPO 均显著高于 GPT-3 基线（GPT 与 prompted GPT）；1.3B PPO-ptx 的胜率已超过 175B GPT-3 的水平</span>
     <span className="figure-caption-source">图源：Ouyang et al., <em>Training language models to follow instructions with human feedback</em>（arXiv:2203.02155）Figure 1</span>

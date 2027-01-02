@@ -42,7 +42,7 @@ $$
 - **SFT 的 on-policy 标注**：交互式标注平台(四层架构：交互层 UI、服务层编排模型命令与人工干预、平台层承载 Computer Use/Phone Use/Tool Use 场景、存储层记录轨迹)里，标注员对模型实时提议的动作「接受或改写」——改写即产生一次高价值的纠错样本，还带命令自动补全、VM 视频流、坐标可视化。
 
 <figure className="my-6">
-  <img src="./fig-3-data-flywheel.png" alt="UI-TARS-2 数据飞轮：CT（持续预训练）、SFT（监督微调）与 RL 三阶段循环，每轮 RL 输出经验证函数 V（s） 分流——高质量样本升入 SFT、低质量回收进 CT，数据与模型能力互相加速" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-3-data-flywheel.svg" alt="UI-TARS-2 数据飞轮：CT（持续预训练）、SFT（监督微调）与 RL 三阶段循环，每轮 RL 输出经验证函数 V（s） 分流——高质量样本升入 SFT、低质量回收进 CT，数据与模型能力互相加速" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：UI-TARS-2 数据飞轮：CT（持续预训练）、SFT（监督微调）与 RL 三阶段循环，每轮 RL 输出经验证函数 V（s） 分流——高质量样本升入 SFT、低质量回收进 CT，数据与模型能力互相加速</span>
     <span className="figure-caption-source">图源：ByteDance Seed Team, <em>UI-TARS-2 Technical Report</em>（arXiv:2509.02544）Figure 3</span>
@@ -64,9 +64,9 @@ $$
 基础设施是这套方法的真正门槛，论文 Figure 6<Cite n={1} />。核心三件：**异步服务化 rollout**（agent 框架与策略推理解耦）、**流式训练**（动态 rollout 池，完整轨迹凑够最小批量即开训，不完整轨迹保留到后续迭代——类似 Kimi-Researcher 的做法；GUI 轨迹动辄数分钟，等全员到齐会把 GPU 闲置）、**有状态环境**（跨工具调用保留执行状态）。支撑层：数千实例规模的 VM 平台(数千 QPS、VNC/RTC 监控、租约式生命周期)，浏览器沙箱每容器多实例 + 弹性调度 + 崩溃自动恢复 + 检查点，兼容 CDP/Playwright，GPU 加速截图；游戏环境重写了 Window timing API，支持时间加速与启动暂停——不改变游戏逻辑的前提下提高采样效率与可复现性。
 
 <figure className="my-6">
-  <img src="./fig-6-multiturn-rl.webp" alt="UI-TARS-2 多轮 RL 基础设施：异步服务化 rollout 与流式训练架构，agent 框架与策略推理解耦，动态 rollout 池中完整轨迹凑够最小批量即开训；左侧为数千实例 VM 平台与浏览器沙箱等有状态环境集群" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-6-multiturn-rl.svg" alt="UI-TARS-2 多轮 RL 基础设施：异步服务化 rollout 与流式训练架构，agent 框架与策略推理解耦，动态 rollout 池中完整轨迹凑够最小批量即开训" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 2：UI-TARS-2 多轮 RL 基础设施：异步服务化 rollout 与流式训练架构，agent 框架与策略推理解耦，动态 rollout 池中完整轨迹凑够最小批量即开训；左侧为数千实例 VM 平台与浏览器沙箱等有状态环境集群</span>
+    <span className="figure-caption-main">图 2：UI-TARS-2 多轮 RL 基础设施：异步服务化 rollout 与流式训练架构，agent 框架与策略推理解耦，动态 rollout 池中完整轨迹凑够最小批量即开训</span>
     <span className="figure-caption-source">图源：ByteDance Seed Team, <em>UI-TARS-2 Technical Report</em>（arXiv:2509.02544）Figure 6</span>
   </figcaption>
 </figure>
@@ -139,7 +139,7 @@ for l in [32, 64, 128, 512]:
 推理时扩展的形态出乎意料地朴素：**放大允许的交互步数**<Cite n={1} />。游戏基准上，性能曲线随步数预算「以近乎单调的阶梯状」持续上升，在超出原始预算数量级的步数上仍在涨分；基线模型曲线很快走平，说明它们无法把额外的交互预算转化为收益。OSWorld 上同样成立——值得注意的是，RL 训练明明在激励模型用更少的步骤完成任务，模型却仍能把更大的步数预算转化为更高的分数，而不是过拟合到「最短路径」策略。论文的解释：策略在跨过任务特定的阈值后继续解锁新的子目标，而不是原地打转。
 
 <figure className="my-6">
-  <img src="./fig-11-inference-scaling.webp" alt="UI-TARS-2 推理时扩展：游戏与 OSWorld 基准上，性能随允许交互步数预算放大近乎单调上升，UI-TARS-2 曲线持续爬升而基线模型很快走平——多出的交互预算被转化为新子目标的解锁" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-11-inference-scaling.svg" alt="UI-TARS-2 推理时扩展：游戏与 OSWorld 基准上，性能随允许交互步数预算放大近乎单调上升，UI-TARS-2 曲线持续爬升而基线模型很快走平——多出的交互预算被转化为新子目标的解锁" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：UI-TARS-2 推理时扩展：游戏与 OSWorld 基准上，性能随允许交互步数预算放大近乎单调上升，UI-TARS-2 曲线持续爬升而基线模型很快走平——多出的交互预算被转化为新子目标的解锁</span>
     <span className="figure-caption-source">图源：ByteDance Seed Team, <em>UI-TARS-2 Technical Report</em>（arXiv:2509.02544）Figure 11</span>

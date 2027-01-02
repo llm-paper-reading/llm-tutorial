@@ -18,7 +18,7 @@ export const metadata = paperMetadata(paper);
 这篇精读按「动机—方法—与 CLIP/LLM 路线的区别—实验—消融—边界」展开，重点解释为什么在嵌入空间预测比在 token 空间生成更省，以及这个路线目前还不能替代什么<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./vl-jepa-fig2-architecture.svg" alt="VL-JEPA 的架构与三类用法：左侧把视觉输入编码为视觉嵌入，预测器在文本查询条件下预测目标文本嵌入，损失在嵌入空间计算；右侧分别展示带选择性解码的生成、判别式 VQA 与分类、文本到视频检索" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./vl-jepa-fig2-architecture.webp" alt="VL-JEPA 的架构与三类用法：左侧把视觉输入编码为视觉嵌入，预测器在文本查询条件下预测目标文本嵌入，损失在嵌入空间计算；右侧分别展示带选择性解码的生成、判别式 VQA 与分类、文本到视频检索" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：VL-JEPA 的架构与三类用法：左侧把视觉输入编码为视觉嵌入，预测器在文本查询条件下预测目标文本嵌入，损失在嵌入空间计算；右侧分别展示带选择性解码的生成、判别式 VQA 与分类、文本到视频检索</span>
     <span className="figure-caption-source">图源：Chen et al., <em>VL-JEPA: Joint Embedding Predictive Architecture for Vision-language</em>（arXiv:2512.10942）Figure 2</span>
@@ -223,7 +223,7 @@ VL-JEPA_SFT 用 1.6B 参数在四个以视觉感知为主的 VQA 数据集上评
 在 0.5M 样本时两者还接近，之后 VL-JEPA 的曲线明显更陡；到 15M 样本时，CIDEr 约为基线的两倍，Top-5 高 **13.8** 点<Cite n={1} />。论文把这归因于两点：嵌入空间把多个合理答案压成一个连续模式，且主训练不需要跑重型文本解码器<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./vl-jepa-fig3-embedding-vs-token.svg" alt="嵌入预测与 token 预测的受控比较：左两图为视频描述 CIDEr 与视频分类 top-5 随训练样本数的变化，VL-JEPA 在相同视觉编码器、数据、batch 与迭代数下持续高于 token 预测 VLM；右两图对比可训练参数与推理耗时，VL-JEPA 用 0.5B 预测器替代 1B LLM，并把查询嵌入、编码器与预测器、文本解码拆开" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./vl-jepa-fig3-embedding-vs-token.webp" alt="嵌入预测与 token 预测的受控比较：左两图为视频描述 CIDEr 与视频分类 top-5 随训练样本数的变化，VL-JEPA 在相同视觉编码器、数据、batch 与迭代数下持续高于 token 预测 VLM；右两图对比可训练参数与推理耗时，VL-JEPA 用 0.5B 预测器替代 1B LLM，并把查询嵌入、编码器与预测器、文本解码拆开" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：嵌入预测与 token 预测的受控比较：左两图为视频描述 CIDEr 与视频分类 top-5 随训练样本数的变化，VL-JEPA 在相同视觉编码器、数据、batch 与迭代数下持续高于 token 预测 VLM；右两图对比可训练参数与推理耗时，VL-JEPA 用 0.5B 预测器替代 1B LLM，并把查询嵌入、编码器与预测器、文本解码拆开</span>
     <span className="figure-caption-source">图源：Chen et al., <em>VL-JEPA: Joint Embedding Predictive Architecture for Vision-language</em>（arXiv:2512.10942）Figure 3</span>
@@ -245,7 +245,7 @@ VL-JEPA_SFT 用 1.6B 参数在四个以视觉感知为主的 VQA 数据集上评
 在 2.0 Hz 到 0.01 Hz 的整个解码频率范围内，选择性解码都 Pareto 优于固定间隔的均匀解码；**0.35 Hz**（约 2.85 秒一次）的选择性解码即可匹配 **1 Hz** 均匀解码的 CIDEr，解码次数减少约 **2.85×**<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./vl-jepa-fig4-selective-decoding.svg" alt="选择性解码在 EgoExo4D 上的评测：左图用嵌入流聚类选择解码点，只在语义段中点调用解码器；右图显示在相同 CIDEr 下，选择性解码比固定间隔均匀解码需要更少解码操作，0.35 Hz 即可匹配 1 Hz 均匀解码" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./vl-jepa-fig4-selective-decoding.webp" alt="选择性解码在 EgoExo4D 上的评测：左图用嵌入流聚类选择解码点，只在语义段中点调用解码器；右图显示在相同 CIDEr 下，选择性解码比固定间隔均匀解码需要更少解码操作，0.35 Hz 即可匹配 1 Hz 均匀解码" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：选择性解码在 EgoExo4D 上的评测：左图用嵌入流聚类选择解码点，只在语义段中点调用解码器；右图显示在相同 CIDEr 下，选择性解码比固定间隔均匀解码需要更少解码操作，0.35 Hz 即可匹配 1 Hz 均匀解码</span>
     <span className="figure-caption-source">图源：Chen et al., <em>VL-JEPA: Joint Embedding Predictive Architecture for Vision-language</em>（arXiv:2512.10942）Figure 4</span>

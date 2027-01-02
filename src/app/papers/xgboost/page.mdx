@@ -77,7 +77,7 @@ $$
 $$
 
 <figure className="my-6">
-  <img src="./fig-1-ensemble.svg" alt="树集成模型：两棵回归树分别按年龄、是否每天使用电脑分裂，样本落到叶子后把叶子权重相加，得到最终预测" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-ensemble.webp" alt="树集成模型：两棵回归树分别按年龄、是否每天使用电脑分裂，样本落到叶子后把叶子权重相加，得到最终预测" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：树集成模型：给定样本的最终预测是各棵树预测之和；样本按树的分裂规则落到叶子，叶子权重相加得到输出</span>
     <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 1</span>
@@ -85,7 +85,7 @@ $$
 </figure>
 
 <figure className="my-6">
-  <img src="./fig-2-structure-score.svg" alt="结构分数计算：左侧列出每个样本的一阶与二阶梯度，右侧树把样本按叶子分组，叶子内梯度求和后代入结构分数公式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-structure-score.webp" alt="结构分数计算：左侧列出每个样本的一阶与二阶梯度，右侧树把样本按叶子分组，叶子内梯度求和后代入结构分数公式" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：结构分数计算：把每个样本的一阶/二阶梯度按叶子分组求和，代入式 (6) 即可比较不同树结构的好坏；$G_j$、$H_j$ 分别是叶子 $j$ 的梯度和与二阶梯度和</span>
     <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 2</span>
@@ -115,7 +115,7 @@ $$
 真实数据的稀疏来源有三类：缺失值、零值、one-hot 编码<Cite n={1} />。XGBoost 不需要插补或展开，而是让每个树节点学一个**默认方向**：当样本在某个特征上缺失时，就把它分配到默认的左或右分支<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-4-default-direction.svg" alt="带默认方向的树结构：样本在 age 或 gender 上缺失时，按节点学到的 default 方向进入左或右分支" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-4-default-direction.webp" alt="带默认方向的树结构：样本在 age 或 gender 上缺失时，按节点学到的 default 方向进入左或右分支" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：带默认方向的树结构：当样本在某个特征上缺失时，按节点学到的默认方向分配到左或右分支</span>
     <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 4</span>
@@ -139,7 +139,7 @@ $$
 算法之外，论文花了大量篇幅讲系统。核心数据结构是**列块**（column block）：把数据按列存成压缩稀疏列（CSC）格式，每个特征列预先排好序，分裂查找就变成对排序后列的线性扫描<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-6-block-structure.svg" alt="列块结构：把每个特征列预先排序后存成块，输入布局按列组织，分裂查找变成对排序后列的线性扫描" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-6-block-structure.webp" alt="列块结构：把每个特征列预先排序后存成块，输入布局按列组织，分裂查找变成对排序后列的线性扫描" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 5：列块结构：把每个特征列预先排序后存成块，分裂查找变成对排序后列的线性扫描</span>
     <span className="figure-caption-source">图源：Tianqi Chen &amp; Carlos Guestrin, <em>XGBoost: A Scalable Tree Boosting System</em>（KDD 2016）Figure 6</span>

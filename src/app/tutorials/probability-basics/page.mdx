@@ -97,7 +97,7 @@ print(f"模拟的方差: {rolls.var():.3f}(接近 2.92)")
 **正态分布**尤其重要——由**中心极限定理**，大量独立随机因素叠加会趋于正态，所以它无处不在。下面的图来自一篇 MCMC 教程：把 2 个、3 个均匀分布随机变量的**算术平均**的概率密度画出来——$N=2$ 还是折线（三角形），到 $N=3$ 就已经是光滑的钟形，而且比 $N=2$ 更高更窄（平均把方差压掉了 $1/N$）。均匀分布本身毫无「钟形」可言，但「求平均」这个操作会自动把任何分布磨成高斯：
 
 <figure className="my-6">
-  <img src="./mean-of-uniforms-clt.png" alt="两个与三个均匀分布随机变量算术平均的概率密度曲线：N=2 是三角形折线，N=3 已是光滑钟形且更窄更高，展示中心极限定理的收敛过程" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./mean-of-uniforms-clt.svg" alt="两个与三个均匀分布随机变量算术平均的概率密度曲线：N=2 是三角形折线，N=3 已是光滑钟形且更窄更高，展示中心极限定理的收敛过程" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：两个与三个均匀分布随机变量算术平均的概率密度曲线：N=2 是三角形折线，N=3 已是光滑钟形且更窄更高，展示中心极限定理的收敛过程</span>
     <span className="figure-caption-source">图源：Berg, <em>Introduction to Markov Chain Monte Carlo Simulations and their Statistical Analysis</em>(arXiv:cond-mat/0410490)Figure 3（按原始 EPS 矢量数据重绘）</span>

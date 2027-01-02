@@ -131,7 +131,7 @@ plt.show()
 Breiman 在随机森林原始论文里，把集成效果归结为两个量：**单棵树的强度（strength）**与**树与树之间的相关性（correlation）** —— 强度越高泛化误差上限越低，相关性越高误差上限越大<Cite n={2} />。下图就是论文中的经典分析：左图展示误差上限如何随强度与相关系数变化，右图是在 **sonar 二分类数据**上，随机森林的测试误差与袋外（OOB）误差随「每次分裂可选特征数」变化的曲线：
 
 <figure className="my-6">
-  <img src="./random-forest-strength-correlation.png" alt="左右两张分析图：左图为随机森林泛化误差上限随单棵树强度与树间相关系数变化的曲面关系；右图为 sonar 二分类数据上，森林测试误差与袋外误差随每次分裂所用特征数变化的曲线，误差随特征数增加先降后升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./random-forest-strength-correlation.webp" alt="左右两张分析图：左图为随机森林泛化误差上限随单棵树强度与树间相关系数变化的曲面关系；右图为 sonar 二分类数据上，森林测试误差与袋外误差随每次分裂所用特征数变化的曲线，误差随特征数增加先降后升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：左右两张分析图：左图为随机森林泛化误差上限随单棵树强度与树间相关系数变化的曲面关系；右图为 sonar 二分类数据上，森林测试误差与袋外误差随每次分裂所用特征数变化的曲线，误差随特征数增加先降后升</span>
     <span className="figure-caption-source">图源：Leo Breiman, <em>Random Forests</em>(Machine Learning, 2001)Figure 1</span>

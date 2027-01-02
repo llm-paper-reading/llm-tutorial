@@ -69,7 +69,7 @@ $$
 $$
 
 <figure className="my-6">
-  <img src="./fig-2-tree-attention.svg" alt="Medusa 树状注意力读图：左为候选树，Head 1 的 top-2 It/I 与 Head 2 的 top-3 is/'/the 组成 6 条候选路径；右为树状 attention mask，每行是 query、每列是 key，勾号表示可注意，每个节点只能看到自己和祖先节点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-tree-attention.webp" alt="Medusa 树状注意力读图：左为候选树，Head 1 的 top-2 It/I 与 Head 2 的 top-3 is/'/the 组成 6 条候选路径；右为树状 attention mask，每行是 query、每列是 key，勾号表示可注意，每个节点只能看到自己和祖先节点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：Tree Attention 读图：左为候选树（Head 1 top-2 × Head 2 top-3 = 6 条路径）；右为树状 mask，行是 query、列是 key，✓ 表示可注意。每个节点只能看到自己和祖先，不能跨分支；不同分支的同名 token 是独立节点。图中只画树节点关系，所有节点仍可 attend 已确认前缀的 KV。</span>
     <span className="figure-caption-source">图源：Cai et al., <em>Medusa</em>（arXiv:2401.10774）Figure 2</span>

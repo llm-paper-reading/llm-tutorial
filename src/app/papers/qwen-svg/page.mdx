@@ -16,7 +16,7 @@ Qwen-SVG 的出发点是：**能不能用「可执行代码」作为三种模态
 > 📌 前置：像素扩散与 DiT 路线见 [DiT 与 Sora](/papers/dit-sora)，多模态模型的另一条统一路线见 [Qwen3-VL](/papers/qwen3-vl)。前者把图像压进 latent 再扩散，后者把视觉 token 接进语言模型；Qwen-SVG 则试图让三种模态都说同一种「代码语言」。
 
 <figure className="my-6">
-  <img src="./fig-1-unified-code.webp" alt="Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物和照片级场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-unified-code.svg" alt="Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物和照片级场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Qwen-SVG 的统一代码生成：CodeLanguage 把英文诗排成可编辑文字、把中文对联画成字形轮廓；CodeImage 用路径与渐变生成静物与场景；CodeVideo 用关键帧控制运动；CodeAudio 用 MDCT 系数、增益与频带能量表示语音、音效和音乐；最后一组展示视频与音频在同一份代码文档中的联合生成</span>
     <span className="figure-caption-source">图源：Qwen-Image Team, <em>Qwen-SVG: Unified Vision-Language-Audio Generation via Pure Code Representation</em>（arXiv:2612.15631）Figure 1</span>

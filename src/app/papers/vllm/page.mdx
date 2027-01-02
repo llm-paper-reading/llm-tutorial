@@ -18,10 +18,10 @@ export const metadata = paperMetadata(paper);
 但 batch 上限由显存决定。以 13B 模型在 A100 40GB 为例：权重占 65%（常驻），KV cache 只有约 30% 的空间，随请求动态增减<Cite n={1} />。这 30% 怎么用，直接决定能并发多少请求：
 
 <figure className="my-6">
-  <img src="./fig-3-waste.svg" alt="现有 LLM 服务系统的 KV cache 显存浪费构成：按最大长度预分配的连续空间里，实际存储 token 状态的部分（Token states）只占 20.4%–38.2%，其余为预留（Reservation）、内部碎片（Internal frag.）与外部碎片（External frag.）；vLLM 的分页管理将有效占比提升到 96% 以上" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-3-waste.svg" alt="现有 LLM 服务系统的 KV cache 内存布局：请求 A 与请求 B 按最大长度预分配连续空间；除已用于 token 状态的槽位外，还存在预留（reserved）、内部碎片（internal fragmentation）与外部碎片（external fragmentation）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 1：现有 LLM 服务系统的 KV cache 显存浪费构成：按最大长度预分配的连续空间里，实际存储 token 状态的部分（Token states）只占 20.4%–38.2%，其余为预留（Reservation）、内部碎片（Internal frag.）与外部碎片（External frag.）；vLLM 的分页管理将有效占比提升到 96% 以上</span>
-    <span className="figure-caption-source">图源：Kwon et al., <em>Efficient Memory Management for Large Language Model Serving with PagedAttention</em>（arXiv:2309.06180）Figure 2–3</span>
+    <span className="figure-caption-main">图 1：现有 LLM 服务系统的 KV cache 内存布局：请求 A 与请求 B 按最大长度预分配连续空间；除已用于 token 状态的槽位外，还存在预留（reserved）、内部碎片（internal fragmentation）与外部碎片（external fragmentation）</span>
+    <span className="figure-caption-source">图源：Kwon et al., <em>Efficient Memory Management for Large Language Model Serving with PagedAttention</em>（arXiv:2309.06180）Figure 3</span>
   </figcaption>
 </figure>
 
@@ -57,7 +57,7 @@ export const metadata = paperMetadata(paper);
   <img src="./fig-9-sharing.svg" alt="并行采样的 KV cache 块共享示意：两个输出序列共享同一 prompt 的逻辑块（映射到相同物理块 7 与 1，引用计数为 2）；生成阶段需要写入最后一个逻辑块时触发 copy-on-write，为其中一个序列分配新的物理块并复制内容，此后各自独立增长" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：并行采样的 KV cache 块共享示意：两个输出序列共享同一 prompt 的逻辑块（映射到相同物理块 7 与 1，引用计数为 2）；生成阶段需要写入最后一个逻辑块时触发 copy-on-write，为其中一个序列分配新的物理块并复制内容，此后各自独立增长</span>
-    <span className="figure-caption-source">图源：Kwon et al., <em>Efficient Memory Management for Large Language Model Serving with PagedAttention</em>（arXiv:2309.06180）Figure 8–9</span>
+    <span className="figure-caption-source">图源：Kwon et al., <em>Efficient Memory Management for Large Language Model Serving with PagedAttention</em>（arXiv:2309.06180）Figure 8</span>
   </figcaption>
 </figure>
 

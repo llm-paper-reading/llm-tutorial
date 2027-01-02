@@ -30,7 +30,7 @@ $$
 「怎么表示一封邮件」其实有多种建模方式，**多项式事件模型**（multinomial：用词频）和**伯努利事件模型**（multi-variate Bernoulli：用词出现与否）是文本分类里最经典的两种。McCallum & Nigam 1998 年的论文系统对比了这两种事件模型 —— 下图是它们在不同词汇表大小下的分类准确率：两种模型各有胜负，且都随词典规模变化：
 
 <figure className="my-6">
-  <img src="./event-models.png" alt="两条曲线对比多项式朴素贝叶斯与多变量伯努利朴素贝叶斯在 20 个新闻组数据集上的分类准确率，横轴为词汇表大小，两种模型的准确率均随词典规模先升后稳，曲线互有交叉" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./event-models.webp" alt="两条曲线对比多项式朴素贝叶斯与多变量伯努利朴素贝叶斯在 20 个新闻组数据集上的分类准确率，横轴为词汇表大小，两种模型的准确率均随词典规模先升后稳，曲线互有交叉" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：两条曲线对比多项式朴素贝叶斯与多变量伯努利朴素贝叶斯在 20 个新闻组数据集上的分类准确率，横轴为词汇表大小，两种模型的准确率均随词典规模先升后稳，曲线互有交叉</span>
     <span className="figure-caption-source">图源：Andrew McCallum &amp; Kamal Nigam, <em>A Comparison of Event Models for Naive Bayes Text Classification</em>(AAAI-98 Workshop, 1998)Figure 1</span>

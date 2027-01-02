@@ -36,7 +36,7 @@ $$
 - **$\eta$ 太大**（如 1.05）：每步都「冲过头」，反而越走越远 —— **发散**！
 
 <figure className="my-6">
-  <img src="./sgd-fluctuation.png" alt="SGD 与全批量梯度下降的等高线示意：SGD（红色实线）带噪声地绕最优点波动，全批量 GD（白色实线）平滑直奔最优点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./sgd-fluctuation.webp" alt="SGD 与全批量梯度下降的等高线示意：SGD（红色实线）带噪声地绕最优点波动，全批量 GD（白色实线）平滑直奔最优点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：SGD 与全批量梯度下降的等高线示意：SGD（红色实线）带噪声地绕最优点波动，全批量 GD（白色实线）平滑直奔最优点</span>
     <span className="figure-caption-source">图源：Ruder, <em>An Overview of Gradient Descent Optimization Algorithms</em>(arXiv:1609.04747)Figure 1（源自 Wikipedia）</span>
@@ -82,7 +82,7 @@ print(f"\\n最终学到 w = {w:.4f}(真实值为 2)")
 深度学习实际用的是 SGD/Adam 及其变体。下图对比了六种优化器（SGD、Momentum、NAG、Adagrad、Adadelta、Adam）在同一损失等高线上的下降路径——可以看到动量类方法「冲过」谷底再荡回来，自适应方法（Adam 等）则各有各的走法：
 
 <figure className="my-6">
-  <img src="./optimizer-contours.png" alt="六种优化器（SGD、Momentum、NAG、Adagrad、Adadelta、RMSprop）在损失等高线图上的下降轨迹对比" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./optimizer-contours.webp" alt="六种优化器（SGD、Momentum、NAG、Adagrad、Adadelta、RMSprop）在损失等高线图上的下降轨迹对比" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：六种优化器（SGD、Momentum、NAG、Adagrad、Adadelta、RMSprop）在损失等高线图上的下降轨迹对比</span>
     <span className="figure-caption-source">图源：Ruder, <em>An Overview of Gradient Descent Optimization Algorithms</em>(arXiv:1609.04747)Figure 4a（源自 Alec Radford）</span>

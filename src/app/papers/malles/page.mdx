@@ -45,7 +45,7 @@ MALLES 的数据来自真实工业销售记录，覆盖 **119,252 名消费者�
 每条样本被构造成一个结构化 prompt，包含：竞争商品信息与价格、历史购买记录与成交价、市场购买趋势、评论评分、促销信息；输出是购买选择与购买数量<Cite n={1} />。商品信息里还包含图片嵌入，用于多模态对齐。
 
 <figure className="my-6">
-  <img src="./fig1-dataset.webp" alt="MALLES 数据集构建流程：原始出货数据经过特征工程与画像构建，生成客户画像库、商品信息库、商品候选与历史成交商品，再组装成 prompt 模板和标准答案，形成真实经济消费者偏好反馈数据集" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig1-dataset.svg" alt="MALLES 数据集构建流程：原始出货数据经过特征工程与画像构建，生成客户画像库、商品信息库、商品候选与历史成交商品，再组装成 prompt 模板和标准答案，形成真实经济消费者偏好反馈数据集" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：MALLES 的数据构建：原始出货数据 → 客户画像 / 商品信息 / 候选商品 / 历史成交 → prompt 输入与标准答案输出，最终形成消费者偏好反馈数据集</span>
     <span className="figure-caption-source">图源：Wu, Liu & Deng, <em>MALLES: A Multi-agent LLMs-based Economic Sandbox with Consumer Preference Alignment</em>（arXiv:2603.17694）Figure 1</span>
@@ -103,7 +103,7 @@ $$
 若利润率、库存成本、销量分布等关键指标偏离历史模式超过阈值 $\delta$，反馈信号会触发上层目标、风格参数或价格约束的再调整<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig2-simulation.png" alt="MALLES 仿真主流程：真实经济消费者偏好反馈数据集划分训练集与测试集，基础模型微调后依次经过平均场评估与多模型讨论，最终用于评估" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig2-simulation.svg" alt="MALLES 仿真主流程：真实经济消费者偏好反馈数据集划分训练集与测试集，基础模型微调后依次经过平均场评估与多模型讨论，最终用于评估" className="mx-auto h-auto w-full max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：MALLES 仿真主流程：训练集微调基础模型，测试集分别做直接评估、平均场评估与多模型讨论评估</span>
     <span className="figure-caption-source">图源：Wu, Liu & Deng, <em>MALLES: A Multi-agent LLMs-based Economic Sandbox with Consumer Preference Alignment</em>（arXiv:2603.17694）Figure 2</span>

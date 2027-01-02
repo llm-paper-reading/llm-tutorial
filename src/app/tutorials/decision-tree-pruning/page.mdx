@@ -75,7 +75,7 @@ $\alpha_{\mathrm{eff}}$ 越小，说明这棵子树带来的误差下降越少�
 `DecisionTreeClassifier.cost_complexity_pruning_path` 会直接返回这条路径上的有效 alpha 与对应的叶子总不纯度<Cite n={[1,3]} />。图 1 是示例数据上的结果：
 
 <figure className="my-6">
-  <img src="./fig-1-impurity-alpha.png" alt="剪枝路径：横轴是有效 alpha，纵轴是叶子总不纯度；随着 alpha 增大，更多子树被剪掉，叶子总不纯度呈阶梯式上升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-impurity-alpha.webp" alt="剪枝路径：横轴是有效 alpha，纵轴是叶子总不纯度；随着 alpha 增大，更多子树被剪掉，叶子总不纯度呈阶梯式上升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：剪枝路径：随着有效 alpha 增大，更多子树被剪掉，叶子总不纯度阶梯式上升。图中去掉了最后一个 alpha（它会把树剪到只剩一个节点）。</span>
     <span className="figure-caption-source">图源：本站根据 scikit-learn developers, <em>Post pruning decision trees with cost complexity pruning</em> 的示例代码复现；BSD-3-Clause 许可。</span>
@@ -94,7 +94,7 @@ $\alpha_{\mathrm{eff}}$ 越小，说明这棵子树带来的误差下降越少�
 把上面的路径展开，对每个 alpha 重新训练一棵树，就得到节点数、深度与准确率随 alpha 的变化。图 2 先看结构：
 
 <figure className="my-6">
-  <img src="./fig-2-nodes-depth-alpha.png" alt="节点数与深度随 alpha 的变化：上图为节点数，下图为最大深度；alpha 越大，节点数和深度阶梯式下降" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-nodes-depth-alpha.webp" alt="节点数与深度随 alpha 的变化：上图为节点数，下图为最大深度；alpha 越大，节点数和深度阶梯式下降" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：节点数与最大深度随 alpha 的变化：alpha 越大，被剪掉的子树越多，节点数与深度阶梯式下降。</span>
     <span className="figure-caption-source">图源：本站根据 scikit-learn <em>Post pruning decision trees with cost complexity pruning</em> 示例代码复现；BSD-3-Clause 许可。</span>
@@ -104,7 +104,7 @@ $\alpha_{\mathrm{eff}}$ 越小，说明这棵子树带来的误差下降越少�
 再把同一批树放到训练集与测试集上评分，就得到图 3：
 
 <figure className="my-6">
-  <img src="./fig-3-accuracy-alpha.png" alt="训练与测试准确率随 alpha 的变化：训练准确率随 alpha 增大持续下降，测试准确率先升后降，黑圈标出测试准确率最高的点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-3-accuracy-alpha.webp" alt="训练与测试准确率随 alpha 的变化：训练准确率随 alpha 增大持续下降，测试准确率先升后降，黑圈标出测试准确率最高的点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：训练与测试准确率随 alpha 的变化：训练准确率持续下降，测试准确率先升后降；黑圈标出这组划分上测试准确率最高的点（alpha≈0.0114，9 个节点，测试 93.7%）。</span>
     <span className="figure-caption-source">图源：本站根据 scikit-learn <em>Post pruning decision trees with cost complexity pruning</em> 示例代码复现；BSD-3-Clause 许可。</span>
@@ -170,7 +170,7 @@ alpha 是超参数，应该只在训练集内部选。标准流程是：
 图 4 是对训练集做 5 折交叉验证的结果：
 
 <figure className="my-6">
-  <img src="./fig-4-cv-alpha.png" alt="5 折交叉验证准确率随 alpha 的变化：误差棒表示各折之间的标准差，黑圈标出交叉验证平均准确率最高的 alpha" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-4-cv-alpha.webp" alt="5 折交叉验证准确率随 alpha 的变化：误差棒表示各折之间的标准差，黑圈标出交叉验证平均准确率最高的 alpha" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 4：5 折交叉验证准确率随 alpha 的变化：误差棒为各折标准差，黑圈标出平均验证准确率最高的点（alpha≈0.0190，7 个节点，CV 92.7%）。</span>
     <span className="figure-caption-source">图源：本站根据 scikit-learn 示例数据复现，交叉验证部分为本站补充；BSD-3-Clause 许可。</span>

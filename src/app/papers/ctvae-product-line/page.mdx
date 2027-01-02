@@ -26,7 +26,7 @@ export const metadata = paperMetadata(paper);
 论文的切入点是：**不要预测“某个消费者买不买”，而是学习“在给定产品属性下，消费者属性服从什么分布”。** 如果能生成这个条件分布，就可以比较不同设计下的人群结构，推断蚕食风险和目标 segment<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig1-framework.svg" alt="CTVAE 决策支持框架：上半部分是历史扫描面板数据，包含产品属性表和消费者人口统计/购买场景分布；下半部分是产品线延伸模拟，给定新产品属性，经条件表格 VAE 生成合成消费者画像与场景分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig1-framework.webp" alt="CTVAE 决策支持框架：上半部分是历史扫描面板数据，包含产品属性表和消费者人口统计/购买场景分布；下半部分是产品线延伸模拟，给定新产品属性，经条件表格 VAE 生成合成消费者画像与场景分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：框架：从历史购买数据学习产品属性与消费者特征的联合分布，再对假设的新产品属性做条件生成，得到模拟的人群与购买场景分布</span>
     <span className="figure-caption-source">图源：Li & Ishigaki, <em>What-If Decision Support for Product Line Extension Using Conditional Deep Generative Models</em>, Fig. 1（arXiv:2511.11646）</span>
@@ -69,7 +69,7 @@ $$
 其中先验设为 $p(z\mid x_c)=\mathcal N(\mu,\sigma^2I)$。编码器输入 $r_s\oplus r_c$（mode-specific normalization 后的消费者与产品特征），经过 256→128 两层全连接得到潜变量 $z$；解码器再把 $z\oplus r_c$ 映射回消费者属性<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig2-ctvae.svg" alt="CTVAE 架构：输入数据分成消费者属性 x_s 和产品属性 x_c，经 mode-specific normalization 得到 r_s 与 r_c；编码器拼接后经 h1、h2 得到潜变量 z；解码器把 z 与 r_c 拼接，经 h2、h1 生成合成样本，再做 inverse mode-specific normalization" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig2-ctvae.webp" alt="CTVAE 架构：输入数据分成消费者属性 x_s 和产品属性 x_c，经 mode-specific normalization 得到 r_s 与 r_c；编码器拼接后经 h1、h2 得到潜变量 z；解码器把 z 与 r_c 拼接，经 h2、h1 生成合成样本，再做 inverse mode-specific normalization" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：CTVAE 的编码器—解码器结构：产品属性作为条件一路送入编码器和解码器，潜变量只负责消费者属性的剩余变异</span>
     <span className="figure-caption-source">图源：Li & Ishigaki, <em>What-If Decision Support for Product Line Extension Using Conditional Deep Generative Models</em>, Fig. 2（arXiv:2511.11646）</span>
@@ -128,7 +128,7 @@ CTVAE 在四个潜变量维度配置（64/128/256/512）下都优于两个基线
 用 CTVAE 做反事实：把 A2 的容器、容量、卡路里改成 A1 的属性（A2→A1），生成的有孩家庭比例升到 **0.63**，无孩降到 **0.37**；反过来 A1→A2 得到 0.58/0.42，向 A2 的观测分布移动，但没有完全到位<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig3-container.svg" alt="容器与卡路里案例：A1（500mL 塑料瓶、36 kcal）与 A2（350mL 易拉罐、0 kcal）的观测和条件生成分布；A2→A1 的有孩家庭比例升到 0.63，A1→A2 降到 0.58，说明设计属性变化会系统性地移动人群结构" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig3-container.webp" alt="容器与卡路里案例：A1（500mL 塑料瓶、36 kcal）与 A2（350mL 易拉罐、0 kcal）的观测和条件生成分布；A2→A1 的有孩家庭比例升到 0.63，A1→A2 降到 0.58，说明设计属性变化会系统性地移动人群结构" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：容器/卡路里反事实：把 A2 改成 A1 的容器与容量后，合成数据中“有孩家庭”占比从 0.47 升到 0.63，方向与“大瓶装更家庭化”的直觉一致</span>
     <span className="figure-caption-source">图源：Li & Ishigaki, <em>What-If Decision Support for Product Line Extension Using Conditional Deep Generative Models</em>, Fig. 3（arXiv:2511.11646）</span>
@@ -142,7 +142,7 @@ CTVAE 在四个潜变量维度配置（64/128/256/512）下都优于两个基线
 B1（无糖、0 kcal、2,339 条购买记录）和 B2（柠檬味、38 kcal、1,079 条记录）的购买季节分布不同：B1 夏季集中，B2 相对平稳。用 CTVAE 做 B2→B1 / B1→B2 的条件生成，合成分布能复现这两种季节性模式<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig4-flavor.svg" alt="口味与购买季节案例：B1（无糖 0 kcal）夏季购买集中，B2（柠檬味 38 kcal）季节分布更平；中间四张表给出配料与卡路里条件，下方两张图对比观测与合成的季节分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig4-flavor.webp" alt="口味与购买季节案例：B1（无糖 0 kcal）夏季购买集中，B2（柠檬味 38 kcal）季节分布更平；中间四张表给出配料与卡路里条件，下方两张图对比观测与合成的季节分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 4：口味反事实：B1 的夏季集中与 B2 的平稳季节分布都被条件生成复现，说明模型学到了配料/卡路里与消费场景的关联</span>
     <span className="figure-caption-source">图源：Li & Ishigaki, <em>What-If Decision Support for Product Line Extension Using Conditional Deep Generative Models</em>, Fig. 4（arXiv:2511.11646）</span>
@@ -157,7 +157,7 @@ B1（无糖、0 kcal、2,339 条购买记录）和 B2（柠檬味、38 kcal、1,
 - **产品 D：加入苹果醋口味**（708 条购买记录）。合成数据显示“自己喝”下降约 11 个百分点，“和家人朋友一起”上升约 13 个百分点，说明口味变化会改变消费场景。
 
 <figure className="my-6">
-  <img src="./fig6-flavor-d.svg" alt="产品 D 加入苹果醋口味后的购买场景模拟：观测数据中自己喝约 0.56、和家人朋友一起约 0.27；合成数据中自己喝降到约 0.45、和家人朋友一起升到约 0.40" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig6-flavor-d.webp" alt="产品 D 加入苹果醋口味后的购买场景模拟：观测数据中自己喝约 0.56、和家人朋友一起约 0.27；合成数据中自己喝降到约 0.45、和家人朋友一起升到约 0.40" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 5：产品 D 加苹果醋口味：合成数据预测“自己喝”下降约 11 个百分点，“和家人朋友一起”上升约 13 个百分点，可用于包装文案与场景定位</span>
     <span className="figure-caption-source">图源：Li & Ishigaki, <em>What-If Decision Support for Product Line Extension Using Conditional Deep Generative Models</em>, Fig. 6（arXiv:2511.11646）</span>

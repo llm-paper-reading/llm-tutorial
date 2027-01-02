@@ -65,7 +65,7 @@ FP16 每参数 2 字节，FP8 1 字节，INT4 约 0.5 字节：
 下面这组数字来自 NVIDIA TensorRT-LLM 的官方性能表：最大负载、无 SLO 延迟约束，报告的是**整机总输出 tokens/s**<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./throughput-h100-h200.png" alt="TensorRT-LLM 在 H100 与 H200 上的输出吞吐对比：Llama 3.1 8B、Llama 3.3 70B、Llama 3.1 405B 在 ISL/OSL 128/2048 下的整机 tokens/s，8B 约两万，70B 约六千到七千，405B 约四千五到四千七" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./throughput-h100-h200.webp" alt="TensorRT-LLM 在 H100 与 H200 上的输出吞吐对比：Llama 3.1 8B、Llama 3.3 70B、Llama 3.1 405B 在 ISL/OSL 128/2048 下的整机 tokens/s，8B 约两万，70B 约六千到七千，405B 约四千五到四千七" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：TensorRT-LLM 在 H100 / H200 上的整机输出吞吐（ISL/OSL = 128/2048）。模型越大，吞吐下降明显；70B 与 405B 分别需要 TP2 与 TP8。</span>
     <span className="figure-caption-source">图源：本站根据 NVIDIA TensorRT-LLM *Performance Overview* 的数据重绘<Cite n={1} />。</span>

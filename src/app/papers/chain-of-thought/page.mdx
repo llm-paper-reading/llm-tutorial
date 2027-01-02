@@ -21,7 +21,7 @@ export const metadata = paperMetadata(paper);
 CoT prompting 把两者拼接：**把推理链写进 few-shot 示例**——不需要标注一个训练集，也不需要微调，8 个示例就够。
 
 <figure className="my-6">
-  <img src="./fig-1-prompt.webp" alt="标准提示与链式思考提示对比：标准提示下模型对两个数学应用题都直接给出错误答案；链式思考提示在示例答案中加入中间推理步骤（如「Roger 开始有 5 个球，2 罐每罐 3 个是 6 个，5+6=11」），模型随之生成逐步推理并得出正确答案" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-prompt.svg" alt="标准提示与链式思考提示对比：标准提示下模型对两个数学应用题都直接给出错误答案；链式思考提示在示例答案中加入中间推理步骤（如「Roger 开始有 5 个球，2 罐每罐 3 个是 6 个，5+6=11」），模型随之生成逐步推理并得出正确答案" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：标准提示与链式思考提示对比：标准提示下模型对两个数学应用题都直接给出错误答案；链式思考提示在示例答案中加入中间推理步骤（如「Roger 开始有 5 个球，2 罐每罐 3 个是 6 个，5+6=11」），模型随之生成逐步推理并得出正确答案</span>
     <span className="figure-caption-source">图源：Wei et al., <em>Chain-of-Thought Prompting Elicits Reasoning in Large Language Models</em>（arXiv:2201.11903）Figure 1</span>
@@ -41,7 +41,7 @@ CoT prompting 把两者拼接：**把推理链写进 few-shot 示例**——不�
 GSM8K 上的位置一图看清：
 
 <figure className="my-6">
-  <img src="./fig-2-gsm8k.png" alt="GSM8K 数学应用题基准的求解率对比：微调 GPT-3 175B 加验证器为 55%（此前最优），PaLM 540B 标准提示为 18%，PaLM 540B 链式思考提示以仅 8 个示例达到 56.9%，刷新当时最优" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-gsm8k.svg" alt="GSM8K 数学应用题基准的求解率对比：微调 GPT-3 175B 加验证器为 55%（此前最优），PaLM 540B 标准提示为 18%，PaLM 540B 链式思考提示以仅 8 个示例达到 56.9%，刷新当时最优" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：GSM8K 数学应用题基准的求解率对比：微调 GPT-3 175B 加验证器为 55%（此前最优），PaLM 540B 标准提示为 18%，PaLM 540B 链式思考提示以仅 8 个示例达到 56.9%，刷新当时最优</span>
     <span className="figure-caption-source">图源：Wei et al., <em>Chain-of-Thought Prompting Elicits Reasoning in Large Language Models</em>（arXiv:2201.11903）Figure 2</span>

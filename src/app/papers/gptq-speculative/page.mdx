@@ -145,7 +145,7 @@ GPTQ 也能做到 2-bit 甚至三值量化，但需要更细的粒度。论文�
 具体流程是：用一个更小、更快的 draft model $M_q$ 自回归生成 $\gamma$ 个候选 token；把候选序列一次性送进 target model $M_p$，并行计算每个位置的概率；然后按投机采样规则接受/拒绝候选。一次 target 前向至少产出 1 个 token，最多产出 $\gamma+1$ 个<Cite n={2} />。
 
 <figure className="my-6">
-  <img src="./fig-3-spec-illustration.svg" alt="投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-3-spec-illustration.webp" alt="投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：投机解码的迭代过程示意：每一行是一次迭代，绿色 token 是 draft model 提出并被 target model 接受的候选，红色是被拒绝的候选，蓝色是 target model 的修正 token；第一行 target model 只运行一次就生成了 5 个 token</span>
     <span className="figure-caption-source">图源：Leviathan, Kalman, Matias, <em>Fast Inference from Transformers via Speculative Decoding</em>（arXiv:2211.17192）Figure 1</span>

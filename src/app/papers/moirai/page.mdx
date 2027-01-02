@@ -118,7 +118,7 @@ Small 训练 100K 步，Base/Large 训练 1M 步，batch 256；AdamW（lr $10^{-
 在 Monash 预测档案上，单个 Moirai 的 normalized MAE 约为 **0.655（Small）/0.60（Base）/0.57（Large）**，低于图中最好的逐数据集基线 FFNN（约 0.745），也低于 SES、Naive、Theta、ARIMA、ETS、DeepAR、TBATS、WaveNet 等<Cite n={[1,8]} />。
 
 <figure className="my-6">
-  <img src="./fig3-monash.png" alt="Monash 基准上的归一化 MAE：SES、Naive、Theta、ARIMA、ETS、PR、N-BEATS、Transformer、CatBoost、DeepAR、TBATS、WaveNet、FFNN 与 Moirai Small/Base/Large 对比，Moirai 三个规模最低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig3-monash.svg" alt="Monash 基准上的归一化 MAE：SES、Naive、Theta、ARIMA、ETS、PR、N-BEATS、Transformer、CatBoost、DeepAR、TBATS、WaveNet、FFNN 与 Moirai Small/Base/Large 对比，Moirai 三个规模最低" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：Monash 上的 normalized MAE（越低越好）：单个 Moirai 在三个规模上都低于所有逐数据集训练的基线，Large 约 0.57</span>
     <span className="figure-caption-source">图源：Woo et al., <em>Unified Training of Universal Time Series Forecasting Transformers</em>, Figure 3（arXiv:2402.02592）</span>
@@ -143,7 +143,7 @@ Moirai-Large 的结果<Cite n={1} />：
 ### 4.3 上下文长度与消融
 
 <figure className="my-6">
-  <img src="./fig5-context.png" alt="Moirai 在 ETTm1、Electricity、Weather 上的 MAE 随 context length 变化：从 100 增加到数千步时误差持续下降，说明模型能利用长上下文" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig5-context.svg" alt="Moirai 在 ETTm1、Electricity、Weather 上的 MAE 随 context length 变化：从 100 增加到数千步时误差持续下降，说明模型能利用长上下文" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 4：context length 从 100 扩到 5000：三个数据集上的 MAE 都持续下降，Moirai 能处理数千步历史，而不是像传统 Transformer 那样在长上下文上退化</span>
     <span className="figure-caption-source">图源：Woo et al., <em>Unified Training of Universal Time Series Forecasting Transformers</em>, Figure 5（arXiv:2402.02592）</span>

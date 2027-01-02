@@ -98,7 +98,7 @@ for n_text in [650, 850, 1050, 1250]:
 论文 Figure 1（a） 的压缩比曲线与 1（b） 的 OmniDocBench 对比，和 Figure 3 的完整架构：
 
 <figure className="my-6">
-  <img src="./fig-3-architecture.png" alt="DeepSeek-OCR 架构图：输入图像先经过 SAM（window attention 感知），再经 2 层卷积压缩器把 token 数降 16 倍，然后进入去掉了首层 patch embedding 的 CLIP-large（密集全局注意力提取知识），最后由 DeepSeek-3B-MoE 解码器输出文本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-3-architecture.svg" alt="DeepSeek-OCR 架构图：输入图像先经过 SAM（window attention 感知），再经 2 层卷积压缩器把 token 数降 16 倍，然后进入去掉了首层 patch embedding 的 CLIP-large（密集全局注意力提取知识），最后由 DeepSeek-3B-MoE 解码器输出文本" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：DeepSeek-OCR 架构图：输入图像先经过 SAM（window attention 感知），再经 2 层卷积压缩器把 token 数降 16 倍，然后进入去掉了首层 patch embedding 的 CLIP-large（密集全局注意力提取知识），最后由 DeepSeek-3B-MoE 解码器输出文本</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-OCR: Contexts Optical Compression</em>（arXiv:2510.18234）Figure 3</span>
@@ -108,7 +108,7 @@ for n_text in [650, 850, 1050, 1250]:
 论文 Figure 2 展示的三类现有视觉编码器及其短板：
 
 <figure className="my-6">
-  <img src="./fig-2-encoders.png" alt="主流 VLM 的三类视觉编码器：Vary 双塔式（外挂 SAM 编码器，双路预处理复杂）、InternVL2.0 切块式（大图碎成过多 token）、Qwen2-VL 原生动态分辨率（大图激活内存爆炸），各自存在缺陷" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-encoders.svg" alt="主流 VLM 的三类视觉编码器：Vary 双塔式（外挂 SAM 编码器，双路预处理复杂）、InternVL2.0 切块式（大图碎成过多 token）、Qwen2-VL 原生动态分辨率（大图激活内存爆炸），各自存在缺陷" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：主流 VLM 的三类视觉编码器：Vary 双塔式（外挂 SAM 编码器，双路预处理复杂）、InternVL2.0 切块式（大图碎成过多 token）、Qwen2-VL 原生动态分辨率（大图激活内存爆炸），各自存在缺陷</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-OCR: Contexts Optical Compression</em>（arXiv:2510.18234）Figure 2</span>
@@ -118,7 +118,7 @@ for n_text in [650, 850, 1050, 1250]:
 论文 Figure 4 的多分辨率模式(Tiny/Small/Base/Large/Gundam):
 
 <figure className="my-6">
-  <img src="./fig-4-compression.webp" alt="DeepSeek-OCR 多分辨率模式示意：Tiny 512 平方 64 token、Small 640 平方 100 token、Base 1024 平方 256 token、Large 1280 平方 400 token，以及 Gundam 拼图模式（若干 640 局部块加一张 1024 全局图）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-4-compression.svg" alt="DeepSeek-OCR 多分辨率模式示意：Tiny 512 平方 64 token、Small 640 平方 100 token、Base 1024 平方 256 token、Large 1280 平方 400 token，以及 Gundam 拼图模式（若干 640 局部块加一张 1024 全局图）" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 3：DeepSeek-OCR 多分辨率模式示意：Tiny 512 平方 64 token、Small 640 平方 100 token、Base 1024 平方 256 token、Large 1280 平方 400 token，以及 Gundam 拼图模式（若干 640 局部块加一张 1024 全局图）</span>
     <span className="figure-caption-source">图源：DeepSeek-AI, <em>DeepSeek-OCR: Contexts Optical Compression</em>（arXiv:2510.18234）Figure 4</span>

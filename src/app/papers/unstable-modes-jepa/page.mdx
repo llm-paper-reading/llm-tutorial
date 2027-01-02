@@ -12,7 +12,7 @@ export const metadata = paperMetadata(paper);
 但这篇论文问了一个更尖锐的问题：**标准 JEPA 的训练目标，是否保证表示保留了镇定所需的控制信息？** 答案是否定的<Cite n={1} />。论文证明，下一步预测损失与 SIGReg 可以在编码器把整个不稳定子空间丢进零空间时同时取到最小值；此时潜空间没有整体崩塌，预测误差也很低，但任何只读取潜状态的控制器都无法镇定原系统。解决办法是在训练目标里加入**端点逆动力学**（endpoint inverse dynamics，EP-IDM）：从窗口首尾两个潜状态重建整段动作序列，迫使编码器保留动作能够在有限步内到达的每一个方向<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-1-architecture.svg" alt="JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 y_t 映射为潜状态 z_t，预测器 P 以动作为条件滚动预测未来潜状态，每一步都有预测误差；EP-IDM 解码器只接收首尾潜状态 z_t 与 z_t+H，重建整段动作序列" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-architecture.webp" alt="JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 y_t 映射为潜状态 z_t，预测器 P 以动作为条件滚动预测未来潜状态，每一步都有预测误差；EP-IDM 解码器只接收首尾潜状态 z_t 与 z_t+H，重建整段动作序列" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：JEPA 世界模型与端点逆动力学的训练结构：编码器 E 把观测 $y_t$ 映射为潜状态 $z_t$，预测器 P 以动作为条件滚动预测 $\hat{z}_{t+1},\dots,\hat{z}_{t+H}$，每一步的预测误差把预测拉向真实编码；EP-IDM 解码器只接收首尾潜状态 $z_t$ 与 $z_{t+H}$，重建整段动作序列 $\hat{a}_{t,H}$</span>
     <span className="figure-caption-source">图源：Toso et al., <em>Preserving Unstable Modes Through Inverse Dynamics in JEPA World Models</em>（arXiv:2610.07540）Figure 1</span>

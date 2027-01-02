@@ -22,7 +22,7 @@ export const metadata = paperMetadata(paper);
 Qwen2.5-Coder 的三段式流水线正好逐一回应：
 
 <figure className="my-6">
-  <img src="./fig-2-pipeline.png" alt="Qwen2.5-Coder 三阶段训练流水线：Qwen2.5 基座先做文件级预训练（5.2T token，8K 上下文），再进入仓库级预训练（300B token，上下文扩到 32K），最后经 SFT 与 DPO 对齐得到 Qwen2.5-Code-Instruct" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-pipeline.svg" alt="Qwen2.5-Coder 三阶段训练流水线：Qwen2.5 基座先做文件级预训练（5.2T token，8K 上下文），再进入仓库级预训练（300B token，上下文扩到 32K），最后经 SFT 与 DPO 对齐得到 Qwen2.5-Code-Instruct" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Qwen2.5-Coder 三阶段训练流水线：Qwen2.5 基座先做文件级预训练（5.2T token，8K 上下文），再进入仓库级预训练（300B token，上下文扩到 32K），最后经 SFT 与 DPO 对齐得到 Qwen2.5-Code-Instruct</span>
     <span className="figure-caption-source">图源：Hui et al., <em>Qwen2.5-Coder Technical Report</em>（arXiv:2409.12186）Figure 2</span>

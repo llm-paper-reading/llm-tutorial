@@ -129,7 +129,7 @@ Shi 与 Malik 的版本从 Ncut 出发，直接求解广义特征值问题 $(D-W
 原始空间里的同心圆则完全相反：内圈和外圈在欧氏距离下并不靠近，K-means 用一条直线切平面，无论怎么切都会同时切穿两个圆。Ng 等人的实验图直接对比了这一点：
 
 <figure className="my-6">
-  <img src="./ng-figure1.webp" alt="Ng–Jordan–Weiss 论文中的聚类示例：十二个子图展示 NIPS 字母、螺旋、同心圆、三环等非凸数据上的谱聚类结果，并用不同符号区分簇；其中双圆子图同时给出谱嵌入、K-means 失败结果和连通分量算法的对照" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./ng-figure1.svg" alt="Ng–Jordan–Weiss 论文中的聚类示例：十二个子图展示 NIPS 字母、螺旋、同心圆、三环等非凸数据上的谱聚类结果，并用不同符号区分簇；其中双圆子图同时给出谱嵌入、K-means 失败结果和连通分量算法的对照" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：谱聚类在非凸数据上的结果：(a)–(g) 是在字母、线性球、螺旋、同心圆与三环等数据上的聚类划分；(h) 是双圆数据在谱嵌入中的点团，(i) 是直接在原始空间跑 K-means 的失败结果，(j)–(l) 是连通分量、Meila–Shi 等对照方法</span>
     <span className="figure-caption-source">图源：Andrew Y. Ng, Michael I. Jordan &amp; Yair Weiss, <em>On Spectral Clustering: Analysis and an Algorithm</em>（NIPS 2001）Figure 1</span>

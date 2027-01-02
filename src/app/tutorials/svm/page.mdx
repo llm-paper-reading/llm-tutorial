@@ -45,7 +45,7 @@ for epoch in range(轮数):
 这正是 Cortes & Vapnik 在 1995 年那篇奠基论文里给出的核心图景 —— 分隔超平面两侧的「街道」由少数支持向量撑起：
 
 <figure className="my-6">
-  <img src="./optimal-hyperplane.png" alt="二维空间中的可分问题：两类样本点（叉与圆圈）被最优分隔超平面分开，两侧斜线标出最大间隔边界，灰色方块标记出撑起间隔的支持向量" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./optimal-hyperplane.webp" alt="二维空间中的可分问题：两类样本点（叉与圆圈）被最优分隔超平面分开，两侧斜线标出最大间隔边界，灰色方块标记出撑起间隔的支持向量" className="mx-auto h-auto max-w-sm rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：二维空间中的可分问题：两类样本点（叉与圆圈）被最优分隔超平面分开，两侧斜线标出最大间隔边界，灰色方块标记出撑起间隔的支持向量</span>
     <span className="figure-caption-source">图源：Corinna Cortes &amp; Vladimir Vapnik, <em>Support-Vector Networks</em>(Machine Learning, 1995)Figure 2</span>
@@ -113,7 +113,7 @@ plt.show()
 核技巧并非凭空而来。Cortes & Vapnik 的原始论文里就演示了：用二阶多项式核 $(u \cdot v + 1)^2$ 在平面上学出的决策规则，能灵活地贴住黑白两类点组成的复杂形状（双圈标记的是支持向量）：
 
 <figure className="my-6">
-  <img src="./kernel-boundaries.png" alt="多个平面上的图案分类示例：黑白两类点组成不同形状，二阶多项式核的支持向量机在每个图案上学出贴合类边界的曲线决策规则，支持向量用双圈标出，错误用叉标出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./kernel-boundaries.webp" alt="多个平面上的图案分类示例：黑白两类点组成不同形状，二阶多项式核的支持向量机在每个图案上学出贴合类边界的曲线决策规则，支持向量用双圈标出，错误用叉标出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：多个平面上的图案分类示例：黑白两类点组成不同形状，二阶多项式核的支持向量机在每个图案上学出贴合类边界的曲线决策规则，支持向量用双圈标出，错误用叉标出</span>
     <span className="figure-caption-source">图源：Corinna Cortes &amp; Vladimir Vapnik, <em>Support-Vector Networks</em>(Machine Learning, 1995)Figure 5</span>

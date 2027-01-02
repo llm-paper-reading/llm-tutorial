@@ -47,7 +47,7 @@ $$
 论文里的实验图直观展示了这对性格。下图来自一篇高维变分推断综述：蓝色是真实分布 $p$（相关系数 0.9 的二维高斯，倾斜的长椭圆）；用**均值场**（只能表达轴对齐的圆形结构）近似时，最小化 **exclusive（反向）KL** 得到红色的小圆——收窄骑在峰顶、不管尾巴；最小化 **inclusive（前向）KL** 得到绿色的大圆——铺得更宽、宁可高估方差也要盖住整个分布：
 
 <figure className="my-6">
-  <img src="./mode-seeking-mean-covering.png" alt="均值场近似二维相关高斯的对比：蓝色倾斜椭圆是真实分布（相关系数0.9），红色小圆是 exclusive（反向）KL 的解——收窄在峰顶，绿色大圆是 inclusive（前向）KL 的解——铺宽覆盖整个分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./mode-seeking-mean-covering.svg" alt="均值场近似二维相关高斯的对比：蓝色倾斜椭圆是真实分布（相关系数0.9），红色小圆是 exclusive（反向）KL 的解——收窄在峰顶，绿色大圆是 inclusive（前向）KL 的解——铺宽覆盖整个分布" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：均值场近似二维相关高斯的对比：蓝色倾斜椭圆是真实分布（相关系数0.9），红色小圆是 exclusive（反向）KL 的解——收窄在峰顶，绿色大圆是 inclusive（前向）KL 的解——铺宽覆盖整个分布</span>
     <span className="figure-caption-source">图源：Dhaka et al., <em>Challenges and Opportunities in High-dimensional Variational Inference</em>(arXiv:2103.01085)Figure 1a</span>

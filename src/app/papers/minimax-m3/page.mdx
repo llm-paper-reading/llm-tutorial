@@ -77,6 +77,14 @@ $$
 
 两个精心的隔离：教师分布 $\operatorname{stopgrad}$，KL 只更新索引器两个投影、不碰主分支；索引器输入也过 $\operatorname{stopgrad}(\mathbf{X})$，辅助损失不向主干回传梯度。**索引器热身**：最初若干迭代双分支都跑全注意力、只用 KL 训索引投影，之后再切换到稀疏模式——避免随机选择器早期把主干带偏<Cite n={1} />。训练动态很健康：KL 损失与选择召回率(block recall / score recall)在稀疏续训全程保持稳定。
 
+<figure className="my-6">
+  <img src="./fig-5-benchmarks.webp" alt="KL 梯度截断消融：Arc-Challenge、BBH、MMLU、HellaSwag 四个基准分数随训练 token（200–400B）的变化；with-grad-detach（绿）在四个基准上均优于 without-grad-detach（橙），且随训练继续上升" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+    <span className="figure-caption-main">图 2：KL 梯度截断消融：Arc-Challenge、BBH、MMLU、HellaSwag 四个基准分数随训练 token（200–400B）的变化；with-grad-detach 在四个基准上均优于 without-grad-detach，避免短上下文基准随训练退化</span>
+    <span className="figure-caption-source">图源：MiniMax Team, <em>MiniMax Sparse Attention</em>（arXiv:2606.13392）Figure 9</span>
+  </figcaption>
+</figure>
+
 ### 2.3 两条落地路线：从头训 vs 续训
 
 - **MSA-PT**（from scratch）：从头稀疏预训练，先 40B token 索引器热身，之后全程稀疏；
@@ -147,7 +155,7 @@ print(f"降为 {F_gqa/F_msa:.1f} 分之一 —— 1M 上下文、k=16 时这个�
 <figure className="my-6">
   <img src="./fig-4-efficiency.svg" alt="GQA 与 MSA 的效率对比：左图为理论每 token 注意力 FLOPs 随序列长度的增长（GQA 平方增长，MSA 近线性）；中图为 prefill 实测加速（1M 上下文 14.2 倍）；右图为 decode 实测加速（7.6 倍）；均基于 64 query 头、4 KV 头、头维 128 的配置" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 2：GQA 与 MSA 的效率对比：左图为理论每 token 注意力 FLOPs 随序列长度的增长（GQA 平方增长，MSA 近线性）；中图为 prefill 实测加速（1M 上下文 14.2 倍）；右图为 decode 实测加速（7.6 倍）；均基于 64 query 头、4 KV 头、头维 128 的配置</span>
+    <span className="figure-caption-main">图 3：GQA 与 MSA 的效率对比：左图为理论每 token 注意力 FLOPs 随序列长度的增长（GQA 平方增长，MSA 近线性）；中图为 prefill 实测加速（1M 上下文 14.2 倍）；右图为 decode 实测加速（7.6 倍）；均基于 64 query 头、4 KV 头、头维 128 的配置</span>
     <span className="figure-caption-source">图源：MiniMax Team, <em>MiniMax Sparse Attention</em>（arXiv:2606.13392）Figure 4</span>
   </figcaption>
 </figure>
@@ -174,16 +182,6 @@ print(f"降为 {F_gqa/F_msa:.1f} 分之一 —— 1M 上下文、k=16 时这个�
 两条路线的画像分明：**MSA-PT 在数学、图像、视频、长上下文检索上最强**——从头稀疏训练让模型表征主动适配稀疏模式；**MSA-CPT 更保守**，文本/代码/PPL 几乎贴住全注意力基线，是「已有稠密 checkpoint 想要稀疏推理」的实用转换路线。剩余差距按基准分散，不集中在某项能力。
 
 长上下文扩展（论文 Table 3）：128K 下 MSA-CPT 的 HELMET Overall 45.93 vs Full 46.53(Δ−0.60),RULER-128K Overall 72.12 vs 72.00（Δ+0.12）——**每个 query 仍只看 2,048 个 KV token**，说明极紧的注意力预算下长上下文能力基本保住了<Cite n={1} />。
-
-论文原版的长上下文基准图：
-
-<figure className="my-6">
-  <img src="./fig-5-benchmarks.webp" alt="长上下文扩展结果：MSA-CPT 与全注意力基线在 HELMET 与 RULER 上的对比，各子任务分数接近，检索类子任务差异最大" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
-  <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 3：长上下文扩展结果：MSA-CPT 与全注意力基线在 HELMET 与 RULER 上的对比，各子任务分数接近，检索类子任务差异最大</span>
-    <span className="figure-caption-source">图源：MiniMax Team, <em>MiniMax Sparse Attention</em>（arXiv:2606.13392)</span>
-  </figcaption>
-</figure>
 
 ## 五、消融：sink 与局部窗口不需要硬编码
 

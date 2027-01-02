@@ -85,12 +85,12 @@ print(f"\\n最佳 K = {best_k}(平均准确率 {best_score:.3f})")
 
 > 💡 这正是 `GridSearchCV` 的核心思想：对一组超参数组合，逐个做交叉验证，自动选出最优。
 
-交叉验证做模型选择本身也是一个被系统研究过的问题。下面这张图来自 Arlot 关于交叉验证的综述性文章：横轴是模型选择中的惩罚常数 C，纵轴是所选模型的表现 —— 最优点（竖虚线，C≈1.12）正是交叉验证「自动」逼近的位置，直观展示了它如何替你找到复杂度恰到好处的模型：
+交叉验证做模型选择本身也是一个被系统研究过的问题。下面这张图来自 Arlot 关于交叉验证的综述性文章：横轴是模型选择中的惩罚常数 C，纵轴是所选模型的表现 —— 最优点（C≈1.12）正是交叉验证「自动」逼近的位置，直观展示了它如何替你找到复杂度恰到好处的模型：
 
 <figure className="my-6">
-  <img src="./cv-model-selection.png" alt="交叉验证模型选择示意图：横轴为惩罚常数 C，纵轴为所选模型的预测表现，曲线随 C 增大先升后降，在竖虚线标注的最优点 C 约等于 1.12 处取得最佳表现，交叉验证自动逼近该最优点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./cv-model-selection.svg" alt="交叉验证模型选择示意图：横轴为惩罚常数 C，纵轴为所选模型的预测表现，曲线随 C 增大先降后升，在 C 约等于 1.12 处取得最佳表现（纵轴为所选模型的期望风险与 oracle 风险之比），交叉验证自动逼近该最优点" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 1：交叉验证模型选择示意图：横轴为惩罚常数 C，纵轴为所选模型的预测表现，曲线随 C 增大先升后降，在竖虚线标注的最优点 C 约等于 1.12 处取得最佳表现，交叉验证自动逼近该最优点</span>
+    <span className="figure-caption-main">图 1：交叉验证模型选择示意图：横轴为惩罚常数 C，纵轴为所选模型的预测表现，曲线随 C 增大先降后升，在 C 约等于 1.12 处取得最佳表现（纵轴为所选模型的期望风险与 oracle 风险之比），交叉验证自动逼近该最优点</span>
     <span className="figure-caption-source">图源：Sylvain Arlot, <em>Validation croisée</em>(arXiv:1703.03167)Figure 1</span>
   </figcaption>
 </figure>

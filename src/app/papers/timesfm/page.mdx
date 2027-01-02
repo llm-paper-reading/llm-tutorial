@@ -64,7 +64,7 @@ $$
 $$
 
 <figure className="my-6">
-  <img src="./fig1-architecture.svg" alt="TimesFM 架构：输入时间序列切成 32 点 patch，经 residual block 变成 token 加位置编码，进入多层因果自注意力 Transformer，每个输出 token 再经 residual block 预测 128 点的输出 patch" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig1-architecture.webp" alt="TimesFM 架构：输入时间序列切成 32 点 patch，经 residual block 变成 token 加位置编码，进入多层因果自注意力 Transformer，每个输出 token 再经 residual block 预测 128 点的输出 patch" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：TimesFM 的训练架构：输入 patch 长度 32，输出 patch 长度 128；每个输出 token 负责预测它后面的一段未来，整段上下文可以并行训练</span>
     <span className="figure-caption-source">图源：Das et al., <em>A Decoder-only Foundation Model for Time-series Forecasting</em>, Figure 1（arXiv:2310.10688）</span>

@@ -52,7 +52,7 @@ Hopper 还支持通过 `setmaxnreg` 在 warpgroup 之间动态重分配寄存器
 只有 producer/consumer 分工还不够：consumer 内部仍然是「GEMM → softmax → GEMM」的依赖链。FA3 使用 **pingpong scheduling**：两个 consumer warpgroup 交替执行，让一个 warpgroup 的 softmax 与另一个 warpgroup 的 GEMM 在时间上重叠<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-1-pingpong.svg" alt="FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，Warpgroup 1 的 softmax 与 Warpgroup 2 的 GEMM 在时间轴上重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-pingpong.webp" alt="FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，Warpgroup 1 的 softmax 与 Warpgroup 2 的 GEMM 在时间轴上重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，使一方的 softmax 与另一方的 GEMM 重叠，隐藏非矩阵乘单元的低吞吐。</span>
     <span className="figure-caption-source">图源：Shah et al., <em>FlashAttention-3</em>（arXiv:2407.08608）Figure 1</span>

@@ -13,7 +13,7 @@ export const metadata = tutorialMetadata("decision-tree-regression");
 ## 一、先看图：预测是一条阶梯
 
 <figure className="my-6">
-  <img src="./fig-1-1d-depth.png" alt="一维回归示例：橙色点是带噪声的正弦训练样本，蓝色阶梯线是 max_depth=2 的回归树预测，绿色阶梯线是 max_depth=5 的预测；深度越大阶梯越细，也越容易追随噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-1d-depth.webp" alt="一维回归示例：橙色点是带噪声的正弦训练样本，蓝色阶梯线是 max_depth=2 的回归树预测，绿色阶梯线是 max_depth=5 的预测；深度越大阶梯越细，也越容易追随噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：一维回归示例：橙点为带噪声的训练样本，蓝线为 max_depth=2 的预测，绿线为 max_depth=5 的预测。深度越大，阶梯越细，也越容易把噪声当成结构。</span>
     <span className="figure-caption-source">图源：本站根据 scikit-learn developers, <em>Decision Tree Regression</em>（scikit-learn stable examples）的示例代码复现，对应原示例 Figure 1；BSD-3-Clause 许可。</span>
@@ -361,7 +361,7 @@ for d in [1, 2, 3, 5, 8, None]:
 scikit-learn 示例的第二部分换了任务：输入仍然是一维的 $x$，但要同时预测两个相关的目标——$\pi\sin(x)$ 与 $\pi\cos(x)$，并加入噪声。把预测画到「target 1–target 2」平面上，训练数据大致围成一个圆<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig-4-multi-output.png" alt="多输出回归示例：黄色点是带噪声的圆形训练数据，浅蓝、红、深蓝三组点分别是 max_depth=2、5、8 的回归树在二维输出平面上的预测；深度越大越贴近训练数据，也越容易追随噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./fig-4-multi-output.webp" alt="多输出回归示例：黄色点是带噪声的圆形训练数据，浅蓝、红、深蓝三组点分别是 max_depth=2、5、8 的回归树在二维输出平面上的预测；深度越大越贴近训练数据，也越容易追随噪声" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 4：多输出回归：黄色为训练数据，浅蓝、红、深蓝分别为 max_depth=2、5、8 的预测。深度越大，输出点越贴合训练数据，也越容易把噪声当成结构。</span>
     <span className="figure-caption-source">图源：本站根据 scikit-learn developers, <em>Decision Tree Regression</em>（scikit-learn stable examples）的示例代码复现，对应原示例 Figure 2；BSD-3-Clause 许可。</span>

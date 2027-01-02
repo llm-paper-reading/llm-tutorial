@@ -26,7 +26,7 @@ V-JEPA 2.1 的四个改动分别对应这个诊断<Cite n={1} />：
 - 导航：Tartan Drive **5.687 ATE**，规划速度约 **10×**。
 
 <figure className="my-6">
-  <img src="./fig1-dense-features.webp" alt="V-JEPA 2 与 V-JEPA 2.1 的密集特征 PCA 可视化对比：同一图像或视频的 patch 特征取前三个主成分映射到 RGB，V-JEPA 2 的特征图噪声大、局部结构碎片化，V-JEPA 2.1 的特征图在物体边界、语义部件和时间一致性上明显更清晰" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig1-dense-features.svg" alt="V-JEPA 2 与 V-JEPA 2.1 的密集特征 PCA 可视化对比：同一图像或视频的 patch 特征取前三个主成分映射到 RGB，V-JEPA 2 的特征图噪声大、局部结构碎片化，V-JEPA 2.1 的特征图在物体边界、语义部件和时间一致性上明显更清晰" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：V-JEPA 2 与 V-JEPA 2.1 的密集特征 PCA 可视化对比：同一图像或视频的 patch 特征取前三个主成分映射到 RGB，V-JEPA 2 的特征图噪声大、局部结构碎片化，V-JEPA 2.1 的特征图在物体边界、语义部件和时间一致性上明显更清晰</span>
     <span className="figure-caption-source">图源：Meta FAIR，<em>V-JEPA 2.1: Unlocking Dense Features in Video Self-Supervised Learning</em>（arXiv:2603.14482）Figure 1</span>
@@ -153,7 +153,7 @@ cooldown 把 SSv2 推到 **77.7**、ImageNet **85.5**、ADE20K **47.9**、NYUv2 
 最后，论文把 2B 的 ViT-G 蒸馏到 **ViT-L（300M）** 与 **ViT-B（80M）**<Cite n={1} />。蒸馏沿用 JEPA 损失，但把 EMA teacher 换成冻结 teacher，只在最后一层计算损失，不使用深层自监督，预测器缩到 12 层；学生编码器另有一份 EMA 副本作为最终发布模型<Cite n={1} />。
 
 <figure className="my-6">
-  <img src="./fig4-architecture.svg" alt="V-JEPA 2.1 架构：图像走 2D 卷积、视频走 3D 卷积，加入模态嵌入与 3D RoPE；x-encoder 处理可见 token，输出多层表征并由 MLP 融合；context token 与 mask token 拼接后送入多层预测器；训练同时计算 mask token 的预测损失和距离加权的 context 损失，目标来自 y-encoder 的多层输出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig4-architecture.webp" alt="V-JEPA 2.1 架构：图像走 2D 卷积、视频走 3D 卷积，加入模态嵌入与 3D RoPE；x-encoder 处理可见 token，输出多层表征并由 MLP 融合；context token 与 mask token 拼接后送入多层预测器；训练同时计算 mask token 的预测损失和距离加权的 context 损失，目标来自 y-encoder 的多层输出" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：V-JEPA 2.1 架构：图像走 2D 卷积、视频走 3D 卷积，加入模态嵌入与 3D RoPE；x-encoder 处理可见 token，输出多层表征并由 MLP 融合；context token 与 mask token 拼接后送入多层预测器；训练同时计算 mask token 的预测损失和距离加权的 context 损失，目标来自 y-encoder 的多层输出</span>
     <span className="figure-caption-source">图源：Meta FAIR，<em>V-JEPA 2.1: Unlocking Dense Features in Video Self-Supervised Learning</em>（arXiv:2603.14482）Figure 4</span>

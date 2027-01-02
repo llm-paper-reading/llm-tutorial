@@ -36,7 +36,7 @@ Llama 4 的骨干采用**交替的 dense 与 MoE 层**，官方给出的理由�
 在 Maverick 的公开描述里，每个 token 的 FFN 计算走两路：一路进入 shared expert，另一路被 router 送到 **一个** routed expert<Cite n={1} />。也就是说，routed 部分是 top-1 路由，实际激活的专家是「1 个共享 + 1 个路由」。共享专家承担跨 token 的通用模式，路由专家承担特化容量；这一设计在 DeepSeekMoE 中被系统化，Llama 4 的公开描述与它相似，但 Meta 没有披露路由损失、负载均衡与专家并行细节<Cite n={[1,5]} />。
 
 <figure className="my-6">
-  <img src="./fig-1-moe-architecture.png" alt="Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-1-moe-architecture.webp" alt="Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：Llama 4 的 MoE 结构：左侧为交替的 Attention 与 FFN 层，右侧放大 MoE 层；Router 把 token 分发给 routed experts 之一，同时所有 token 都经过 shared expert，两路输出相加后进入下一层（图中以 16 个 routed experts 示意，Maverick 为 128 个）</span>
     <span className="figure-caption-source">图源：Meta AI, <em>The Llama 4 herd</em> 官方博客（2025-04-05）架构图</span>
@@ -98,7 +98,7 @@ Scout 支持 **10M 上下文**，Maverick 支持 **1M**。官方把长上下文�
 官方给出的长上下文证据主要有两类：文本「大海捞针」检索，以及在 **1000 万 token 代码**上累计负对数似然（NLL）随序列位置的变化<Cite n={1} />。后者展示的是：随着位置从 $10^1$ 推进到 $10^7$，累计平均 NLL 持续下降并逐渐趋平，说明模型在极长序列上仍在利用后文信息，而不是在某个长度后彻底失忆。
 
 <figure className="my-6">
-  <img src="./fig-2-10m-nll.png" alt="Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
+  <img src="./fig-2-10m-nll.webp" alt="Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 bg-white shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：Scout 在 1000 万 token 代码上的累计平均负对数似然：横轴为序列位置（对数刻度），纵轴为累计平均 NLL；曲线随位置持续下降并逐渐趋平，用来展示 10M 长度上的语言建模能力</span>
     <span className="figure-caption-source">图源：Meta AI, <em>The Llama 4 herd</em> 官方博客（2025-04-05）</span>

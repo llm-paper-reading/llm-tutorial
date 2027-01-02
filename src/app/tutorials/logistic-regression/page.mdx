@@ -26,7 +26,7 @@ $$
 从几何上看，逻辑回归仍是**线性模型**：$wx+b=0$ 定义一条直线（高维是超平面），Sigmoid 只是把直线两侧的距离映射成 0~1 的概率。训练完成后，模型在特征空间里画出一条直线，把两类分开 —— 下图是二维特征下逻辑回归的决策函数，橙色/蓝色区域是两个类的「势力范围」：
 
 <figure className="my-6">
-  <img src="./logistic-decision-function.png" alt="二维特征空间中逻辑回归的决策函数：训练散点被一条直线分成两侧，直线一侧的预测概率偏向正类（橙色区域），另一侧偏向负类（蓝色区域），颜色深浅表示概率大小" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./logistic-decision-function.svg" alt="二维特征空间中逻辑回归的决策函数：训练散点被一条直线分成两侧，直线一侧的预测概率偏向正类（橙色区域），另一侧偏向负类（蓝色区域），颜色深浅表示概率大小" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：二维特征空间中逻辑回归的决策函数：训练散点被一条直线分成两侧，直线一侧的预测概率偏向正类（橙色区域），另一侧偏向负类（蓝色区域），颜色深浅表示概率大小</span>
     <span className="figure-caption-source">图源：Johann Faouzi &amp; Olivier Colliot, <em>Classic machine learning methods</em>(arXiv:2310.11470)Figure 4</span>

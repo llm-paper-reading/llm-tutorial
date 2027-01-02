@@ -17,12 +17,12 @@ PCA 的关键洞察：**信息 ≈ 方差（数据的散布程度）**。一个�
 
 降维就是只保留前几个主成分，丢掉方差很小（信息量很低）的方向。
 
-Shlens 的经典教程 *A Tutorial on Principal Component Analysis* 里有一张直观的示意图：对同一团二维数据，沿不同方向投影，保留的方差天差地别 —— 「拍扁」的角度选错，信息就挤没了：
+Shlens 的经典教程 *A Tutorial on Principal Component Analysis* 里有一张直观的示意图：弹簧小球在三维空间振动，三台相机（camera A/B/C）从不同角度记录它的二维投影——同一运动在不同视角下呈现出的散布形态完全不同：
 
 <figure className="my-6">
-  <img src="./pca-toy-example.png" alt="四个小图对比同一团二维散点在不同方向上的投影：沿数据拉伸方向（主成分方向）投影时投影点铺得最开、保留方差最大，沿垂直方向投影时点挤成一团、信息几乎全丢" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./pca-toy-example.svg" alt="Shlens PCA 教程 Figure 1：弹簧小球在三维空间振动，三台相机（camera A/B/C）从不同角度记录该运动；下方三幅二维投影散点图显示同一运动在不同相机视角下的分布形态不同" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-    <span className="figure-caption-main">图 1：四个小图对比同一团二维散点在不同方向上的投影：沿数据拉伸方向（主成分方向）投影时投影点铺得最开、保留方差最大，沿垂直方向投影时点挤成一团、信息几乎全丢</span>
+    <span className="figure-caption-main">图 1：Shlens PCA 教程 Figure 1：弹簧小球在三维空间振动，三台相机（camera A/B/C）从不同角度记录该运动；下方三幅二维投影散点图显示同一运动在不同相机视角下的分布形态不同</span>
     <span className="figure-caption-source">图源：Jonathon Shlens, <em>A Tutorial on Principal Component Analysis</em>(arXiv:1404.1100)Figure 1</span>
   </figcaption>
 </figure>
@@ -57,7 +57,7 @@ Z    = Xc @ W                    # 6. 投影:n×d → n×k,完成降维
 Shlens 的教程里也画出了 SVD 的几何图景：任何数据矩阵都可以分解成「旋转 × 拉伸 × 旋转」，其中那次拉伸正是各主成分方向上的伸缩比例（奇异值）—— 特征分解与 SVD 殊途同归：
 
 <figure className="my-6">
-  <img src="./pca-svd.png" alt="奇异值分解的几何示意图：一个数据矩阵的作用被分解为先旋转、再沿正交轴各自拉伸、再旋转三步，中间拉伸步骤的轴向就是主成分方向，拉伸比例即奇异值" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./pca-svd.webp" alt="奇异值分解的几何示意图：一个数据矩阵的作用被分解为先旋转、再沿正交轴各自拉伸、再旋转三步，中间拉伸步骤的轴向就是主成分方向，拉伸比例即奇异值" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：奇异值分解的几何示意图：一个数据矩阵的作用被分解为先旋转、再沿正交轴各自拉伸、再旋转三步，中间拉伸步骤的轴向就是主成分方向，拉伸比例即奇异值</span>
     <span className="figure-caption-source">图源：Jonathon Shlens, <em>A Tutorial on Principal Component Analysis</em>(arXiv:1404.1100)Figure 4</span>
