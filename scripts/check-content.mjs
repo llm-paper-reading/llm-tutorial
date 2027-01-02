@@ -147,15 +147,13 @@ for (const file of mdxFiles) {
     fail(`${relative}: 使用了 <Cite> 但缺少 <References>`);
   }
 
-  const segments = relative.split(path.sep);
-  const sectionIndex = segments.indexOf("app") + 1;
-  const section = segments[sectionIndex];
-  const slug = segments[sectionIndex + 1];
+  // 页面相对图片路径与 public 下同层级目录一一对应（支持 tutorials/sections/** 等嵌套路由）。
+  const pageDir = path.relative(appDir, path.dirname(file));
   for (const match of content.matchAll(/src="\.\/([^"]+)"/g)) {
     const image = match[1];
-    const imagePath = path.join(publicDir, section, slug, image);
+    const imagePath = path.join(publicDir, pageDir, image);
     if (!existsSync(imagePath)) {
-      fail(`${relative}: 图片不存在 public/${section}/${slug}/${image}`);
+      fail(`${relative}: 图片不存在 public/${pageDir.split(path.sep).join("/")}/${image}`);
     }
   }
 

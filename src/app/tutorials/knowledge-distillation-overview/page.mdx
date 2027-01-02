@@ -12,7 +12,7 @@ export const metadata = tutorialMetadata("knowledge-distillation-overview");
 Hinton 等人提出的经典蒸馏用高温 softmax 暴露 teacher 输出分布中的“暗知识”，让 student 不只学习硬标签，而是学习类别之间的相似结构<Cite n={1} />。 后来，序列级蒸馏把 teacher 的完整生成当成训练目标，成为机器翻译和大模型指令数据生成中的常见做法<Cite n={2} />。
 
 <figure className="my-6">
-  <img src="/tutorials/knowledge-distillation-overview/distillation-overview-map.svg" alt="知识蒸馏路线图：从离线蒸馏开始，经过在线蒸馏和混合蒸馏，最后讨论学生超越老师；横向区分老师样本、学生样本、teacher logits、序列级数据和正则化红利" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="./distillation-overview-map.svg" alt="知识蒸馏路线图：从离线蒸馏开始，经过在线蒸馏和混合蒸馏，最后讨论学生超越老师；横向区分老师样本、学生样本、teacher logits、序列级数据和正则化红利" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption>
     <span className="figure-caption-main">图 1：知识蒸馏路线：先理解“学什么”（硬答案、软分布、中间特征），再理解“在哪些轨迹上学”（teacher 轨迹、student 轨迹或混合轨迹）</span>
     <span className="figure-caption-source">图源：本站根据 Hinton et al. 知识蒸馏、Kim & Rush 序列级蒸馏、Agarwal et al. on-policy 蒸馏与 DistiLLM / GKD 相关论文整理绘制</span>

@@ -35,7 +35,7 @@ AI 系统的推理和训练效率，最终落在两个互相咬合的层面：**
 LLM 时代最重要的 kernel 优化线是 attention。FlashAttention 的出发点不是减少 FLOPs，而是减少 HBM 读写：标准 attention 会把 $N \times N$ 的中间矩阵写回 HBM，而 FlashAttention 用 tiling、在线 softmax 和反向重算，把整个 attention 融合进一个 kernel，不物化完整矩阵<Cite n={1} />。FlashAttention-2 进一步改进并行度与工作划分<Cite n={2} />；FlashAttention-3 针对 Hopper 引入 TMA、WGMMA、warp specialization、pingpong 调度和 FP8 支持<Cite n={3} />；FlashAttention-4 则面向 Blackwell 做算法与 kernel pipeline 的协同设计<Cite n={4} />。
 
 <figure className="my-6">
-  <img src="/papers/flash-attention-3/fig-1-pingpong.webp" alt="FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，让计算和指数运算重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="../../papers/flash-attention-3/fig-1-pingpong.webp" alt="FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，让计算和指数运算重叠" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 1：FlashAttention-3 的 pingpong 调度：两个 warpgroup 交替执行 GEMM 与 softmax，把非矩阵乘操作藏在矩阵乘后面。</span>
     <span className="figure-caption-source">图源：Shah et al., <em>FlashAttention-3</em>（arXiv:2407.08608）Figure 1；站内精读见 <a href="/papers/flash-attention-3">FlashAttention-3</a>。</span>
@@ -104,7 +104,7 @@ Triton 的贡献是让「写一个可自动调优的 GPU kernel」变得更容�
 - 综述可看 *Deep Learning Compilers: Architecture, Optimization, and Empirical Characterization*（2026）<Cite n={37} />。
 
 <figure className="my-6">
-  <img src="/papers/tvm/fig-1-architecture.svg" alt="TVM 系统架构：计算图经高层图重写，算子级用张量表达式、硬件原语和机器学习优化器，最后生成 CPU/GPU/FPGA 等后端代码" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
+  <img src="../../papers/tvm/fig-1-architecture.svg" alt="TVM 系统架构：计算图经高层图重写，算子级用张量表达式、硬件原语和机器学习优化器，最后生成 CPU/GPU/FPGA 等后端代码" className="mx-auto h-auto max-w-full rounded-lg border border-zinc-200 shadow-sm dark:border-zinc-800" />
   <figcaption className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
     <span className="figure-caption-main">图 2：TVM 的分层架构：图级重写、算子级调度与自动调优、后端代码生成。TVM 奠定了现代 DL compiler 的 graph + operator 双层优化范式。</span>
     <span className="figure-caption-source">图源：Chen et al., <em>TVM</em>（arXiv:1802.04799）Figure 2；站内精读见 <a href="/papers/tvm">TVM</a>。</span>
