@@ -46,11 +46,15 @@ import gan from "@/app/tutorials/gan/meta";
 import diffusionModels from "@/app/tutorials/diffusion-models/meta";
 import neuralNetwork from "@/app/tutorials/neural-network/meta";
 import multiArmedBandit from "@/app/tutorials/multi-armed-bandit/meta";
+import multiArmedBanditAdvanced from "@/app/tutorials/multi-armed-bandit-advanced/meta";
 import reinforcementLearning from "@/app/tutorials/reinforcement-learning/meta";
 import dynamicProgramming from "@/app/tutorials/dynamic-programming/meta";
 import monteCarlo from "@/app/tutorials/monte-carlo/meta";
 import temporalDifference from "@/app/tutorials/temporal-difference/meta";
+import temporalDifferenceAdvanced from "@/app/tutorials/temporal-difference-advanced/meta";
 import dqn from "@/app/tutorials/dqn/meta";
+import dqnExtensions from "@/app/tutorials/dqn-extensions/meta";
+import dqnAdvanced from "@/app/tutorials/dqn-advanced/meta";
 import policyGradient from "@/app/tutorials/policy-gradient/meta";
 import actorCritic from "@/app/tutorials/actor-critic/meta";
 import trpo from "@/app/tutorials/trpo/meta";
@@ -58,11 +62,14 @@ import ppo from "@/app/tutorials/ppo/meta";
 import policyGradientTheory from "@/app/tutorials/policy-gradient-theory/meta";
 import policyGradientCode from "@/app/tutorials/policy-gradient-code/meta";
 import continuousControl from "@/app/tutorials/continuous-control/meta";
+import continuousControlAdvanced from "@/app/tutorials/continuous-control-advanced/meta";
 import rlhf from "@/app/tutorials/rlhf/meta";
 import grpoRlvr from "@/app/tutorials/grpo-rlvr/meta";
 import offlineRl from "@/app/tutorials/offline-rl/meta";
+import offlineRlAdvanced from "@/app/tutorials/offline-rl-advanced/meta";
 import imitationLearning from "@/app/tutorials/imitation-learning/meta";
 import modelBasedRl from "@/app/tutorials/model-based-rl/meta";
+import modelBasedRlAdvanced from "@/app/tutorials/model-based-rl-advanced/meta";
 import hierarchicalRl from "@/app/tutorials/hierarchical-rl/meta";
 import multiAgentRl from "@/app/tutorials/multi-agent-rl/meta";
 import safeRl from "@/app/tutorials/safe-rl/meta";
@@ -169,11 +176,15 @@ export const tutorials: Tutorial[] = [
   diffusionModels,
   neuralNetwork,
   multiArmedBandit,
+  multiArmedBanditAdvanced,
   reinforcementLearning,
   dynamicProgramming,
   monteCarlo,
   temporalDifference,
+  temporalDifferenceAdvanced,
   dqn,
+  dqnExtensions,
+  dqnAdvanced,
   policyGradient,
   actorCritic,
   trpo,
@@ -181,11 +192,14 @@ export const tutorials: Tutorial[] = [
   policyGradientTheory,
   policyGradientCode,
   continuousControl,
+  continuousControlAdvanced,
   rlhf,
   grpoRlvr,
   offlineRl,
+  offlineRlAdvanced,
   imitationLearning,
   modelBasedRl,
+  modelBasedRlAdvanced,
   hierarchicalRl,
   multiAgentRl,
   safeRl,

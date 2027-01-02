@@ -11,7 +11,7 @@
 
 - 提交前运行 `npm run check`：依次执行 ESLint、`tsc --noEmit` 与内容检查。
 - 内容检查脚本为 `scripts/check-content.mjs`，覆盖：论文 `meta.ts` 必填字段、标签数量 / 重复 / 注册情况、论文 FAQ 文件与 `paperFAQBySlug` 注册、`<Cite>` 与 `<References>` 的悬空编号、MDX 图片路径、站内链接目标。
-- 文件大小检查：单张图片超过 1 MB 警告、超过 2 MB 报错；确有必要的超长截图可在脚本的 `imageSizeExceptions` 中登记上限与原因。单个 `page.mdx` 超过 150 KB 警告、超过 300 KB 报错，优先拆分或压缩。
+- 文件大小检查：单张图片大小不得超过 1 MB，如超出1M，请对图片进一步压缩后再加入当前项目；确有必要的超长截图可在脚本的 `imageSizeExceptions` 中登记上限与原因。单个 `page.mdx` 超过 150 KB 警告、超过 300 KB 报错，优先拆分或压缩；实在无法处理的，请报错，让用户介入并给与解决方案。
 - CI 在 `.github/workflows/ci.yml` 中对 PR 执行 lint、typecheck、内容检查与完整构建；`deploy.yml` 仍只负责合并后的 Pages 部署。
 - ESLint 使用 `eslint-config-next` 的 flat config；React 19 的 `set-state-in-effect`、`immutability`、`refs` 规则暂列为 warning，新增代码不应再引入同类问题。
 
@@ -42,9 +42,9 @@
 
 - 教程和论文页面应尽量包含关键图片或图表，尤其是能帮助理解模型架构、训练流程、算法机制、实验对比的核心图。
 - 图片必须注明来源：图注先说明图展示的内容，再标注论文、报告或官方资料名称及 Figure / Table 编号；来源信息使用更小字号，样式由全站统一组件或布局控制。
-- 论文图片优先使用原始论文中的图。矢量内容优先抽取为 SVG，避免截图失真；原始资料不是图片格式时也优先转矢量；只有矢量效果不好或原图本身是位图时，才使用高分辨率 PNG / JPG。
+- 论文图片优先使用原始论文中的图。矢量内容优先抽取为 SVG，避免截图失真；原始资料不是图片格式时也优先转矢量；只有矢量效果不好或原图本身是位图时，才使用高分辨率 webp。
 - 从论文抽图时去掉论文自带的 caption，在 MDX 页面中使用本站统一风格的中文图注。
-- **抽图必须用 `pdf-figure-extract` skill**（https://github.com/llm-paper-reading/pdf-figure-extract，独立维护），不要手估坐标直接裁——历史上 24 张图因手估 bbox 出现贴边裁字（顶部/底部文字被切一半）或图区误判（把正文、页眉、表格裁进图里）。安装：`npx skills add llm-paper-reading/pdf-figure-extract`，或把仓库中的 `skills/pdf-figure-extract/` 目录复制到项目的 `.claude/skills/` 下；用法、`--clip` 与双栏 / 特殊图注等已知坑见 skill 的 `SKILL.md`，此处不重复。
+- **抽图必须用 `pdf-figure-extract` skill**，请开启 svgo 优化，保证图片尽量小，位图统一处理为webp。安装：`npx skills add llm-paper-reading/pdf-figure-extract`。
 
 ## 新增论文流程
 

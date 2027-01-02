@@ -33,7 +33,9 @@ const withMDX = createMDX({
     ],
     // rehype-slug 给每个标题生成 id 锚点,供「本页目录」跳转
     // rehype-highlight 给 ```python 等代码块加语法高亮(highlight.js)
-    rehypePlugins: [["rehype-slug"], ["rehype-katex", { strict: false }], ["rehype-highlight"]],
+    // output: "html" 只输出 KaTeX 的 HTML 排版,不再附带 MathML 副本:每个公式约小 20%,
+    // 长公式教程页的整体体积随之下降;代价是读屏器的 MathML 语义与 MathML 复制能力
+    rehypePlugins: [["rehype-slug"], ["rehype-katex", { strict: false, output: "html" }], ["rehype-highlight"]],
   },
 });
 

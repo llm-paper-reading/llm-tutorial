@@ -21,7 +21,7 @@ export const metadata = tutorialMetadata("continual-learning");
 
 **弹性权重巩固（Elastic Weight Consolidation, EWC）**<Cite n={1} /> 的思路是：不存 A 的数据，只存一个「**A 训完后，每个参数有多重要**」的摘要，训 B 时对重要参数施加软约束——允许它们动，但动得越远罚得越重<Cite n={1} />。
 
-参数重要性用什么度量？EWC 选用该参数处损失曲面的**Fisher 信息对角** $F_i$。直觉：若参数 $i$ 在 A 的解 $\theta^*_A$ 处损失曲面很陡（$F_i$ 大），微动它就让 A 的损失大涨——它对 A「关键」，训 B 时要保护；若曲面很平（$F_i$ 小），动它对 A 无伤——放它自由去适配 B。Fisher 信息的对角元正是损失在当前解处的二阶曲率（负对数似然的 Hessian 期望，见 [策略梯度的收敛性](/tutorials/policy-gradient-theory#14-自然梯度换一种距离让收敛更稳) 中 Fisher 作策略分布度量的同一概念；在 [DQN 篇 VIME](/tutorials/dqn#175-不确定性驱动的探索vime集成分歧与情景可达性) 里它还以 KL 近似形式驱动探索），EWC 把它从「度量策略空间距离」转用为「度量参数重要性」。
+参数重要性用什么度量？EWC 选用该参数处损失曲面的**Fisher 信息对角** $F_i$。直觉：若参数 $i$ 在 A 的解 $\theta^*_A$ 处损失曲面很陡（$F_i$ 大），微动它就让 A 的损失大涨——它对 A「关键」，训 B 时要保护；若曲面很平（$F_i$ 小），动它对 A 无伤——放它自由去适配 B。Fisher 信息的对角元正是损失在当前解处的二阶曲率（负对数似然的 Hessian 期望，见 [策略梯度的收敛性](/tutorials/policy-gradient-theory#14-自然梯度换一种距离让收敛更稳) 中 Fisher 作策略分布度量的同一概念；在 [DQN 篇 VIME](/tutorials/dqn-advanced#15-不确定性驱动的探索vime集成分歧与情景可达性) 里它还以 KL 近似形式驱动探索），EWC 把它从「度量策略空间距离」转用为「度量参数重要性」。
 
 训 B 时，EWC 在 B 的损失上加一个**二次惩罚项**：
 

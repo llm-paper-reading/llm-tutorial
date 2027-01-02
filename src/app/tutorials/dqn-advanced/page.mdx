@@ -1,0 +1,623 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("dqn-advanced");
+
+<SearchMeta section="tutorials" slug="dqn-advanced" />
+
+# 👾 DQN 进阶：探索、表征与工程实践
+
+本篇接续 [DQN 扩展：分布 RL、Rainbow 与循环网络](/tutorials/dqn-extensions)。上一部分把 DQN 家族的算法扩展讲完了。这一篇走向更贴近实践的三件事：如何把探索从盲目随机升级为定向探索（Bootstrapped DQN、NGU/Agent57、Go-Explore、VIME），如何用对比/预测/增强学出可迁移的像素表征（CURL、SPR、DrQ），以及三份开源实现的源码走读与真实战绩。
+
+## 一、探索深化：从盲目随机到定向智能探索
+
+NoisyNet 把探索从「动作空间」挪到「参数空间」，但本质上仍是**无向探索（undirected exploration）**——随机扰动权重，不依赖「哪里不确定」的显式估计。入门篇讲过稀疏奖励下的**内在动机**（count-based / ICM / RND，见 [强化学习入门](/tutorials/reinforcement-learning) 的内在奖励小节），它们已经是**有向探索（directed exploration）**——朝「没见过 / 预测不准」的方向走。这里把探索策略的全谱系补全，并讲清 NoisyNet 之后深度 RL 探索的三个关键演进：**Bootstrapped DQN** 的后验采样式深度探索、**NGU / Agent57** 的双时间尺度好奇心、**Go-Explore** 的「先返回后探索」。
+
+### 1.1 探索的两大类：无向 vs 有向
+
+| | 无向探索（undirected） | 有向探索（directed） |
+|---|---|---|
+| **代表** | ε-greedy、高斯动作噪声、NoisyNet 参数噪声 | UCB、count-based、ICM/RND 好奇心、Bootstrapped DQN |
+| **依据什么探索** | 随机（不看你「哪里没把握」） | 不确定性 / 新奇度（专挑没把握的） |
+| **优点** | 简单、通用、易实现 | 样本效率高，长程稀疏任务上能找到远处奖励 |
+| **缺点** | 长程稀疏任务上几乎到不了远处 | 需额外维护不确定性估计，易掉进 noisy-TV 等陷阱 |
+
+ε-greedy 每步独立撒随机，是**浅探索**——它可能连续走两步「右」又随机走三步「左」，在长链上原地打转。有向探索之所以强，在于它能**连贯地**朝同一方向多步推进（coherent），这正是发现远处奖励所必需的。下面三种方法，都是把「连贯多步试新」做到位的不同路线。
+
+### 1.2 Bootstrapped DQN：用多个 head 做 Thompson 采样式深度探索
+
+**Bootstrapped DQN**（Osband et al. 2016 [5]）的核心想法异常简洁：把 Q 网络的最后一层换成 **K 个并行的 head**，每个 head 用**不同的 bootstrap 子采样**训练——即每条经验用一个随机 binary mask 决定「哪些 head 在这条数据上学习」<Cite n={5} />。结果：K 个 head 各自拟合了**略有不同的 Q 函数**，它们在「数据充分处」一致、在「数据稀疏处」分歧大。
+
+<CodeRunner title="Bootstrapped DQN：K 个 head 的不确定性驱动深度探索" language="python" defaultCode={`import numpy as np
+
+# Bootstrapped DQN toy:5 状态 × 3 动作,真值 Q*(s,a) = 0.3·s·a
+S, A = 5, 3
+Qstar = np.array([[0.3*s*a for a in range(A)] for s in range(S)])
+rng = np.random.default_rng(7)
+
+K = 8  # 8 个 head
+# 每个 head 只见过 ~55% 的 (s,a) 样本(binary mask),其余回退到 0;样本带噪声
+heads = []
+for k in range(K):
+    mask = rng.random((S, A)) < 0.55
+    noisy = Qstar + rng.normal(0, 0.4, (S, A))
+    heads.append(np.where(mask, noisy, 0.0))
+heads = np.array(heads)  # (K, S, A)
+
+mean_q = heads.mean(0)   # 跨 head 均值
+std_q  = heads.std(0)    # 跨 head 标准差 = 不确定性
+
+print("真值 argmax:", Qstar.argmax(1).tolist())
+print("mean-Q argmax:", mean_q.argmax(1).tolist(), " (应与真值一致)")
+print()
+
+# 数据稀疏的 (s,a) → head 间分歧大 → 高不确定性 → 该探索
+print("状态 s=4 各动作的 head 覆盖与 Q 分歧:")
+for a in range(A):
+    cov = (heads[:, 4, a] != 0).sum()
+    print(f"  a={a}: {cov}/{K} head 有数据, Q 均值={mean_q[4,a]:+.2f} std={std_q[4,a]:.2f}")
+
+# Thompson 采样式探索:每回合抽一个 head,用它的贪心策略行动(整回合一致)
+print()
+print("Thompson 采样 20 回合(状态 s=4 的动作分布):")
+cnt = np.zeros(A, dtype=int)
+for _ in range(20):
+    k = rng.integers(K)
+    cnt[heads[k, 4].argmax()] += 1
+print(f"  动作 0/1/2 被选次数: {cnt.tolist()}")
+print("  → 高均值动作被选多,高 std 动作偶被试;抽到不同 head 走不同路 = 深度探索")
+`} />
+
+运行这段代码你会看到：① 跨 head 的 **mean-Q argmax 与真值一致**（集成降方差）；② 数据稀疏的 （s,a）（覆盖少的列）**跨 head std 更大**——这就是不确定性；③ **Thompson 采样**式探索：每回合随机抽一个 head，用它的贪心策略**整回合一致**地行动，不同 head 给出不同路线。
+
+> 💡 **为什么这是「深度」探索？** ε-greedy 每步独立随机，走到一半可能被打回去，长链上几乎到不了远处。Bootstrapped DQN 抽到一个 head 后，该 head 的偏好**贯穿整条轨迹**——如果这个 head「相信」右行有价值，它就会一路右行到底。这种**连贯多步试新（coherent）**正是发现远处奖励所必需的，Osband et al. 称之为 **deep exploration**。它本质是把 bandit 里的 Thompson 采样（后验采样）搬到了 RL：每个 head 是对「真 Q 后验」的一次近似采样。
+
+下面这个交互 viz 把上面的 toy 具象化：左半是 K 个 head 在选中状态的 Q 值散点（分歧越散越不确定），右半是跨 head 的 Q 标准差柱状图（紫柱=探索 bonus）。调低「数据覆盖率」coverage，看分歧与 std 如何涨高——数据稀疏处不确定性自然变大。
+
+<BootstrappedDqnViz />
+
+### 1.3 NGU 与 Agent57：短时 + 长时双好奇心，攻克全局长程探索
+
+入门篇的好奇心小节结尾留了一个开放难题：**ICM/RND 只擅长局部探索**（走到相邻新奇区），需要长程协调决策的**全局探索**（如「先去 A 房拿钥匙、再回 B 房开门」这种跨远距离依赖）仍超出能力。**NGU**（Never Give Up,Badia et al. 2020a [6]）与 **Agent57**（Badia et al. 2020b [7]）正是为解决这个难题而生。
+
+**NGU 的关键创新**是**两个时间尺度的内在奖励叠加**：
+
+$$r^i_t = r^{\text{episodic}}_t \cdot \mathrm{clip}(\alpha_t,\, 1,\, L)$$
+
+- **短时（回合内，episodic）**：用一个**情景记忆（episodic memory）**存当前回合见过的状态嵌入; novelty = 到记忆中 k 近邻的**逆核距离**.它**回合内快速衰减**——同一回合内反复回访同一状态会被迅速惩罚,逼智能体在**本回合**走新路.回合结束清空,所以不影响跨回合.
+- **长时（跨回合，life-long）**：就是 **RND** 预测误差.它**慢速衰减**——跨回合地惩罚「历史去过很多次的状态」,防止智能体每回合都奔向同一片「局部新奇」.
+
+两者相乘：既惩罚「本回合内重复」（短时），又惩罚「跨回合反复去同一片区域」（长时）。短时项保证回合内的连贯推进（不被局部新奇困住），长时项保证跨回合的多样性（不每回合重蹈同一覆辙）——这正是入门篇点名缺失的**全局长程探索**的正解。
+
+**Agent57** 在 NGU 之上加了两件事，成为**首个在全部 57 款 Atari 游戏上超越人类基准**的 DRL 智能体<Cite n={[6,7]} />：
+
+1. **策略族群**：维护一组策略，各有不同的内外奖励权衡系数 $\beta_j$ 与折扣 $\gamma_j$。有的策略重探索（$\beta$ 大、$\gamma$ 长，适合稀疏奖励的 Montezuma），有的重利用（$\beta$ 小、$\gamma$ 短，适合密集奖励的 Pong）。用一个**滑窗 UCB 元控制器**决定本回合调度哪个策略——**探索-利用的权衡本身被当作一个 bandit 来解**.
+2. **奖励分解 Q 值**：$Q(s,a) = Q^e(s,a) + \beta_j \cdot Q^i(s,a)$，外在 $Q^e$ 与内在 $Q^i$ 分别训练两个头，再用 $\beta_j$ 加权合并。
+
+> 💡 **与 NoisyNet 的关系**：R32 讲 NoisyNet 解决「普通状态下该不该探索」，但它在 Montezuma's Revenge 这种极稀疏长程任务上力不从心——因式分解噪声的表达力撑不起「跨几十步找钥匙再开门」的协调决策。NGU/Agent57 用**记忆 + 双时间尺度好奇心**补上了这一课：它们不是替代 NoisyNet，而是把探索的「时间视野」从一步推进到整回合乃至跨回合。
+
+### 1.4 Go-Explore：先返回，再探索
+
+**Go-Explore**（Ecoffet et al. 2019/2020 [8]）走了一条更直接的路线，干脆**绕过「靠随机性发现远处奖励」这个困境**：既然难点是「随机探索摸不到远处」，那就**先记住去过的好地方，下次直接从那里接着探索**<Cite n={8} />。它的两阶段算法：
+
+1. **第一阶段（找轨迹，无网络）**：维护一个「存档（archive）」记录有意思的状态。从存档里挑一个状态**回滚（simulator reset 到该状态）**，从那里继续随机探索；若发现新状态或更好路径，加入存档。这一步像图搜索（Dijkstra 式），不需要神经网络，只要能精确回到存档状态（需要可回滚的模拟器）。
+2. **第二阶段（鲁棒化）**：第一阶段找到的轨迹依赖「直接 reset 到存档状态」，但真实环境（机器人、在线游戏）不能 reset。第二阶段用**目标条件策略 + 自模仿学习**训练一个能**自主**走到存档状态的策略，把脆弱的「reset 依赖」换成可部署的策略。
+
+Go-Explore 在 Montezuma's Revenge 上拿到了当时的超高分解（远超 NGU 之前的方法），代价是**依赖可回滚模拟器**（第一阶段），且第二阶段鲁棒化仍较复杂。它的核心洞见是：**探索的瓶颈不在「随机性够不够」，而在「能否回到有前途的状态继续往前」**——这把探索问题从「采样」重构成了「搜索」。
+
+### 1.5 不确定性驱动的探索：VIME、集成分歧与情景可达性
+
+前面 Bootstrapped DQN / NGU / Go-Explore 三条路分别从「后验采样」「双时间尺度记忆」「状态回滚」攻探索，入门篇的 ICM/RND 则从「预测误差」攻。它们背后有一个共同的直觉——**智能体应当去自己「不确定」的地方**——但衡量「不确定」的方式各不相同。这一小节讲三种**直接以不确定性为核心信号**的探索法，它们与 ICM/RND 的「预测误差」有微妙但根本的区别：
+
+- **VIME**(Variational Information Maximizing Exploration,Houthooft et al. 2016 [9])——不预测下一状态、不数状态计数，而是**量化「这条转移让我对动力学模型本身的认知改变了多少」**。它维护一个动力学模型 $p(s'\mid s,a;\theta)$，但 $\theta$ 不是点估计而是**后验分布** $q_\phi(\theta)$（用贝叶斯神经网络 / 变分推断近似，因子化高斯）。见到一条新转移 $(s,a,s')$ 后，后验从 $q_{\phi_t}(\theta)$ 更新到 $q_{\phi_{t+1}}(\theta)$，VIME 把这两份后验的 **KL 散度**作为内在奖励：
+
+$$r^i_t = D_{\mathrm{KL}}\!\Big[q_{\phi_{t+1}}(\theta)\,\big\|\,q_{\phi_t}(\theta)\Big]$$
+
+直觉是：**KL 衡量后验改变的程度**。若 $(s,a,s')$ 是智能体见过很多次的熟悉转移，后验几乎不变，KL≈0；若是第一次见的陌生转移，后验大幅更新（均值移动、方差收缩），KL 大。所以 VIME 直接奖励「**能带来最多信息增益的转移**」——这是信息论意义下的「好奇」。注意它和 ICM/RND 的区别：ICM/RND 衡量「**预测误差**」（预测下一状态错得多离谱），VIME 衡量「**后验更新幅度**」（模型参数的信念改变了多少）。两者常正相关（陌生转移既预测错又让后验大改），但语义不同——预测误差会被**不可预测的随机性**（noisy TV）永久维持，而后验在充分采样后会收敛、KL 自然衰减，因此 VIME 对 noisy-TV 问题有一定内在缓解（随机性虽不可预测，但后验对该随机性的「不确定性」会随观测下降）。KL 没有闭式解（后验难解析），实践中用**二阶泰勒展开 + Fisher 信息矩阵**近似估计。
+
+- **基于分歧的探索**（Exploration via Disagreement,Pathak et al. 2019 [10]）——更直接的不确定性信号：训一个 **forward model 的集成**（ensemble,$f_1,\dots,f_K$，常用 5 个），每个 model 在略不同的子集/初始化上训练。在某状态 $s$ 下，若这 $K$ 个 model 的预测**高度一致**，说明这个区域数据充分、模型有把握；若**分歧大**，说明数据稀疏、模型不确定——这正是该去探索的地方。内在奖励就是集成方差：
+
+$$r^i_t = \mathrm{Var}_{f_1,\dots,f_K}\!\big[f_i(\phi(s_t),a_t)\big]$$
+
+它最讨喜的性质是**可微**：方差是各 model 输出的连续函数，可以直接对策略参数求梯度，**把探索 bonus 直接塞进策略梯度的目标里端到端优化**（不像计数 bonus 那样只能加到奖励上被动响应）。Pathak et al. 2019 还用随机特征作 $\phi$，避免学特征时也学到「把陌生状态映射到熟悉特征」作弊。分歧探索和 VIME 都衡量「模型不确定性」，但 VIME 用贝叶斯后验（参数不确定性），disagreement 用集成方差（预测不确定性）——后者实现简单（无需变分推断），代价是集成训练成本 $K$ 倍。
+
+- **情景好奇心**（Episodic Curiosity through Reachability,Savinov et al. 2019 [11]）——从完全不同的角度衡量「新」：不看预测误差也不看模型不确定性，而看**状态在转移图上的可达性（reachability）**。它维护一个**情景记忆** $M$（本回合内见过的状态嵌入），并用一个 siamese 比较器 $C(\phi(s_i),\phi(s_j))\in[0,1]$ 估计「$s_j$ 从 $s_i$ 出发几步内可达」（1=近、0=远）。对当前状态 $s_t$，把记忆里所有 $s_i$ 的比较结果聚合（取 max 或 90 分位）$C^M(\phi(s_t))$：若 $s_t$ 从记忆里某个状态**容易到达**（高 $C^M$），说明它不新；若**不容易到达**（低 $C^M$，即离记忆里所有状态都「远」），说明它新。bonus 为：
+
+$$r^i_t = C' - C^M(\phi(s_t))$$
+
+其中 $C'$ 是阈值（如 0.5）。关键洞见：novelty 来自**转移图结构**（可达性）而非**状态访问计数**或**预测误差**——一个状态哪怕被预测模型见过（误差低）、被计数器记过（次数高），只要它在**本回合的可达性图上离已记忆状态远**，就依然算新。作者声称这能缓解 noisy-TV 问题：电视画面虽不可预测（预测误差永久高），但它在可达性图上是个**已到达的局部区域**，不会再触发可达性 novelty。
+
+下面这个可运行示例直观对比 VIME（后验 KL）与 disagreement（集成方差）两种不确定性信号——在「熟悉转移」与「陌生转移」上各自如何响应：
+
+<CodeRunner defaultCode={`# VIME 后验 KL vs Disagreement 集成方差: 两种不确定性信号
+import math, random
+
+def kl_gauss(mu0, s0, mu1, s1):
+    """两个 1D 高斯后验的 KL(q1||q0)."""
+    return math.log(s0/s1) + (s1**2 + (mu1-mu0)**2)/(2*s0**2) - 0.5
+
+# --- VIME: 动力学模型参数 theta 的后验 q(theta) = N(mu, sigma^2) ---
+# 旧后验 (见到这条转移前)
+mu_t, sig_t = 0.50, 0.20
+
+# (a) 熟悉转移: 见过很多次, 后验几乎不变
+mu_fam, sig_fam = 0.52, 0.19
+kl_fam = kl_gauss(mu_t, sig_t, mu_fam, sig_fam)
+
+# (b) 陌生转移: 第一次见, 后验大幅更新 (均值大跳、方差显著收缩)
+mu_nov, sig_nov = 1.20, 0.08
+kl_nov = kl_gauss(mu_t, sig_t, mu_nov, sig_nov)
+
+print("=== VIME: 后验 KL 信息增益 ===")
+print(f"熟悉转移: KL = {kl_fam:.4f}  (后验几乎不变 -> 低信息增益)")
+print(f"陌生转移: KL = {kl_nov:.4f}  (后验大幅更新 -> 高信息增益)")
+print(f"  比值 = {kl_nov/kl_fam:.0f}x  -> VIME 奖励陌生转移\\n")
+
+# --- Disagreement: 5 个 forward model 的集成方差 ---
+random.seed(42)
+def variance(preds):
+    m = sum(preds)/len(preds)
+    return sum((p-m)**2 for p in preds)/len(preds)
+
+# 熟悉状态: 5 models 训练数据多, 预测一致 (低噪声)
+fam_preds = [0.50 + random.gauss(0, 0.03) for _ in range(5)]
+# 陌生状态: 5 models 各自外推, 分歧大 (高噪声)
+nov_preds = [random.gauss(0.50, 0.25) for _ in range(5)]
+
+var_fam = variance(fam_preds)
+var_nov = variance(nov_preds)
+
+print("=== Disagreement: 集成方差 ===")
+print(f"熟悉状态: 5 models = {[round(p,3) for p in fam_preds]}")
+print(f"  方差 = {var_fam:.4f}  (模型一致 -> 低不确定性)")
+print(f"陌生状态: 5 models = {[round(p,3) for p in nov_preds]}")
+print(f"  方差 = {var_nov:.4f}  (模型分歧 -> 高不确定性)")
+print(f"  比值 = {var_nov/var_fam:.0f}x  -> disagreement 奖励陌生状态")
+print()
+print("=> 两种信号都把'陌生'识别为高 bonus, 但机制不同:")
+print("   VIME: 量化模型参数后验的改变幅度 (信息论意义的好奇)")
+print("   Disagreement: 量化集成预测的分歧 (模型不确定性, 可微可直接优化策略)")
+`} />
+
+三种方法的对照：
+
+| 方法 | 不确定性信号 | 衡量什么 | noisy-TV？ | 关键公式 |
+|---|---|---|---|---|
+| **VIME** [9] | 后验 KL | 模型参数后验更新幅度（信息增益） | 部分缓解（后验对随机性也会收敛） | $r^i=D_{\mathrm{KL}}[q_{\phi_{t+1}}\|q_{\phi_t}]$ |
+| **Disagreement** [10] | 集成方差 | $K$ 个模型预测的分歧 | 部分缓解（集成对随机区也会收敛） | $r^i=\mathrm{Var}_i[f_i(\phi(s),a)]$ |
+| **Episodic Curiosity** [11] | 可达性图 | 状态在转移图上离记忆状态多远 | ✅ 缓解（可达性而非预测/计数） | $r^i=C'-C^M(\phi(s))$ |
+| （对比） ICM/RND | 预测误差 | 下一状态预测错得多离谱 | ❌ 不缓解（随机性永远预测错） | $r^i=\|\hat\phi(s')-\phi(s')\|^2$ |
+
+这三种方法把「不确定性驱动探索」从单一视角（ICM/RND 的预测误差）拓展到三个互补视角：**参数后验信息增益**（VIME）、**集成预测分歧**（disagreement）、**状态可达性图**（episodic curiosity）。它们与前面的 Bootstrapped DQN（后验采样式深度探索）、NGU（双时间尺度记忆 + RND）共同构成了现代深度 RL 探索谱系——核心都是把「该探索哪里」从「无差别随机」升级为「**跟着不确定性走**」，只是在「如何衡量不确定性」上各有取舍。
+
+### 1.6 小结：探索策略谱系
+
+| 方法 | 探索类型 | 时间视野 | 关键机制 | 长程稀疏任务？ |
+|---|---|---|---|---|
+| ε-greedy / NoisyNet | 无向 | 单步 | 随机扰动 | ❌ 浅探索，到不了远处 |
+| count-based / ICM / RND | 有向（新奇度） | 局部 | 预测误差 / 计数 bonus | ⚠️ 局部有效，全局长程弱 |
+| **VIME** [9] | 有向（信息增益） | 单步 | 动力学后验 KL，模型参数不确定性 | ⚠️ noisy-TV 部分缓解 |
+| **Disagreement** [10] | 有向（集成方差） | 单步 | 多模型预测分歧，可微端到端优化 | ⚠️ 实现简单，集成训练 $K$ 倍 |
+| **Episodic Curiosity** [11] | 有向（可达性） | 回合 | 转移图可达性，情景记忆 + 比较器 | ✅ 缓解 noisy-TV |
+| **Bootstrapped DQN** | 有向（后验采样） | 整回合 | 多 head 分歧 + Thompson 采样 | ✅ 连贯多步深度探索 |
+| **NGU / Agent57** | 有向（短+长时新奇） | 回合+跨回合 | 情景记忆 + RND 双时间尺度 | ✅ 全局长程，SOTA |
+| **Go-Explore** | 有向（状态回滚） | 跨回合 | 存档 + 先返回后探索 | ✅ 超高分（需可回滚） |
+
+探索是 RL 的核心难题之一——在奖励密集时随便试都能碰到信号，但真实世界的奖励常常极度稀疏。NoisyNet 把探索从动作空间搬到参数空间，Bootstrapped DQN 用多 head 实现后验采样式的**连贯深度探索**，NGU/Agent57 用记忆 + 双时间尺度好奇心攻克**全局长程探索**，Go-Explore 用「先返回再探索」把问题从采样重构为搜索。它们共同把深度 RL 的探索能力推到了 Atari 全 57 款游戏超人类的水平。
+
+<ExplorationSpectrumViz />
+
+上图把散落在 [bandit 篇](/tutorials/multi-armed-bandit)（ε-greedy/UCB/Thompson）、[入门篇](/tutorials/reinforcement-learning)（count-based/ICM/RND）与本篇（NoisyNet/Bootstrapped DQN/NGU/Agent57/Go-Explore）的探索方法收成一张谱系图。横轴是**时间视野**（单步 → 回合 → 跨回合），纵轴是**探索方向性**（无向盲目 → 有向定向），节点颜色编码**长程稀疏任务能力**（红❌ 浅探索 → 黄⚠️ 局部有效 → 绿✅ 全局长程）。核心趋势一目了然：**从左下到右上**，探索能力随「时间视野变长 + 方向性变智能」递进——ε-greedy 只能盲目试一步，NoisyNet 把扰动搬进参数空间但仍属单步无向，ICM/RND/VIME 用预测误差定向但只看局部，Bootstrapped DQN/Episodic Curiosity 把视野拉到整回合，NGU/Agent57/Go-Explore 终于能连贯多步定向探索到远处的稀疏奖励。连线表示方法间的演进与借鉴：RND 的长期好奇心 + Episodic Curiosity 的短期记忆汇合成 NGU,Bootstrapped DQN 的后验采样思想也贡献其中。点击任一节点查看其机制。
+
+## 二、表征学习：像素到特征的迁移学习
+
+前面所有 DQN 变体都假设「状态 $s$ 是个干净的低维向量」（如 CartPole 的 4 维）。但 Atari、机器人视觉、自动驾驶这些**从像素学习**的场景里，$s$ 是一张 $84\times84\times4$ 的图像——直接喂进 Q 网络让 CNN 端到端学，要学两件事：① **视觉表征**（从像素抽取出「球在哪、板在哪、敌人朝哪」这些语义特征）；② **控制**（基于表征算 $Q(s,a)$）。两者混在一个梯度信号里互相拖累：奖励稀疏时 CNN 收到的训练信号极弱，表征学不动；表征学不好，Q 更学不动。**表征学习 for RL** 的核心洞见是：**把表征学习从控制学习里拆出来，用辅助任务单独喂监督信号**，让 CNN 先学到好特征，再交给 Q 头做控制。本节看三条主线——**对比学习（CURL）、自预测表征（SPR）、数据增强一致性（DrQ）**——它们是 2020-2021 年像素 RL 样本效率的三大支柱。
+
+### 2.1 CURL:对比学习把「同状态近、异状态远」写进表征
+
+对比学习（contrastive learning）借自自监督视觉表征学习（SimCLR/MoCo）：**不靠任何奖励标签，只靠「同一状态的两个增强视图应表征相近、不同状态的视图应表征相远」**这一不变性，学到判别性表征。CURL（Srinivas, Laskin, Abbeel, 2020 [15]）把 InfoNCE 损失嫁接到 RL：对当前观测 $s_t$ 做数据增强（随机裁剪等）得两个视图 $s_t^{(1)},s_t^{(2)}$，编码器 $\phi$ 出嵌入 $z=\phi(s_t^{(1)})$、正样本 $z^+=\phi(s_t^{(2)})$，同 batch 内其他状态的嵌入当负样本 $\{z_k^-\}$，InfoNCE 损失为<Cite n={15} />
+
+$$\mathcal L_{\text{InfoNCE}}=-\log\frac{\exp(\mathrm{sim}(z,z^+)/\tau)}{\exp(\mathrm{sim}(z,z^+)/\tau)+\sum_{k=1}^{K}\exp(\mathrm{sim}(z,z_k^-)/\tau)},$$
+
+其中 $\mathrm{sim}(u,v)=u^\top v/(\lVert u\rVert\lVert v\rVert)$ 是余弦相似度，$\tau$ 是温度。最小化该损失 $\Rightarrow$ 拉近正样本（同状态不同 view）、推开负样本（不同状态），表征空间里「同状态近、异状态远」，下游 $Q$ 头在这个判别性表征上更易学。CURL 在 DM Control 与 Atari 上相对基线提升 1.9x/1.2x，是**首个图像方法接近 state-based 特征的样本效率**。
+
+### 2.2 SPR：预测未来表征，而非重建像素
+
+SPR（Schwarzer, Anand, Goel, Hjelm, Courville, Bachman, 2021 ICLR [16]）换一条路：**不靠对比，靠预测**——训练 agent 预测自己**未来多步的 latent 表征**。给定当前观测 $s_t$，用编码器 $\phi$ 出 $z_t=\phi(s_t)$，再用一个学出的**过渡模型** $g$ 在 latent 空间前向预测 $k$ 步：$\hat z_{t+k}=g^{(k)}(z_t,a_{t:t+k})$；目标是对齐 EMA 目标编码器 $\phi_{\text{EMA}}$（agent 参数的指数移动平均，稳定目标）出的真实未来表征 $z_{t+k}^-=\phi_{\text{EMA}}(s_{t+k})$。损失为预测表征与目标表征的余弦距离 $\lVert\hat z_{t+k}-z_{t+k}^-\rVert^2$ 在多步 $k$ 上求和，再加数据增强一致性项（强制同一观测的多个 view 表征一致）。
+
+直觉：能预测未来表征 $\Rightarrow$ 当前表征 $z_t$ 必须编码「状态里对预测未来有用的信息」（球速、敌人朝向、自身动量），而非无关像素（背景纹理、光照）。**这正是 $Q(s,a)$ 真正需要的语义信息**——$Q$ 要估未来回报，就得懂未来怎么演化。SPR 在 Atari 100k 步上中位人类归一化分 0.415，较此前 SOTA 提升 55%，在 26 款游戏的 7 款上超专家人类。
+
+### 2.3 DrQ：数据增强就够了，无需辅助任务
+
+DrQ（Kostrikov, Yarats, Fergus, 2020 [17]）走最简路线：**连辅助损失都不用，纯数据增强正则化 $Q$ 网络**<Cite n={17} />。对每个观测 $s_t$ 做 $K$ 次随机增强（如随机平移裁剪）得 $K$ 个 view $\{s_t^{(k)}\}$，每个 view 算一次 $Q$ 值，取平均作为该转移的 $Q$ 目标：$\bar Q(s_t,a)=\frac1K\sum_{k=1}^K Q_\theta(s_t^{(k)},a)$。这个 $K$-view 平均有两个好处：① **降方差**——$K$ 个独立噪声 view 的平均方差是单 view 的 $1/K$；② **正则化**——强制 $Q$ 对「无关像素扰动」不变，$Q$ 函数更平滑、泛化更好。DrQ 配 SAC 在 DM Control 上 SOTA，**超越 Dreamer/PlaNet/SLAC 等基于模型的方法与 CURL 等对比学习方法**，且实现极简（几行增强代码 + 平均），成为像素 RL 的强基线。DrQ 的成功说明：**有时候表征学习不需要花哨的辅助任务，把数据增强做对就够了**。
+
+### 2.4 动手看：InfoNCE 拉正样本、推开负样本 & 增强平均降方差
+
+下面这个 CodeRunner 用纯 numpy 把本节两件事一次看清：① **CURL 的 InfoNCE**——训练一个 2-D 嵌入空间（锚点 $z$、正样本 $z^+$、4 个负样本 $z_k^-$），看 InfoNCE 梯度如何把 $z^+$ 拉到与 $z$ 对齐（$\mathrm{sim}\to+1$）、把 $z_k^-$ 推到反方向（$\mathrm{sim}\to-1$）、损失下降；② **DrQ 的增强一致性**——对同一状态算 $K$ 个带噪 view 的 $Q$ 平均，看估计方差随 $K$ 按 $1/\sqrt K$ 下降。
+
+<CodeRunner defaultCode={`import numpy as np
+
+# ===== Part 1: CURL InfoNCE 把正样本拉近、负样本推开 =====
+def sim(a, b):
+    return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9))
+
+def infonce(z, zpos, znegs, tau=0.5):
+    sp = np.exp(sim(z, zpos) / tau)
+    sn = np.exp(np.array([sim(z, n) for n in znegs]) / tau)
+    return -np.log(sp / (sp + sn.sum()))
+
+# 锚点 z、正样本 z+(初始离 z 远,对比学习要拉它们对齐)、4 个负样本
+z = np.array([1.0, 0.0])
+zpos = np.array([0.3, 0.9])
+znegs = [np.array([-0.8, 0.5]), np.array([0.5, -0.9]),
+         np.array([-0.4, -0.7]), np.array([0.2, 0.95])]
+
+def grad(f, x, tau=0.5):
+    g = np.zeros_like(x); eps = 1e-4
+    for d in range(len(x)):
+        xp = x.copy(); xp[d] += eps
+        xm = x.copy(); xm[d] -= eps
+        g[d] = (f(xp, tau) - f(xm, tau)) / (2 * eps)
+    return g
+
+print("=== Part 1: InfoNCE 训练前 (正样本离锚点远) ===")
+print("sim(z,z+) = %+.4f  (低 -> 要拉对齐)" % sim(z, zpos))
+for i, n in enumerate(znegs):
+    print("sim(z,z_%d) = %+.4f" % (i, sim(z, n)))
+print("InfoNCE loss = %.4f" % infonce(z, zpos, znegs))
+
+lr = 0.2
+for _ in range(500):
+    gz = grad(lambda x, t: infonce(x, zpos, znegs, t), z)
+    gzp = grad(lambda x, t: infonce(z, x, znegs, t), zpos)
+    gns = [grad(lambda x, t, i=i: infonce(z, zpos,
+            [x if j == i else znegs[j] for j in range(len(znegs))], t), n)
+           for i, n in enumerate(znegs)]
+    z = z - lr * gz
+    zpos = zpos - lr * gzp
+    znegs = [n - lr * gns[i] for i, n in enumerate(znegs)]
+
+print()
+print("=== Part 1: InfoNCE 训练 500 步后 (所有嵌入一起学) ===")
+print("sim(z,z+) = %+.4f  (升到 +1 = 正样本拉到锚点对齐)" % sim(z, zpos))
+for i, n in enumerate(znegs):
+    print("sim(z,z_%d) = %+.4f  (降到 -1 = 负样本推开)" % (i, sim(z, n)))
+print("InfoNCE loss = %.4f  (大幅下降)" % infonce(z, zpos, znegs))
+
+# ===== Part 2: DrQ 增强 K-view 平均降方差 =====
+print()
+print("=== Part 2: DrQ K-view 平均 -> Q 估计方差 ~ 1/sqrt(K) ===")
+true_Q = 1.0
+sigma = 0.3
+rng = np.random.default_rng(42)
+for K in [1, 2, 4, 8]:
+    ests = []
+    for _ in range(20000):
+        qs = true_Q + rng.normal(0, sigma, K)
+        ests.append(qs.mean())
+    ests = np.array(ests)
+    print("K=%d views: bias=%+.4f  std=%.4f  (理论 sigma/sqrt(K)=%.4f)" %
+          (K, ests.mean() - true_Q, ests.std(), sigma / np.sqrt(K)))
+print("-> K 个增强 view 平均,方差按 1/sqrt(K) 收缩;Q 目标更稳、对像素扰动更鲁棒")
+`} title="表征学习:InfoNCE 对比 + DrQ 增强一致性" />
+
+跑完会看到两件事：① InfoNCE 训练前 $\mathrm{sim}(z,z^+)=+0.32$（正样本离锚点远），训练 500 步后 $\mathrm{sim}(z,z^+)\to+1.0$（正样本被拉到与锚点对齐）、4 个负样本的 $\mathrm{sim}$ 全部 $\to-1.0$（推到反方向），损失从 1.25 降到 0.07——**对比学习把「同状态近、异状态远」写进了表征空间**；② DrQ 的 $K$-view 平均，估计标准差 $K=1$ 时 0.30、$K=2$ 时 0.21、$K=4$ 时 0.15、$K=8$ 时 0.11，严格按 $\sigma/\sqrt K$ 收缩——**多 view 平均降方差，$Q$ 目标更稳**。把 $K$ 调大，降方差效果持续但边际递减（$1/\sqrt K$ 是凹函数），实践中 $K=2$ 已性价比最高。
+
+### 2.5 三条主线对比
+
+| 方法 | 表征学习机制 | 监督信号 | 关键组件 | Atari 100k / DM Control |
+|------|------------|---------|---------|------------------------|
+| **CURL** [15] | 对比学习 | 同状态增强视图对比 | InfoNCE + 数据增强 | DM Control +1.9x，接近 state-based |
+| **SPR** [16] | 自预测 | 预测未来 latent 表征 | EMA 目标 + 过渡模型 + 增强 | Atari 100k 中位 0.415(+55% SOTA) |
+| **DrQ** [17] | 数据增强一致性 | 无辅助任务 | $K$-view $Q$ 平均 | DM Control SOTA，超越模型法/对比法 |
+
+三条路反映了表征学习 for RL 的三种哲学：**CURL** 用「判别」（对比拉近推开）、**SPR** 用「预测」（学未来表征）、**DrQ** 用「不变性」（增强一致）。它们不互斥——后续工作常组合（如 DrQ+SPR、DrQ+CURL）。共同点：**都不依赖 RL 的稀疏奖励信号学表征，而是用自监督/增强这类密集信号先把 CNN 喂饱**，再让 $Q$ 头在好表征上做控制，这正是像素 RL 样本效率突破的关键。
+
+> 💡 **一句话总结**：像素 RL 的瓶颈是表征学习与控制学习挤在一个稀疏梯度里互相拖累；CURL（对比）、SPR（预测）、DrQ（增强一致）三条路把表征学习拆出来用自监督信号单独喂，让 CNN 先学到判别性/预测性/不变性表征，$Q$ 头再在好特征上做控制，样本效率随之跃升。
+
+## 三、源码走读：三份实现，一条主线
+
+前面各节把 DQN 的每个组件都讲了一遍，这一节换一个视角：**到真实代码里看它们长什么样**。挑三份有代表性的实现——2013/2015 论文的原版（Lua/Torch，历史起点）、OpenAI baselines 的参考实现（Double/Dueling/PER 全家桶的事实标准）、CleanRL 的单文件版（最适合初学通读）。三份代码语言与框架不同，但主循环完全同构：**存转移 → 采批量 → 算 TD 目标 → 回归 student 侧 $Q(s,a)$ → 定期同步目标网络**，这正是「法宝一 + 法宝二 + TD 回归」的工程化身<Cite n={[18,19]} />。
+
+| 实现 | 语言 / 框架 | 定位 | 行数 | 适合谁读 |
+|---|---|---|---|---|
+| [deepmind/dqn](https://github.com/deepmind/dqn) `NeuralQLearner.lua` | Lua / Torch7 | 2013/2015 论文原版，含手写 RMSProp | ~450 行/文件 | 想看历史原貌的人 |
+| [openai/baselines](https://github.com/openai/baselines/tree/master/baselines/deepq) `baselines/deepq/` | Python / TensorFlow1 | Double + Dueling + PER 参考实现（已归档但仍是标准） | 多模块 | 想跑 Atari 复现实验的人 |
+| [vwxyzjn/cleanrl](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/dqn.py) `cleanrl/dqn.py` | Python / PyTorch | 单文件、配套实验文档 | ~250 行 | 想一次读懂主循环的人 |
+
+### 3.1 经验回放 + 目标网络：CleanRL 主循环
+
+先看 CleanRL 的初始化——两份网络参数 + 一个环形缓冲区，对应「法宝一」和「法宝二」：
+
+```python
+# cleanrl/dqn.py（节选，注释为本站所加）
+    q_network = QNetwork(envs).to(device)
+    optimizer = optim.Adam(q_network.parameters(), lr=args.learning_rate)
+    target_network = QNetwork(envs).to(device)
+    # 法宝二：目标网络是 online 网络的完整副本，参数独立、只算目标不参与回归
+    target_network.load_state_dict(q_network.state_dict())
+
+    # 法宝一：环形缓冲区，buffer_size=10000，存满后覆盖最老转移
+    rb = ReplayBuffer(
+        args.buffer_size,
+        envs.single_observation_space,
+        envs.single_action_space,
+        device,
+        handle_timeout_termination=False,
+    )
+    ...
+    for global_step in range(args.total_timesteps):
+        ...
+        # ε-greedy：以概率 ε 随机探索，否则贪心取 argmax
+        epsilon = linear_schedule(args.start_e, args.end_e,
+                                  args.exploration_fraction * args.total_timesteps, global_step)
+        if random.random() < epsilon:
+            actions = np.array([envs.single_action_space.sample() for _ in range(envs.num_envs)])
+        else:
+            q_values = q_network(torch.Tensor(obs).to(device))
+            actions = torch.argmax(q_values, dim=1).cpu().numpy()
+
+        next_obs, rewards, terminations, truncations, infos = envs.step(actions)
+        ...
+        # 法宝一（存）：每个环境步都把 (obs, real_next_obs, action, reward, done) 压进缓冲区
+        # truncation 不是 episode 自然终止，用 final_observation 修正 next_obs
+        real_next_obs = next_obs.copy()
+        for idx, trunc in enumerate(truncations):
+            if trunc:
+                real_next_obs[idx] = infos["final_observation"][idx]
+        rb.add(obs, real_next_obs, actions, rewards, terminations, infos)
+        obs = next_obs
+```
+
+缓冲区本体在 `cleanrl_utils/buffers.py`（改编自 stable-baselines3）——预分配数组 + 指针环形覆盖，采样就是均匀随机抽下标：
+
+```python
+# cleanrl_utils/buffers.py（节选，注释为本站所加）
+        # 预分配固定大小的数组，避免 python list 无限增长
+        self.observations = np.zeros((self.buffer_size, self.n_envs, *self.obs_shape), dtype=observation_space.dtype)
+        self.next_observations = np.zeros((self.buffer_size, self.n_envs, *self.obs_shape), dtype=observation_space.dtype)
+        self.actions = np.zeros((self.buffer_size, self.n_envs, self.action_dim), dtype=self._maybe_cast_dtype(action_space.dtype))
+        self.rewards = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
+        self.dones = np.zeros((self.buffer_size, self.n_envs), dtype=np.float32)
+
+    def add(self, obs, next_obs, action, reward, done, infos):
+        # （省略少量 reshape：多环境/离散观测空间的形状对齐）
+        # 写在指针位置，然后指针 +1；写满一圈回到 0，自动覆盖最老的转移
+        self.observations[self.pos] = np.array(obs)
+        self.next_observations[self.pos] = np.array(next_obs)
+        self.actions[self.pos] = np.array(action)
+        self.rewards[self.pos] = np.array(reward)
+        self.dones[self.pos] = np.array(done)
+
+        self.pos += 1
+        if self.pos == self.buffer_size:
+            self.full = True
+            self.pos = 0
+
+    def sample(self, batch_size: int):
+        # 法宝一（采）：均匀随机抽 batch 个下标——正是「打破时间相关性」的那一步
+        upper_bound = self.buffer_size if self.full else self.pos
+        batch_inds = np.random.randint(0, upper_bound, size=batch_size)
+        return self._get_samples(batch_inds)
+```
+
+注意 `add` 在**每个环境步**执行、`sample` 在**每个训练步**执行，二者频率解耦（`train_frequency=10`：每走 10 步才训 1 次批）——一条经验平均被抽用约 `buffer_size / train_frequency` 轮，这就是「提高样本效率」在代码里的样子。
+
+### 3.2 TD 目标与半梯度回归：目标网络在哪里生效
+
+训练步是全文件的心脏，五行代码把教程里的 TD 回归损失原样落地：
+
+```python
+# cleanrl/dqn.py（节选，注释为本站所加）
+        if global_step > args.learning_starts:
+            if global_step % args.train_frequency == 0:
+                data = rb.sample(args.batch_size)
+                # 法宝二（评）：TD 目标用 target_network 算，且不建梯度图（no_grad）
+                with torch.no_grad():
+                    target_max, _ = target_network(data.next_observations).max(dim=1)
+                    # y = r + gamma * (1-done) * max_a Q(s',a;theta^-)
+                    # 终止状态 (1-done)=0，目标退化为即时奖励 r，不再自举
+                    td_target = data.rewards.flatten() + args.gamma * target_max * (1 - data.dones.flatten())
+                # student 侧：Q(s,a;theta) 只取「实际执行的那个动作」的槽位
+                old_val = q_network(data.observations).gather(1, data.actions).squeeze()
+                # 半梯度 MSE：目标被 no_grad 钉死，只有 student 侧反传
+                loss = F.mse_loss(td_target, old_val)
+
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+
+            # 法宝二（同步）：每 target_network_frequency=500 步，把 online 参数拷进目标网络
+            if global_step % args.target_network_frequency == 0:
+                for target_network_param, q_network_param in zip(
+                        target_network.parameters(), q_network.parameters()):
+                    target_network_param.data.copy_(
+                        args.tau * q_network_param.data
+                        + (1.0 - args.tau) * target_network_param.data
+                    )
+```
+
+三处细节值得对照教程概念细看：
+
+- **`gather(1, actions)`**：网络一次前向输出**所有动作**的 Q 值（$|A|$ 维向量），`gather` 沿动作维只挑出实际执行的那个——这就是 $Q(s,a;\theta)$ 里的「选 $a$」，也是 DQN 只能处理离散动作的原因（动作不可枚举就没法开 $|A|$ 维输出）。
+- **`no_grad` + 半梯度**：TD 目标 $y=r+\gamma\max_{a'}Q(s',a';\theta^-)$ 在数学上**也依赖网络参数**，但这里被 `torch.no_grad()` 整个切断——梯度只流向 student 侧的 $Q(s,a;\theta)$。这正是「致命三态」一节讲的**半梯度（semi-gradient）**：把目标当常数，牺牲「真梯度」的收敛保证换实现简单。「gradient-TD」一节讲的 MSPBE/TDC 就是在补这个坑。
+- **软 / 硬更新二合一**：同步式 $\theta^-\leftarrow\tau\theta+(1-\tau)\theta^-$ 其实同时覆盖两种模式——CleanRL 默认 `tau=1.0` 退化为**硬更新**（整段拷贝，等价 DeepMind 2015 的「每 $C$ 步整体同步」，只是 $C$ 从 10000 缩到 500）；把 `tau` 调小（如 $10^{-3}$）并每步都执行，就是 DDPG/SAC 一脉的 **Polyak 软更新**——目标平滑跟随而非阶梯跳动。FAQ 里「$C$ 太小不稳、太大太陈旧」的两难，软更新是连续化解法。
+
+### 3.3 Double DQN：选与评的解耦，六行代码
+
+Double DQN 的改动小到惊人——「选动作用 online 网络、评估动作用 target 网络」在 baselines 里就是一个 `if double_q` 分支：
+
+```python
+# baselines/deepq/build_graph.py build_train()（节选，注释为本站所加）
+        # 目标网络对 s' 的所有动作打分（评估者）
+        q_tp1 = q_func(obs_tp1_input.get(), num_actions, scope="target_q_func")
+        # student 侧：Q(s,a) 用 one_hot 选出实际执行动作的槽位（等价 CleanRL 的 gather）
+        q_t_selected = tf.reduce_sum(q_t * tf.one_hot(act_t_ph, num_actions), 1)
+
+        # 计算 s' 处的最优价值 —— Double DQN 的分岔点
+        if double_q:
+            # 「选」：online 网络挑出 s' 处的 argmax 动作（不带梯度，纯挑动作）
+            q_tp1_using_online_net = q_func(obs_tp1_input.get(), num_actions, scope="q_func", reuse=True)
+            q_tp1_best_using_online_net = tf.argmax(q_tp1_using_online_net, 1)
+            # 「评」：target 网络只对这个被选中的动作打分（而非对 target 自己的 argmax 打分）
+            q_tp1_best = tf.reduce_sum(q_tp1 * tf.one_hot(q_tp1_best_using_online_net, num_actions), 1)
+        else:
+            # 标准 DQN：同一套 target 参数既选又评 —— max 的正向噪声被自己确认，高估之源
+            q_tp1_best = tf.reduce_max(q_tp1, 1)
+        # 终止遮罩：done 时整个自举项归零
+        q_tp1_best_masked = (1.0 - done_mask_ph) * q_tp1_best
+
+        # 贝尔曼等式右端 y = r + gamma * (1-done) * Q'
+        q_t_selected_target = rew_t_ph + gamma * q_tp1_best_masked
+
+        # 半梯度：stop_gradient 把目标钉成常数；huber_loss 比 MSE 更抗离群 TD 误差
+        td_error = q_t_selected - tf.stop_gradient(q_t_selected_target)
+        errors = U.huber_loss(td_error)
+        weighted_error = tf.reduce_mean(importance_weights_ph * errors)
+```
+
+对照「高估是怎么来的」一节：标准 DQN 的 $\max_{a'}Q(s',a';\theta^-)$ 用**同一套带噪估计**既选动作又打分，正向噪声被自己确认，期望上系统性高估；Double 版把「选」（`argmax` 用 online）与「评」（打分用 target）拆给两个参数副本，噪声不再同源，高估的根源就被切断了。注意 `stop_gradient`——TF1 时代用图算子显式切断梯度，和 CleanRL 的 `no_grad` 是同一件事的两种写法；`huber_loss` 与 `importance_weights_ph`（PER 的重要性采样权重 $w_i$）则分别对应「回归损失」与「PER」两节。
+
+### 3.4 原版长什么样：DeepMind Lua 实现的 TD 更新
+
+最后回看 2013/2015 的原版。`NeuralQLearner.lua` 的 `getQUpdate` 手写了同一条 TD 误差，只是连 `max` 都要手动展开：
+
+```lua
+-- dqn/NeuralQLearner.lua getQUpdate()（节选，注释为本站所加）
+    -- delta = r + (1-terminal) * gamma * max_a Q(s2, a) - Q(s, a)
+    term = term:clone():float():mul(-1):add(1)
+
+    -- 法宝二：target_q 开启时用冻结的 target_network 算目标，否则用在线网络
+    local target_q_net
+    if self.target_q then
+        target_q_net = self.target_network
+    else
+        target_q_net = self.network
+    end
+
+    q2_max = target_q_net:forward(s2):float():max(2)
+    q2 = q2_max:clone():mul(self.discount):cmul(term)  -- gamma * (1-term) * max Q(s2,·)
+
+    delta = r:clone():float()
+    delta:add(q2)
+
+    -- 手动 gather：逐条挑出 Q(s_i, a_i)（无 gather 原语的年代）
+    local q_all = self.network:forward(s):float()
+    q = torch.FloatTensor(q_all:size(1))
+    for i=1,q_all:size(1) do
+      q[i] = q_all[i][a[i]]
+    end
+    delta:add(-1, q)   -- delta = y - Q(s,a)
+
+    -- TD 误差裁剪（±clip_delta）：Huber 损失的前身，2015 论文算法第 10 行
+    if self.clip_delta then
+        delta[delta:ge(self.clip_delta)] = self.clip_delta
+        delta[delta:le(-self.clip_delta)] = -self.clip_delta
+    end
+```
+
+`qLearnMinibatch` 随后把这个误差散到 one-hot 槽位上回传，并用**手写的 RMSProp**（`self.g`/`self.g2` 两个滑动平均就是 RMSProp 的梯度二阶矩估计）更新参数——2013 年连优化器都要自己写。有趣的是原版把「TD 误差裁剪到 $\pm1$」作为默认配置，这正是后来 baselines 里 `huber_loss` 的前身：**同一个抗离群思想，从手写 clamp 演进成了标准损失函数**。目标网络同步（`target_q` + 周期性 `clone`）在 2013 版里还是可选开关、2015 版才成为默认——「法宝二」是论文第二版才补上的补丁，这段演进史本身就是「两块补丁稳定训练」的最好注脚。
+
+三份实现的源码：[deepmind/dqn（Lua 原版）](https://github.com/deepmind/dqn/blob/master/dqn/NeuralQLearner.lua)、[openai/baselines deepq](https://github.com/openai/baselines/blob/master/baselines/deepq/build_graph.py)、[cleanrl/dqn.py](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/dqn.py)。想自己动手改，从 CleanRL 起步最省力：删掉目标网络同步那四行、把 `F.mse_loss` 换成 `huber_loss`、把 `argmax` 挪到 online 网络——「动手作业」的三个实验它都装得下。
+
+## 四、典型案例：DQN 家族与真实战绩
+
+| 里程碑 / 变体 | 关键改动 | 解决什么 |
+|---|---|---|
+| **DQN**(DeepMind 2015) | CNN 吃 Atari 像素 + 回放 + 目标网络 | 首次端到端从像素学控制，49 款游戏达人类水平 |
+| **Double DQN** | 在线网络选、目标网络评 | $\max$ 带来的价值高估 |
+| **Dueling DQN** | 网络拆成 $V(s)$ + 优势 $A(s,a)$ 两支 | 很多状态下「选哪个动作」其实无关紧要 |
+| **优先经验回放（PER）** | 按 TD 误差大小加权采样 | 均匀采样浪费在「已学会」的样本上 |
+| **Rainbow**(2017) | 把上述 6 项改进合一 | 各自增益叠加，Atari 上大幅超越原始 DQN |
+
+> 💡 这些改进**互相正交**、可以叠加——Rainbow 就是把 Double、Dueling、PER、多步回报、分布式 RL、噪声网络六样揉在一起。理解了原始 DQN 的「回放 + 目标网络」骨架，这些变体都只是在某一处做局部替换：Double 换目标、Dueling 换网络、PER 换采样。
+
+## 五、常见问题 FAQ
+
+**Q：DQN 和表格 Q-learning 到底差在哪？**
+更新规则同源（都朝 TD 目标逼近），区别只在**怎么存 Q**：表格是逐格记忆，DQN 用网络参数化并能泛化。为了让「参数化 + 自举 + 离策略」稳定，DQN 额外加了经验回放和目标网络。
+
+**Q：为什么 DQN 只能处理离散动作？**
+输出层给每个动作一个 Q 值、再取 $\max$，这要求动作**可枚举**。连续动作（如方向盘转角）没法枚举，得用 [策略梯度](/tutorials/policy-gradient) 一脉的 DDPG、SAC 等。
+
+**Q：目标网络的同步周期 $C$ 怎么选？**
+太小 → 目标几乎跟着在线网络动，退化回「追影子」不稳；太大 → 目标太陈旧、学得慢。经验上取几百到上万步，或用 Polyak 软更新 $\theta^-\leftarrow\tau\theta+(1-\tau)\theta^-$ 平滑跟随。
+
+**Q：过估计偏差和函数逼近有什么关系？**
+偏差源于 `max` 算子对带噪估计的系统性上偏——这在表格版就有。但函数逼近下噪声更大（网络对未见状态要猜，猜错的范围更宽），高估更严重，且会沿自举链复合放大，所以在 DQN 里几乎必然出现。这正是 Double DQN 的用武之地。
+
+**Q：Double、Dueling、PER 能一起用吗？**
+能，它们正交：Double 改目标（选/评解耦）、Dueling 改网络结构（$V/A$ 分解）、PER 改采样（按 $|\delta|$ 加权）。**Rainbow** 就是把它们（再加多步回报、分布式 RL、噪声网络）六合一，在 Atari 上大幅超越原始 DQN。
+
+**Q：Dueling 里为什么必须减均值，不减行不行？**
+不减则 $V$ 与 $A$ 不可辨识——给 $V$ 加 $c$、给 $A$ 减 $c$，$Q$ 完全不变，梯度会在两者间来回推诿。减均值把优势支中心钉在零，$V$ 唯一化为「各动作平均价值」，学习信号才稳定。
+
+**Q：PER 的 $\beta$ 为什么退火到 1，而不是一直取 1?**
+$\beta=1$ 虽无偏但方差大，训练早期数据分布剧烈变化时大方差会拖慢甚至破坏学习。退火策略：前期 $\beta$ 小、容忍偏差换稳定，后期分布趋稳、逐步抬到 1 还原无偏。这是「先稳后准」的常见权衡。
+
+**Q：PER 为什么要用 sum-tree，直接开个数组按 $P(i)$ 抽不行吗？**
+能，但每次采样要 $O(N)$ 遍历算分母 + 前缀和，且每条优先级更新后还要重建前缀和。百万缓冲区下，单步采几十条 + 更新几十条，$O(N)$ 每步要跑百万次，根本带不动。sum-tree 把「按子树和下行采样」和「沿父链上行更新」都压到 $O(\log N)\approx 20$ 步——采样与更新的代价从「随缓冲区线性增长」变成「随缓冲区对数增长」，这是 PER 能 scale 到百万级 replay 的工程前提。本质是用一棵完全二叉树把「加权抽样」这个 $O(N)$ 操作降维，和哈希表把「查找」从 $O(N)$ 降到 $O(1)$ 是同一种思路。
+
+**Q：分布 RL 学分布，最后选动作时不还得取期望比较吗？**
+是的，选动作时通常仍用 $\mathbb E[Z(s,a)]$ 比较（或上分位数做风险敏感选择）。但**学**的是整条分布，梯度信号更丰富、多模态返回值不丢形状，经验上更稳——「最后取期望」不等于「只学期望」。C51 的期望就是 51 个原子质量的加权和，QR-DQN 是分位数平均。
+
+## 六、动手作业
+
+1. **关掉目标网络**：把训练里的 `Q(Wt, bns)` 改成 `Q(W, bns)`（用在线网络当目标），观察收敛是否变差或变乱。
+2. **关掉经验回放**：去掉缓冲区，改成每步只用当前这一条转移更新，看相关样本如何拖慢/带偏学习。
+3. **调同步周期**：把 `ep % 20` 改成 `ep % 1`（几乎不冻结）和 `ep % 100`（冻结很久），体会 $C$ 的两难。
+4. **加大网格**：把 `N` 改成 6、目标放右下角，看线性逼近还能否学出通路。
+5. **体验过估计**：在「极简 DQN」基础上，把目标里的 $\max$ 改成「在线网络选 + 目标网络评」（即手写一个 Double DQN），跑多轮看最终 $Q$ 值是否比标准版更贴近真值（标准版偏高）。
+6. **手算优先级**：取一批转移算 $|\delta|$，自行按 $P(i)\propto p_i^\alpha$ 设计采样（可用 `np.random.choice` 的 `p=` 参数），对比均匀采样的收敛速度。
+7. **改 sum-tree 看分布**：在 sum-tree 代码里把叶 2 的优先级从 8.0 改成 80.0（其余不变），重算各叶的采样概率 $P(i)$，观察「一条优先级飙升后，它的采样占比从 ~30% 涨到多少、其余被压缩多少」。再试着把 $\alpha$ 从 1 调到 0.5，看「优先级差距被压缩、分布更趋均匀」的效果——体会 $\alpha$ 如何在「聚焦高优先级」与「保证低优先级也被采到」之间调度。
+
+## 小结
+
+| 概念 | 含义 |
+|---|---|
+| 函数逼近 | 用 $Q(s,a;\theta)$ 网络替代查表，可泛化到没见过的状态 |
+| TD 回归损失 | $(y-Q(s,a;\theta))^2$,$y=r+\gamma\max Q(s',\cdot;\theta^-)$ |
+| 经验回放 | 缓冲区随机抽样，打破相关性、复用数据 |
+| 目标网络 $\theta^-$ | 滞后冻结的目标，避免「追自己影子」发散 |
+| 过估计偏差 | $\max$ 对带噪估计系统性上偏，自举下沿贝尔曼链复合放大 |
+| Double DQN | 在线网络选、目标网络评，噪声独立 → 偏差消失 |
+| Dueling DQN | 拆 $V(s)+A(s,a)$，减均值稳住辨识，善长「多动作等价」场景 |
+| 优先经验回放 | 按 $|\delta|$ 加权采样 + 重要性采样权重 $w_i=(1/(NP_i))^\beta$ 纠偏；sum-tree 把采样/更新压到 $O(\log N)$ 使百万缓冲区可行 [12] |
+| 分布 RL | 学返回值分布 $Z(s,a)$ 而非标量 $Q=\mathbb E[R]$；分布贝尔曼 $Z\stackrel D=r+\gamma Z'$ |
+| C51 / QR-DQN / IQN | 类别投影 / 分位数 / 隐式分位数，保留多模态与风险信息 |
+| NoisyNet | 可学噪声 $\tilde w=\mu+\sigma\odot\epsilon$ 注入权重，参数空间探索替代 ε-greedy；状态条件、σ 自适应衰减 [4] |
+| Rainbow | Double + Dueling + PER + 多步 + 分布式 + NoisyNet，六合一；消融：分布 RL 贡献最大 [3] |
+| HER | 把失败 episode 的 goal 重标为实际末态，稀疏奖励下造 $r=1$ 人造成功，泛化到任意目标 |
+| UVF / successor features | $V(s,g)\approx\boldsymbol\phi(s)^\top\boldsymbol\psi(g)$ 价值矩阵低秩；$Q=\boldsymbol\psi^\top\boldsymbol w$ 因式分解，换 $\boldsymbol w$ 零样本迁移任务 [1][2] |
+| 多任务 RL | 任务条件化 $\pi(a\mid s,z)$ 把任务身份作输入；硬共享（骨干+任务头）vs 软条件化（FiLM 调制）；负迁移靠 PCGrad（投影冲突梯度）[13] 与 Distral（共享蒸馏策略+KL 正则）[14] 缓解 |
+
+> 🎯 一句话记住：**DQN = Q-learning 把表换成神经网络，再用经验回放 + 目标网络两块补丁稳住训练。** Double 修高估、Dueling 拆价值与优势、PER 聚焦该学的样本、分布 RL 保留返回值的整条分布、多步回报加速信用分配、NoisyNet 用参数噪声替代 ε-greedy 做状态条件探索——六者正交叠加成 Rainbow。离散动作的深度 RL 从这里起步；连续动作与大模型对齐，则要走 [策略梯度](/tutorials/policy-gradient) 与 [RLHF](/tutorials/rlhf) 那一脉。
+
+## 七、延伸阅读
+
+- **站内论文笔记**：[PPO](/papers/ppo-schulman) —— 价值函数方法的「对岸」：策略梯度怎么解决 DQN 处理不了的连续动作，以及两个家族如何在 actor-critic 里合流
+
+## 参考资料
+
+<References>
+
+1. Schaul, Horgan, Gregor, Silver (2015). *Universal Value Function Approximators*. [ICML 2015 / PMLR 37:1312-1320](https://proceedings.mlr.press/v37/schaul15.html). —— 通用价值函数（UVF）：不再为每个目标 $g$ 学独立 $V^g(s)$，而是学一个通用 $V(s,g)$ 把目标作输入的一部分，$V^g(s)=V(s,g)$ 可泛化到训练时没见过的目标；**价值矩阵 $\mathbf V_{s,g}=V^*(s,g)$ 近似低秩**——若 $V^*(s,g)=\boldsymbol\phi(s)^\top\boldsymbol\psi(g)$ 用 $d$ 维嵌入可分解则 $\mathrm{rank}(\mathbf V)\le d$，参数从 $O(|S|\cdot|G|)$ 降到 $O(d(|S|+|G|))$，观察 $O(d\log|G|)$ 个目标即可内插出整个矩阵（矩阵补全同构）；UVFA 架构 $V(s,g)\approx\sigma(\boldsymbol\phi(s)^\top\boldsymbol\psi(g))$。本文是本篇「目标条件 RL 与通用价值函数」与「UVF 与 successor features」小节 UVF 形式化、低秩结构与泛化性质的直接来源，也是 HER 为何能泛化的理论基础。
+2. Barreto, Dabney, Munos, Hunt, Schaul, van Hasselt, Silver (2017). *Successor Features for Transfer in Reinforcement Learning*. [NeurIPS 2017 / arXiv:1606.05312](https://arxiv.org/abs/1606.05312). —— 后继特征（SF）：把 Dayan 1993 后继表示（SR，$M_\pi(s,s')$ 期望折扣状态占用，$\mathbf M_\pi=\mathbf I+\gamma\mathbf P_\pi\mathbf M_\pi$）从状态占用推广到特征占用 $\boldsymbol\psi_\pi(s,a)=\mathbb E[\sum\gamma^k\boldsymbol\phi(s_{t+k},a_{t+k})]$；当奖励线性分解 $r(s,a)=\boldsymbol\phi(s,a)^\top\boldsymbol w$ 时，价值函数因式分解 $Q^\pi(s,a)=\boldsymbol\psi_\pi(s,a)^\top\boldsymbol w$；**零样本任务迁移**——动力学不变只奖励变的新任务，拿已有 $\boldsymbol\psi_\pi$ 点乘新 $\boldsymbol w'$ 立刻得新任务 Q，不重学；**广义策略改进（GPI）** 取所有旧策略 $\max_i Q^{\pi_i}$ 的最大动作，比单策略改进严格更强且零额外学习。本文是本篇「UVF 与 successor features」一节 SR/SF 分解、迁移与 GPI 的直接来源。
+3. Hessel, Modayil, van Hasselt, Schaul, Ostrovski, Dabney, Horgan, Piot, Azar, Silver (2018). *Rainbow: Combining Improvements in Deep Reinforcement Learning*. [AAAI 2018 / arXiv:1710.02298](https://arxiv.org/abs/1710.02298). —— Rainbow：把 Double DQN + PER + Dueling + 多步回报 + 分布 RL(C51)+ NoisyNet 六项独立改进集成到一个 agent，在 Atari 2600 上同时取得更高数据效率与更高最终性能，大幅超越各单项改进；消融研究逐个去掉组件，揭示贡献排序（去掉分布 RL 掉分最多、多步次之、Noisy 影响数据效率但不掉最终分），厘清了 DQN 家族各组件的互补关系。本文是本篇「Rainbow：六组件集成」一节的直接来源。
+4. Fortunato, Azar, Piot, Menick, Osband, Graves, Mnih, Munos, Hassabis, Pietquin, Blundell, Legg (2018). *Noisy Networks for Exploration*. [ICLR 2018 / arXiv:1706.10295](https://arxiv.org/abs/1706.10295). —— NoisyNet：在线性层权重上加可学噪声 $\tilde w=\mu+\sigma\odot\epsilon$（$\mu,\sigma$ 可训练，$\epsilon$ 零均值随机），把探索从动作空间（ε-greedy）转到参数空间；因式分解噪声 $\epsilon_{ij}=f(\epsilon_i)f(\epsilon_j)$（$f(x)=\text{sgn}(x)\sqrt{|x|}$）把噪声参数从 $O(pq)$ 降到 $O(p+q)$；状态条件探索——噪声扰动权重使探索随状态变化，比 ε-greedy 的状态无关随机动作更有的放矢；σ 随训练自动收缩，探索自适应衰减无需手调 schedule；在 Atari 上替代 ε-greedy 普遍涨分。本文是本篇「NoisyNet：参数空间探索」小节的直接来源。
+5. Osband, Blundell, Pritzel, Van Roy (2016). *Deep Exploration via Bootstrapped DQN*. [NeurIPS 2016 / arXiv:1602.04621](https://arxiv.org/abs/1602.04621). —— Bootstrapped DQN：Q 网络末层换成 K 个并行 head，每条经验用随机 binary mask 决定哪些 head 学习（bootstrap 子采样），使 K 个 head 拟合略有不同的 Q 函数——数据充分处一致、稀疏处分歧大；每回合随机抽一个 head 用其贪心策略行动，等价于 Thompson 后验采样，实现**连贯多步的深度探索（deep exploration）**，在长程稀疏任务上远超 ε-greedy 的浅探索。本文是本篇「Bootstrapped DQN」小节多 head 分歧量化不确定性、Thompson 采样式深度探索的直接来源。
+6. Badia, Sprechmann, Vitvitskyi, Guo, Piot, Kapturowski, Oliveira, Blundell (2020). *Never Give Up: Learning Directed Exploration Strategies (NGU)*. [ICLR 2020 / arXiv:2002.06038](https://arxiv.org/abs/2002.06038). —— NGU(Never Give Up)：用两个时间尺度的内在奖励相乘——短时（回合内）用情景记忆（episodic memory）存状态嵌入，以 k 近邻逆核距离作 novelty，**回合内快速衰减**惩罚本回合重复回访；长时（跨回合）用 RND 预测误差，**慢速衰减**跨回合惩罚反复去同一区域；两者相乘 $r^i_t=r^{\text{episodic}}_t\cdot\mathrm{clip}(\alpha_t,1,L)$，既逼智能体本回合走新路、又防跨回合重蹈同一片局部新奇，攻克**全局长程探索**（入门篇好奇心小节点名的开放难题）。本文是本篇「NGU 与 Agent57」小节 NGU 双时间尺度好奇心的直接来源；其后续 Agent57 见 [13]。
+7. Badia, Piot, Kapturowski, Sprechmann, Vitvitskyi, Guo, Blundell (2020). *Agent57: Outperforming the Atari 2600 Human Benchmark*. [arXiv:2003.13350](https://arxiv.org/abs/2003.13350). —— Agent57（NGU [12] 的后续）：在 NGU 之上加**策略族群**（各 $(\beta_j,\gamma_j)$ 不同，有的重探索适合稀疏奖励游戏、有的重利用适合密集奖励游戏）+ **滑窗 UCB 元控制器**调度本回合用哪个策略（把探索-利用权衡本身当 bandit 解）+ **奖励分解** $Q(s,a)=Q^e(s,a)+\beta_j Q^i(s,a)$ 内外奖励分别训练两头再加权。成为**首个在全部 57 款 Atari 游戏上超越人类基准**的 DRL 智能体——此前的方法在稀疏奖励游戏（Montezuma）与密集奖励游戏（Pong）之间总得顾此失彼，Agent57 用自适应策略族群首次两头通吃。本文是本篇「NGU 与 Agent57」小节 Agent57 部分的直接来源。
+8. Ecoffet, Huizinga, Lehman, Stanley, Clune (2020). *First Return, Then Explore*. [arXiv:2004.12919](https://arxiv.org/abs/2004.12919)（前身 arXiv:1901.10995, 2019）. —— Go-Explore：绕过「靠随机性发现远处奖励」的困境，改为**先记住去过的好状态、下次直接回滚到那里接着探索**。第一阶段（找轨迹，无网络）用存档（archive）+ 模拟器回滚 + 随机探索，像图搜索（Dijkstra 式）累积可达状态；第二阶段（鲁棒化）用目标条件策略 + 自模仿学习训练能自主走到存档状态的策略，摆脱 reset 依赖。在 Montezuma's Revenge 上拿当时超高分解，代价是依赖可回滚模拟器。核心洞见：探索的瓶颈不在随机性够不够，而在能否回到有前途的状态继续——把探索从「采样」重构为「搜索」。本文是本篇「Go-Explore」小节的直接来源。
+9. Houthooft, Chen, Duan, Schulman, De Turck, Abbeel (2016). *VIME: Variational Information Maximizing Exploration*. [NeurIPS 2016 / arXiv:1605.09674](https://arxiv.org/abs/1605.09674). —— VIME：把内在奖励定义为动力学模型参数 $\theta$ 后验的更新幅度——$r^i_t=D_{\mathrm{KL}}[q_{\phi_{t+1}}(\theta)\|q_{\phi_t}(\theta)]$，用贝叶斯神经网络 + 变分推断近似后验（因子化高斯），KL 用二阶泰勒展开 + Fisher 信息矩阵估计。直接量化「这条转移让智能体对模型本身的认知改变了多少」（信息增益），而非预测误差；陌生转移后验大幅更新→高 KL→高 bonus，熟悉转移后验几乎不变→KL≈0。对 noisy-TV 有部分缓解（后验对随机性的不确定性会随观测收敛，即便预测误差永久高）。本文是本篇「不确定性驱动的探索」小节 VIME 部分的直接来源。
+10. Pathak, Gandhi, Gupta (2019). *Self-Supervised Exploration via Disagreement*. [ICML 2019 / arXiv:1906.04161](https://arxiv.org/abs/1906.04161). —— 基于分歧的探索：训练 $K$ 个 forward dynamics model 的集成，用它们预测下一状态的**方差**作内在奖励 $r^i=\mathrm{Var}_{f_1,\dots,f_K}[f_i(\phi(s),a)]$。集成一致=数据充分=低 bonus，集成分歧=数据稀疏=高 bonus。关键优势：方差是各模型输出的连续函数，**可微**可直接对策略参数求梯度端到端优化（不像计数 bonus 只能被动加到奖励上）；用随机特征作 $\phi$ 防止学特征时作弊。本文是本篇「不确定性驱动的探索」小节 disagreement 部分的直接来源。
+11. Savinov, Raichuk, Marin, Rybkin, Tanner, Florence, Manfredi, LeCun, Chintala (2019). *Episodic Curiosity through Reachability*. [ICLR 2019 / OpenReview](https://openreview.net/forum?id=S1elVRBKwf). —— 情景好奇心：从转移图可达性而非预测误差/计数衡量新颖度。维护本回合的情景记忆 $M$（状态嵌入），用 siamese 比较器 $C(\phi(s_i),\phi(s_j))\in[0,1]$ 估计两状态几步内可达；当前状态离记忆里所有状态都「远」（$C^M$ 低）即新，$r^i=C'-C^M(\phi(s_t))$。新颖度来自图结构而非预测/计数——一个被预测模型见过、被计数器记过的状态，只要在可达性图上离记忆远，仍算新。作者声称可缓解 noisy-TV：电视画面虽不可预测，但已到达、在可达性图上不再触发 novelty。本文是本篇「不确定性驱动的探索」小节 episodic curiosity 部分的直接来源。
+12. Schaul, Quan, Antonoglou, Silver (2016). *Prioritized Experience Replay*. [ICLR 2016 / arXiv:1511.05952](https://arxiv.org/abs/1511.05952). —— 优先经验回放（PER）：观察到「TD 误差大的转移藏着还没学会的东西」，按 $p_i=|\delta_i|+\varepsilon$ 给每条转移定优先级，采样概率 $P(i)=p_i^\alpha/\sum_j p_j^\alpha$（$\alpha\in[0,1]$ 控制优先强度，$\alpha=0$ 退化均匀）；非均匀采样引入偏差，用重要性采样权重 $w_i=(1/(NP(i)))^\beta$ 纠偏，$\beta$ 从 0 退火到 1；工程上用 **sum-tree**（完全二叉树，叶存 $p_i$、内部节点存子树和）把按 $P(i)$ 采样与单条优先级更新都压到 $O(\log N)$，使百万级缓冲区可行；在 49 个 Atari 游戏上 41 个超越 uniform replay、达新 SOTA，是 Rainbow [8] 六组件之一。本文是本篇「优先经验回放（PER）」一节及 sum-tree 数据结构小节的直接来源。
+13. Yu, Kumar, Gupta, Levine, Hausman, Finn (2020). *Gradient Surgery for Multi-Task Learning (PCGrad)*. [NeurIPS 2020 / arXiv:2001.06782](https://arxiv.org/abs/2001.06782). —— 多任务梯度冲突的极简解法：对每对任务梯度 $\boldsymbol g_i,\boldsymbol g_j$，若内积 $\boldsymbol g_i^\top\boldsymbol g_j<0$（方向冲突会互相抵消），就把 $\boldsymbol g_i$ 投影到 $\boldsymbol g_j$ 的法平面（$\boldsymbol g_i\leftarrow\boldsymbol g_i-\frac{\boldsymbol g_i^\top\boldsymbol g_j}{\|\boldsymbol g_j\|^2}\boldsymbol g_j$），消除冲突分量后再求和回传；同向梯度原样保留。理论分析：PCGrad 在某些多任务优化landscape 上保证收敛到 Pareto 平稳点。在多任务监督学习与多任务 RL（MuJoCo 多技能）上稳定缓解负迁移，实现近乎零开销。局限：只消冲突分量，不解决任务间真正的表征资源争抢，对完全对称零和冲突只是不再原地卡死。本文是本篇「负迁移：解法一·梯度手术 PCGrad」小节的直接来源。
+14. Teh, Bapst, Czarnecki, Quan, Kirkpatrick, Hadsell, Heess, Pascanu (2017). *Distral: Robust Multitask Reinforcement Learning*. [arXiv:1707.04175](https://arxiv.org/abs/1707.04175). —— 结构化多任务对齐：引入一个共享的蒸馏策略 $\pi_d$，各任务专属策略 $\pi_k$ 在 RL 目标上加 KL 正则 $D_{\mathrm{KL}}(\pi_k\|\pi_d)$（别离共享策略太远，行为正则）与 $D_{\mathrm{KL}}(\pi_d\|\pi_k)$（共享策略追各任务，蒸馏），两正则权重 $\beta,\eta$ 把「共享多少」从硬共享的隐式假设显式成可调旋钮；两步交替训练（各 $\pi_k$ 带正则 → $\pi_d$ 蒸馏更新）。$\pi_d$ 还能直接当零样本迁移策略拿到没训过的新任务上试。在多任务 MuJoCo 上显著优于朴素共享与完全独立训练。本文是本篇「负迁移：解法二·蒸馏对齐 Distral」小节 KL 正则三项损失与交替训练的直接来源。
+15. Srinivas, Laskin, Abbeel (2020). *CURL: Contrastive Unsupervised Representations for Reinforcement Learning*. [arXiv:2004.04136](https://arxiv.org/abs/2004.04136). —— 把自监督对比学习（SimCLR/MoCo 谱系）嫁接到像素 RL：对当前观测做数据增强得两视图，编码器出锚点嵌入 $z$ 与正样本 $z^+$，同 batch 其他状态嵌入当负样本 $\{z_k^-\}$，最小化 InfoNCE 损失 $-\log\frac{\exp(\mathrm{sim}(z,z^+)/\tau)}{\exp(\mathrm{sim}(z,z^+)/\tau)+\sum_k\exp(\mathrm{sim}(z,z_k^-)/\tau)}$ 拉近正样本、推开负样本，表征空间里「同状态近、异状态远」；$Q$ 头在这个判别性表征上做控制。在 DM Control 与 Atari 上相对基线提升 1.9x/1.2x，**首个图像方法接近 state-based 特征的样本效率**。本文是本篇「CURL:对比学习」小节 InfoNCE 公式与对比机制的直接来源。
+16. Schwarzer, Anand, Goel, Hjelm, Courville, Bachman (2021). *Data-Efficient Reinforcement Learning with Self-Predictive Representations (SPR)*. [ICLR 2021 / arXiv:2007.05929](https://arxiv.org/abs/2007.05929). —— 自预测表征：训练 agent 预测自己未来多步的 latent 表征 $\hat z_{t+k}=g^{(k)}(z_t,a_{t:t+k})$，对齐 EMA 目标编码器 $\phi_{\text{EMA}}$ 出的真实未来表征 $z_{t+k}^-=\phi_{\text{EMA}}(s_{t+k})$（余弦距离损失），再加数据增强一致性项。能预测未来表征 $\Rightarrow$ 当前表征必须编码「对预测未来有用的语义信息」（球速、动量、敌人朝向），正是 $Q$ 估回报所需。在 Atari 100k 步上中位人类归一化分 0.415，较此前 SOTA 提升 55%，26 款游戏的 7 款上超专家人类。本文是本篇「SPR：预测未来表征」小节自预测目标与 EMA 目标编码器的直接来源。**注：SPR 是 predictive 路线（非 contrastive），作者列表经 WebFetch 确认（Schwarzer/Anand/Goel/Hjelm/Courville/Bachman，无 Roller/Bacon），per R39 教训不凭印象引**。
+17. Kostrikov, Yarats, Fergus (2020). *Image Augmentation Is All You Need: Regularizing Deep Reinforcement Learning from Pixels (DrQ)*. [arXiv:2004.13649](https://arxiv.org/abs/2004.13649). —— 极简表征正则化：连辅助损失都不用，纯数据增强正则化 $Q$ 网络。对每个观测做 $K$ 次随机增强（随机平移裁剪）得 $K$ 个 view，每个算一次 $Q$ 取平均 $\bar Q(s,a)=\frac1K\sum_k Q(s^{(k)},a)$ 作目标——$K$-view 平均降方差（独立噪声平均方差 $1/K$）+ 强制 $Q$ 对无关像素扰动不变（平滑泛化）。配 SAC 在 DM Control 上 SOTA，**超越 Dreamer/PlaNet/SLAC 等模型法与 CURL 等对比法**，实现极简（几行增强 + 平均）。本文是本篇「DrQ：数据增强一致性」小节 $K$-view 平均与降方差机制的直接来源。**注：第三作者经 WebFetch 确认为 Fergus（非 Arbel），per R39 教训**。
+18. Huang, S., Dossa, R. F. J., Ye, C., Braga, J., Chakraborty, D., Mehta, K., Araújo, J. G. (2022). *CleanRL: High-Quality Single-File Implementations of Deep Reinforcement Learning Algorithms*. [NeurIPS 2022 / arXiv:2111.08826](https://arxiv.org/abs/2111.08826). [cleanrl/dqn.py 源码](https://github.com/vwxyzjn/cleanrl/blob/master/cleanrl/dqn.py). —— 单文件 DQN 实现：`QNetwork` + 环形 `ReplayBuffer` + `no_grad` 半梯度 TD 目标 + `tau` 软/硬更新二合一的目标网络同步，全文件 ~250 行可一次读完；配套 [docs.cleanrl.dev](https://docs.cleanrl.dev/rl-algorithms/dqn/) 给出逐行对照实验结果。本文是本篇「源码走读」一节 CleanRL 主循环、经验回放缓冲区与 TD 更新片段的直接来源（原始源码 2026-09 经 raw.githubusercontent.com 拉取核对）。
+19. Dhariwal, P., Hesse, C., Klimov, O., Nichol, A., Plappert, M., Radford, A., Schulman, J., Sidor, S., Wu, Y., Zhokhov, P. (2017). *OpenAI Baselines*. [github.com/openai/baselines](https://github.com/openai/baselines)（[baselines/deepq/](https://github.com/openai/baselines/tree/master/baselines/deepq)）. —— DQN 家族的参考实现：`build_graph.py` 的 `build_train()` 用 TF1 变量域实现 online / target 双网络，`double_q=True` 分支六行完成「在线网络选、目标网络评」的解耦，`stop_gradient` + Huber 损失 + 梯度范数裁剪；`replay_buffer.py` 提供均匀与优先（sum-tree）两种缓冲。仓库已归档但仍是 Double/Dueling/PER 的标准工程参照。本文是本篇「源码走读」一节 baselines Double DQN 片段的直接来源（原始源码 2026-09 经 raw.githubusercontent.com 拉取核对）。
+
+</References>

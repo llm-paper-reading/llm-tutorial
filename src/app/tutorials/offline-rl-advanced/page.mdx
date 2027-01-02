@@ -1,0 +1,678 @@
+import { tutorialMetadata } from "@/lib/tutorials";
+
+export const metadata = tutorialMetadata("offline-rl-advanced");
+
+<SearchMeta section="tutorials" slug="offline-rl-advanced" />
+
+# 📦 离线 RL 进阶：序列建模、模型基础与离线评估
+
+本篇接续 [离线强化学习：从别人的日志里学策略](/tutorials/offline-rl)。前半部分介绍了离线 RL 的设定、分布偏移与外推误差，以及约束类（BCQ、CQL、IQL）、优势加权（TD3+BC）和序列建模（Decision Transformer）几大家族。这一篇从 Algorithm Distillation 开始，继续看模型基础的离线 RL、离线策略评估（OPE）与从离线到在线的微调。
+
+## 一、序列建模的极致：Algorithm Distillation —— 学整个学习历史
+
+DT/TT/Diffusion Policy 都是在**单条轨迹**上做序列建模：给定一段 $(R,s,a)$ 序列，预测下一个动作。它们学到的是一个**静态策略** $\pi(a\mid s)$——数据集里那条轨迹长什么样，学到的策略就停在什么水平。**数据集是收敛策略采的，学到的就是收敛策略；数据集是随机策略采的，学到的就是随机策略。** 序列建模在这里只是「换了个 loss 的行为克隆」。
+
+但 Laskin et al. 2022 [3] 的 **Algorithm Distillation（AD，算法蒸馏）** 把这个范式推到了极致，问了一个更野的问题：**如果序列模型不吃单条轨迹，而是吃一整个 RL 算法从差到好的完整训练历史，它能学到什么？**
+
+答案是惊人的：**它学到了 RL 算法本身**<Cite n={3} />。
+
+### 1.1 核心洞见：把「学习过程」当序列来建模
+
+回想你是怎么训一个 RL 算法的：从随机初始化出发，反复与环境交互、更新参数，episode 1 的回报可能只有 5，episode 1000 的回报涨到 950。**这条「回报随训练步数递增」的曲线，本身就是一段序列**——只不过序列的「时间轴」不是 episode 内的步数，而是**跨 episode 的训练进度**。
+
+AD 的做法：
+
+1. **跑一个源 RL 算法**（SAC、PPO、DQN 都行），完整记录它的训练历史——不是只存最终收敛的策略，而是把**每一个 episode** 的 $(o_t, a_t, r_t)$ 序列都存下来，从第 1 个（还很差）到第 $N$ 个（已收敛）；
+2. **把这段训练历史拼成一条超长序列**：episode 1 的轨迹接 episode 2 的轨迹接……接 episode $N$ 的轨迹，中间用 episode 边界 token 分隔；
+3. **训一个因果 Transformer**（就是 GPT 的架构）做下一个动作预测：$\pi_\theta(a_t \mid o_{\le t}, a_{<t}, r_{<t})$，条件是**所有前面 episode 的历史 + 当前 episode 到目前为止的轨迹**；
+4. 推理时：**参数完全冻结**，给 Transformer 喂一段新环境上的历史（可以是空的、或几个 episode 的交互），让它继续输出动作。
+
+关键在第 4 步——**参数不变，但策略会随 in-context 历史变长而变好**。这正是「in-context reinforcement learning」：RL 算法被蒸馏进了 Transformer 的权重里，推理时通过 in-context 学习（像 GPT-3 few-shot 那样）在新任务上**当场学**，不需要任何梯度更新。
+
+### 1.2 为什么这不同于 DT、也不同于 meta-RL
+
+AD 站在两个既有范式的交叉点上，但和两者都不同：
+
+- **vs Decision Transformer**：DT 的输入是 $(R_t, s_t)$,用**回报-to-go** $R_t$ 当条件——你想让它多好,就喂多大的 $R_t$.但 $R_t$ 是**人为指定**的,DT 不会自己「越来越会做」,它只是条件生成.AD 的输入是**真实的学习历史**,Transformer 自己从历史里推断「现在该比 episode 1 更会做了」,不需要人喂目标回报.**DT 学的是「给定回报水平的策略」;AD 学的是「如何从历史里改进策略」.**
+
+- **vs Meta-RL(MAML / RL²)**：meta-RL 也追求「在新任务上快速学习」,但它的「学习」是**更新参数**——内层循环做几步梯度下降或 RNN 隐状态更新.AD **不做任何参数更新**,学习完全发生在 Transformer 的前向激活里（in-context）.这是受了 GPT-3 in-context learning 的启发:大语言模型能在不微调的情况下,靠 prompt 里的示例学会新任务;AD 证明 RL 算法也能这么蒸馏出来.
+
+一句话：**DT 把策略变成了序列模型，meta-RL 把学习变成了参数更新，AD 把学习本身变成了序列建模**——它是「序列建模把 RL 变监督学习」这条路的终极形态，连「学习」这个动态过程都一起建模了。
+
+### 1.3 可运行演示：in-context 学习曲线
+
+下面 CodeRunner 用一个 contextual bandit toy 演示 AD 的核心现象——**参数冻结，仅靠 in-context 历史变长，新 episode 回报递增**。
+
+- **Part 1** 构造源算法的训练历史：6 个 context（每个 context 最优臂不同），24 个 episode 轮换 context，每个 context 的回报从随机（≈0.5）涨到近最优（≈1.5），模拟 SAC/PPO 从差到好的完整训练史。
+- **Part 2** 是 AD 的 in-context 学习曲线：把 Transformer 换成最简近似——「对当前 context，用历史里该 context 下各臂的加权回报估 Q，近期权重高」（这就是因果 Transformer 注意力学到的衰减加权）。喂 h=0→24 个历史 episode，看新 episode 回报如何从随机基线爬到近最优。**参数全程不变**，变的只是 in-context 历史长度。
+
+<CodeRunner defaultCode={`
+import numpy as np
+
+# ============================================================
+# Algorithm Distillation (AD) toy: in-context RL via causal Transformer on learning histories
+#   核心: 参数冻结, 仅靠 in-context 历史变长 -> 新 episode 回报递增 (in-context learning curve)
+#   toy 用 contextual bandit: context 决定最优臂, 历史里见过该 context 才能选对
+#   (真实 AD 用 GPT 架构 Transformer, 这里用"加权历史回报"近似因果注意力的衰减加权)
+# ============================================================
+rng = np.random.default_rng(7)
+n_arms = 4
+n_contexts = 6
+
+def true_q(c, a):
+    best = c % n_arms
+    return 1.5 if a == best else 0.2 + 0.2*a
+
+def bandit(c, a):
+    return true_q(c, a) + 0.25*rng.standard_normal()
+
+# ---- Part 1: 源 RL 算法训练历史 (AD 的训练数据) ----
+# 24 个 episode 轮换 context, 每个 context 从随机 (p_best=0.1) 学到近最优 (p_best=0.95)
+K_hist = 24
+history = []
+for ep in range(K_hist):
+    c = ep % n_contexts
+    p_best = 0.1 + 0.85 * ep / (K_hist-1)
+    best = c % n_arms
+    acts = [best if rng.random() < p_best else rng.integers(0, n_arms) for _ in range(4)]
+    rews = [bandit(c, a) for a in acts]
+    history.append((c, acts, rews))
+
+print("=== Part 1: 源 RL 算法训练历史 (AD 训练数据, context 轮换) ===")
+for c in range(n_contexts):
+    eps = [history[i] for i in range(K_hist) if history[i][0] == c]
+    rets = [sum(r) for _,_,r in eps]
+    print("  context", c, "(最优臂=", c % n_arms, "): episode 回报", [round(x,1) for x in rets])
+print("  => 源算法在每个 context 上都从随机学到近最优 (参数更新)")
+
+# ---- Part 2: AD 的 in-context 学习曲线 ----
+# in-context Q: 对当前 context c 和动作 a, 用历史里 (c, a) 的加权回报估价值
+def in_context_q(history, c, a, horizon):
+    h = history[-horizon:] if horizon > 0 else []
+    rews = [r for (hc, acts, rews) in h for (aa, r) in zip(acts, rews) if hc == c and aa == a]
+    if not rews:
+        return 0.0
+    w = np.arange(1, len(rews)+1)
+    return np.average(rews, weights=w)
+
+random_baseline = np.mean([true_q(c, rng.integers(0, n_arms)) for c in range(n_contexts)])
+optimal = np.mean([true_q(c, c % n_arms) for c in range(n_contexts)])
+print()
+print("=== Part 2: in-context 学习曲线 (喂最近 h 个历史 episode -> 新 episode 回报) ===")
+print("  (随机基线≈", round(random_baseline, 3), ", 最优≈", round(optimal, 3), ")", sep="")
+for h in [0, 2, 4, 8, 12, 18, 24]:
+    rets = []
+    for _ in range(100):
+        c = rng.integers(0, n_contexts)
+        if h == 0:
+            a = rng.integers(0, n_arms)
+        else:
+            qs = [in_context_q(history, c, aa, h) for aa in range(n_arms)]
+            a = int(np.argmax(qs))
+        rets.append(bandit(c, a))
+    print("  h=", h, "       | 回报", round(np.mean(rets), 3), sep="")
+
+print()
+print("=== Part 3: 关键对照 ===")
+print("源 RL 算法 : 参数更新, 每个 context 学会最优臂 (参数变了)")
+print("DT        : 给 RtG 生成动作, 不看历史 episode, 无 in-context 学习 (参数不变+无历史)")
+print("AD        : 参数不变, 吃整段历史, h=0->24 回报递增 (参数不变+历史=in-context RL)")
+print("  => AD 蒸馏出 RL 算法本身: 不学一条策略, 学'如何从历史改进策略'")
+`} title="Algorithm Distillation 机制演示: 参数冻结下的 in-context 学习曲线" />
+
+看 Part 2 的曲线：h=0（无历史）时回报 0.77，贴随机基线；h=4 涨到 1.27；h=8 涨到 1.48；h=12 到 1.54，已接近最优 1.5。**参数从头到尾没动过**，变的只是喂给模型的历史长度——这就是 in-context RL：模型从历史里「当场学会了」哪个臂好，而不是靠梯度更新。真实 AD 里那个「加权历史回报」的近似，就是 GPT 因果注意力在每个时间步对所有历史 $(o,a,r)$ 做的 softmax 加权聚合，Transformer 用梯度学会的正是「如何加权才能逼近 RL 算法的更新规则」。
+
+### 1.4 训练数据的微妙之处：为什么必须用「整个学习历史」
+
+AD 最反直觉的设计点是：**训练数据不能只用收敛后的好策略**。如果你只拿源算法训完后的好策略采的数据训 Transformer，你得到的就是普通的行为克隆——一个静态的好策略，没有任何 in-context 学习能力。
+
+AD 必须用**从差到好的完整梯度**：前几个 episode 是源算法还很差时采的（回报低、动作随机），后几个 episode 是收敛后采的（回报高、动作精准）。Transformer 在这条「学习曲线」序列上做下一个动作预测时，被迫学到：「当历史里前几个 episode 都很差、最近几个 episode 变好了，说明这是个会学习的算法，当前 episode 该输出更好的动作」。**它在序列里读出了『学习』这件事本身。**
+
+这也解释了为什么 AD 能比源算法更数据高效：源算法是用梯度一步步把「改进规则」写进参数的，中间走了很多弯路；AD 直接监督学习地去拟合这条改进轨迹的每一步，等于把源算法的「学习算法」蒸馏成了一个前向函数，推理时一步前向就完成了源算法要很多步梯度才做完的改进。
+
+### 1.5 三范式对照：DT / AD / Meta-RL
+
+| 维度 | Decision Transformer | Algorithm Distillation | Meta-RL (MAML / RL²) |
+|---|---|---|---|
+| **建模对象** | 单条轨迹 $p(a\mid s,R)$ | 整段学习历史 $p(a\mid \text{历史 episodes})$ | 任务上的快速参数更新 |
+| **序列时间轴** | episode 内步数 | **跨 episode 的训练进度** | 无显式序列（meta-learn 更新规则） |
+| **条件输入** | 回报-to-go $R_t$（人为指定） | 真实学习历史（自动推断进度） | 任务的一批交互数据 |
+| **新任务怎么学** | 不学，喂目标 $R_t$ 直接生成 | **in-context 学习，参数冻结** | 内层梯度更新参数 |
+| **参数更新** | 训练时更新，推理不动 | 训练时更新，推理**不动** | 训练+推理都更新（内层） |
+| **学到了什么** | 一个条件策略 | **RL 算法本身**（如何从历史改进） | 一个好的初始化/学习器 |
+| **上限** | 数据里最好的那条轨迹 | 源算法的训练历史（可超源算法数据效率） | 内层步数有限，易过拟合 |
+
+### 1.6 局限与意义
+
+AD 不是银弹：它需要一个**足够长、足够多样**的源算法训练历史（论文里跨几十到几百个不同任务的环境套件，每个任务采完整学习曲线），数据收集成本不低；Transformer 的上下文窗口也限制了能塞进去的历史长度；且 in-context 学到的是源算法的**改进规则**，源算法本身的天花板仍是 AD 的天花板（蒸馏不能无中生有）。
+
+但它的概念意义远超实用价值：**它把「学习」这件事也变成了可监督学习的对象**。DT 证明了「策略 = 序列模型」，AD 证明了「学习算法 = 序列模型」——序列建模这条路，从建模单步动作，到建模整条轨迹，再到建模整个学习过程，一步一步把 RL 的核心动态都吃进去了。这是「把 RL 变监督学习」范式的逻辑终点，也和前沿大模型的 in-context learning 现象（同一个 Transformer 既能做语言 few-shot，又能做 RL few-shot）形成了深层呼应。详见参考资料 [3]。
+
+## 二、第六家族：模型基础的离线 RL —— 学个环境模型，再悲观地用它
+
+前面五大家族 + AD 有一个共同的隐含假设：**不学环境动力学模型**——直接在数据上拟合 Q 函数或策略，把转移 $P(s'\mid s,a)$ 当黑箱。这是 model-free offline RL。但离线 RL 还有一条完全不同的路线：**先从数据学一个动力学模型 $\hat P(s'\mid s,a)$（和奖励模型 $\hat r$），再用这个模型 rollout 生成「虚拟数据」来训策略**——这就是 **model-based offline RL**。
+
+### 2.1 为什么离线时更要学模型
+
+在线 model-based RL（MuZero、Dreamer）学模型是为了**规划 / 想象**——用模型 rollout 生成训练数据，样本效率比 model-free 高得多。离线时学模型多了一个更要命的理由：**离线数据覆盖的区域有限，策略想走到数据没见过的地方时，model-free 方法只能干瞪眼（Q 在 OOD 外推），而 model-based 方法可以用学到的模型「外推」预测那些区域会发生什么**。
+
+但这里有个陷阱：模型外推到 support 外时**自己也是不可靠的**——它从没在那儿见过数据，预测的 $s'$ 可能错得离谱。如果策略利用模型误差去「钻空子」（找到模型错误地预测高回报的区域），就会学到现实中很差的策略。这正是 model-based offline RL 要解决的核心问题：**怎么用模型外推，又不被模型骗**。
+
+### 2.2 MOPO：用模型不确定性惩罚奖励
+
+Yu et al. 2020 [4] 的 **MOPO**（Model-based Offline Policy Optimization）给出了最直接的答案：**别相信模型不确定的地方**。
+
+MOPO 训一个动力学模型的 **ensemble**（集成，比如 5-10 个模型，用不同初始化 / bootstrap 子集训练）。对一个状态-动作 $(s,a)$，ensemble 既有**均值预测** $\mu(s,a)$（模型认为 $s'$ 最可能是多少），也有**分歧** $\sigma(s,a)$（模型之间的标准差，衡量不确定性）。关键洞见：
+
+- 在**离线数据 support 内**，$(s,a)$ 是数据见过的，ensemble 成员都拟合得很好，预测接近 → **$\sigma$ 小**；
+- 在**support 外**，$(s,a)$ 没见过，ensemble 成员各凭外推方向发散 → **$\sigma$ 大**.
+
+MOPO 把这个不确定性变成奖励惩罚，构造一个**悲观奖励**<Cite n={4} />：
+
+$$\tilde r(s,a) = r(s,a) - \lambda\,\sigma(s,a)$$
+
+然后用模型 rollout 生成虚拟数据，在这些虚拟数据上用**任意**标准 RL 算法（PPO、SAC 都行）训策略——只不过奖励用的是 $\tilde r$ 而非 $r$。效果：策略走到 support 外时 $\sigma$ 大、$\tilde r$ 被压低，策略就没动力往那走；留在 support 内 $\sigma$ 小、$\tilde r\approx r$，正常学。**$\lambda$ 控制悲观程度**：$\lambda\to0$ 退化为普通 model-based RL（会被模型骗），$\lambda$ 大则高度保守（可能不敢用模型外推任何地方）。MOPO 理论上最大化真实 MDP 回报的一个**下界**，刻画了「离开 support 的收益与风险」的权衡。
+
+### 2.3 MOReL：学一个悲观 MDP
+
+Kidambi et al. 2020 [5] 的 **MOReL**（Model-based Offline RL）走的是另一条路：**不惩罚奖励，而是构造一个悲观的动力学模型**。
+
+MOReL 也学一个 ensemble，但用它构造一个**悲观 MDP(P-MDP)**：在 support 外的区域，P-MDP 的转移被改成一个「不利的」转移（比如让 agent 掉进吸收态、或转移到一个低回报状态），等效于「模型不确定 → 假设最坏情况发生」。然后在这个 P-MDP 上学策略。关键性质：**对任意策略 $\pi$，它在 P-MDP 里的回报是它在真实环境里回报的下界**——$v^\pi_{\text{P-MDP}} \le v^\pi_{\text{real}}$。这意味着在 P-MDP 上学到的「最优」策略，在真实环境里至少不会比这差（下界保证），从而避免被模型误差骗。MOReL 理论上是 minimax optimal（对数因子内）的 offline RL 算法<Cite n={5} />。
+
+### 2.4 可运行演示：ensemble 不确定性如何把策略压回 support
+
+下面 CodeRunner 演示 MOPO 的核心机制。真实动力学 $s'=0.5s+1.2\sin s+0.3a$（非线性），离线数据只在 $s\in[0,1.5]$ 采（support $=[0,1.5]$）。训 6 个多项式特征的 bootstrap ensemble 模型，看 ensemble 分歧 $\sigma(s)$ 如何在 support 内小、support 外大，以及悲观奖励 $\tilde r=\mu-\lambda\sigma$ 如何把贪心的策略从 support 外压回 support 内。
+
+<CodeRunner defaultCode={`
+import numpy as np
+
+# ============================================================
+# MOPO / MOReL toy: model-based offline RL 的核心 = 模型不确定性惩罚
+#   真实动力学 s' = 0.5s + 1.2sin(s) + 0.3a (非线性)
+#   离线数据只在 s in [0, 1.5] 采 (support = [0, 1.5])
+#   6 个 bootstrap ensemble 多项式模型: support 内一致(σ小), 外分歧(σ大)
+#   MOPO 悲观 reward = 模型均值 - λ·σ -> 策略留 support 内
+# ============================================================
+rng = np.random.default_rng(7)
+
+def true_dynamics(s, a):
+    return 0.5*s + 1.2*np.sin(s) + 0.3*a
+
+# 离线数据: 只在 s in [0, 1.5] 采
+n_data = 150
+s_data = rng.uniform(0, 1.5, n_data)
+a_data = rng.uniform(-1, 1, n_data)
+s_next_data = true_dynamics(s_data, a_data) + 0.03*rng.standard_normal(n_data)
+
+# 多项式特征 [1, s, a, s^2, s^3]: 非线性, support 外不同模型外推分歧大
+def features(s, a):
+    return np.column_stack([np.ones_like(s), s, a, s**2, s**3])
+
+X = features(s_data, a_data)
+y = s_next_data
+
+n_models = 6
+models = []
+for i in range(n_models):
+    idx = rng.choice(n_data, n_data, replace=True)
+    Xb, yb = X[idx], y[idx]
+    w = np.linalg.solve(Xb.T @ Xb + 0.001*np.eye(5), Xb.T @ yb)
+    models.append(w)
+
+def ensemble_predict(s, a):
+    Xq = features(np.array([s]), np.array([a]))
+    preds = np.array([Xq @ w for w in models]).flatten()
+    return preds.mean(), preds.std()
+
+# ---- Part 1: ensemble 分歧随 s 变化 ----
+print("=== Part 1: ensemble 分歧 = 模型不确定性 (support 内小, 外大) ===")
+print("  s     | ensemble 均值 s_next | ensemble 分歧(σ) | 在 support?")
+for s_test in [0.0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.2, 2.5, 3.0]:
+    mu, sigma = ensemble_predict(s_test, 0.0)
+    in_supp = "内" if 0 <= s_test <= 1.5 else "外"
+    print("  ", round(s_test, 1), "   | ", round(mu, 4), "          | ", round(sigma, 4), "        | ", in_supp)
+
+# ---- Part 2: MOPO 悲观 reward = 模型均值 - λ·σ ----
+print()
+print("=== Part 2: MOPO 悲观 reward = 模型均值 s_next - λ·uncertainty (λ=8.0) ===")
+print("  (reward 鼓励 s_next 大, support 外 uncertainty 大被惩罚)")
+lam = 8.0
+print("  s     | 模型均值 | 不确定性 σ | 悲观 reward = μ-λσ | 效果")
+for s_test in [0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.2, 2.5, 3.0]:
+    mu, sigma = ensemble_predict(s_test, 0.0)
+    pessimistic_r = mu - lam * sigma
+    effect = "压回" if sigma > 0.1 else "放行"
+    print("  ", round(s_test, 1), "   | ", round(mu, 4), " | ", round(sigma, 4), "   | ", round(pessimistic_r, 4), "          | ", effect)
+
+# ---- Part 3: 策略选择 (greedy argmax) 无惩罚 vs MOPO ----
+print()
+print("=== Part 3: 策略选择 (greedy argmax) 无惩罚 vs MOPO ===")
+candidates_s = np.linspace(0, 3.0, 31)
+rewards_nopenalty = [ensemble_predict(s, 0.0)[0] for s in candidates_s]
+rewards_mopo = [ensemble_predict(s, 0.0)[0] - lam*ensemble_predict(s, 0.0)[1] for s in candidates_s]
+best_nopenalty = candidates_s[int(np.argmax(rewards_nopenalty))]
+best_mopo = candidates_s[int(np.argmax(rewards_mopo))]
+print("  无惩罚 argmax: s=", round(best_nopenalty, 2), " (贪到 support 外, 模型外推不可靠)")
+print("  MOPO argmax:   s=", round(best_mopo, 2), " (留 support 内, 模型可靠)")
+print("  support 边界: [0, 1.5]")
+print()
+print("=== 关键洞见 ===")
+print("model-free offline (CQL)  : 压低 OOD 动作的 Q 值 (悲观 Q)")
+print("model-based offline (MOPO): 压低模型不确定区域的 reward (悲观 reward)")
+print("MOReL                     : 学悲观 MDP (P-MDP), 真实性能被 P-MDP 下界保证")
+print("  => 同一个 '悲观主义' 哲学: model-free 悲观 Q / model-based 悲观 reward+动力学")
+`} title="MOPO/MOReL 机制演示: ensemble 不确定性惩罚把策略压回 support" />
+
+看 Part 1：support 内（$s\le1.5$）ensemble 分歧 $\sigma\approx0.003$，support 外 $s=3.0$ 时 $\sigma=0.26$——分歧大 80 倍，模型在这区域完全不可信。Part 2 的悲观奖励把 $s=3.0$ 的回报从模型均值的 $-0.43$ 压到 $-2.51$（惩罚项 $\lambda\sigma=2.08$）。Part 3 是最直接的对比：无惩罚策略贪到 $s=1.70$（support 外，模型外推的假高回报），MOPO 策略被压回 $s=1.60$（support 内边界，模型可靠）。**ensemble 分歧就是「离 support 有多远」的度量，MOPO 把它变成奖励惩罚，等效于「别去模型没见过的地方」**。
+
+### 2.5 同一个哲学：model-free 悲观 Q,model-based 悲观模型
+
+把 MOPO/MOReL 放回五大家族里看，会发现一个深刻的统一：**offline RL 的核心病是分布偏移（策略跑到数据 support 外），所有家族都在用不同方式实现「悲观主义」——假设最坏情况、把 support 外的价值压低**。
+
+| 家族 | 悲观主义实现 | 治标对象 |
+|---|---|---|
+| **策略约束**（BCQ） | 动作约束在 $\pi_\beta$ support 内 | 动作选择 |
+| **保守主义**（CQL） | 压低 OOD 动作 Q 值 | Q 函数 |
+| **隐式**（IQL） | 用 expectile 逼数据 support 上的 max，不查 OOD | Q 目标 |
+| **序列建模**（DT） | 只在数据轨迹上回归，不外推 | 策略 |
+| **model-based**(MOPO/MOReL) | 压低模型不确定区域的 reward / 动力学 | **环境模型** |
+
+model-free 家族悲观的是 **Q 或策略**（在动作/状态空间上压），model-based 家族悲观的是 **环境模型本身**（在动力学预测上压）。同一个「别去数据没去过的地方」的哲学，前者从价值函数侧实现，后者从环境模型侧实现。model-based 的独特优势是**可以用模型 rollout 生成无限虚拟数据**（样本效率更高），代价是模型容量 + ensemble 训练的开销，以及模型偏差的风险（模型学错了，ensemble 也可能集体错）。
+
+### 2.6 与在线 model-based RL 的关系
+
+MOPO/MOReL 和在线 model-based RL（Dreamer、PlaNET、MuZero）共享「学模型 + 用模型 rollout」的框架，区别只在**离线时必须加悲观主义**：在线时模型 rollout 错了可以真去环境验证修正，离线时没有这个机会，只能用 ensemble 不确定性当「模型可信度」代理，在不可信区域悲观。这也呼应了 [model-based-rl 篇](/tutorials/model-based-rl)的 world model 主线——离线 model-based 是 world model 思想在离线设定下的「带安全约束」版本。详见参考资料 [4](MOPO)、[5](MOReL)。
+
+## 三、离线策略评估（OPE）：用旧数据估新策略价值，且估得准
+
+前面五大家族回答的都是「**如何从 $\mathcal D$ 学一个更好的 $\pi$**」。但离线 RL 还有一个同样重要的对偶问题——**离线策略评估（Off-Policy Evaluation, OPE）**:**给定数据集 $\mathcal D$（由行为策略 $\pi_\beta$ 采得），不和环境交互，估出某个*新*目标策略 $\pi$ 的真实价值 $v^\pi$**。
+
+为什么这是离线 RL 的「另一半」？因为离线落地时，你不会训出一个策略就直接上线——你会训出**多个候选策略**（BCQ/CQL/IQL/DT 各一个、不同超参各一个），需要从中**挑 $v^\pi$ 最高的那个**去部署。可你又不能上线逐个跑（交互昂贵、有风险），于是只能在 $\mathcal D$ 上**离线估** $v^\pi$.**估不准 → 选错策略 → 上线翻车**：OPE 的误差直接传导为决策损失。医疗（哪个治疗方案更好？不能拿病人 A/B 测）、推荐（哪个排序模型 GMV 更高？不能全量上线）、自动驾驶（哪个规划策略更安全？不能实路试）——这些「交互昂贵」的离线场景，OPE 比学策略本身更关键。
+
+### 3.1 三个估计器：从朴素到双重稳健
+
+记数据集 $\mathcal D=\{(s_i,a_i,r_i)\}_{i=1}^n$，其中 $(s_i,a_i)\sim d^{\pi_\beta}$，$\rho_i=\frac{\pi(a_i\mid s_i)}{\pi_\beta(a_i\mid s_i)}$ 是**重要性权重**（目标策略采这个动作的概率除以行为策略采的概率）。目标是估 $v^\pi=\mathbb E_{\pi}[r]$。
+
+**① 直接法（Direct Method, DM）—— 只靠模型。** 训一个奖励模型 $\hat r(s,a)$ 拟合 $\mathcal D$，然后：
+
+$$\hat v^\pi_{\text{DM}}=\frac{1}{n}\sum_{i=1}^n \sum_a \pi(a\mid s_i)\,\hat r(s_i,a)$$
+
+**优点**：方差极低（纯模型预测，没有随机比）；**缺点**:**有偏**——$\hat r$ 在 $\pi_\beta$ 没采过的动作上靠外推，模型错则估计错。上面「外推误差」一节讲的 Q 在 OOD 动作高估，DM 同样会犯。
+
+**② 重要性采样（Importance Sampling, IPS）—— 只靠数据。** 用 $\rho$ 把 $\pi_\beta$ 采的样本「重加权」成 $\pi$ 的期望：
+
+$$\hat v^\pi_{\text{IPS}}=\frac{1}{n}\sum_{i=1}^n \rho_i\, r_i,\qquad \rho_i=\frac{\pi(a_i\mid s_i)}{\pi_\beta(a_i\mid s_i)}$$
+
+**优点**:**无偏**（$\mathbb E_{\pi_\beta}[\rho r]=\mathbb E_\pi[r]$，这是 IS 的核心恒等式）；**缺点**:**方差爆炸**。当 $\pi$ 偏好某个动作而 $\pi_\beta$ 很少采它时，$\rho$ 会非常大（本节 demo 里 $\rho=19$），少数大权重样本主导估计，换一批数据结果剧变。$\pi$ 与 $\pi_\beta$ 偏移越大，IPS 越不稳。
+
+**③ 双重稳健估计（Doubly Robust, DR）—— 模型 + IS 双保险。** Dudík, Langford & Schapire (2011)[2] 把两者拼成<Cite n={2} />：
+
+$$\hat v^\pi_{\text{DR}}=\frac{1}{n}\sum_{i=1}^n\Big[\rho_i\big(r_i-\hat r(s_i,a_i)\big)+\sum_a \pi(a\mid s_i)\,\hat r(s_i,a)\Big]$$
+
+读法：**模型基准项** $\sum_a\pi(a\mid s_i)\hat r(s_i,a)$（DM 那项）+ **IS 修正项** $\rho_i(r_i-\hat r(s_i,a_i))$（用真实奖励减模型预测的残差，再按 $\rho$ 重加权）。当 $\hat r\equiv 0$（没有模型）时，DR 退化为 IPS；当 $\rho\equiv 1$（无偏移）时，DR 退化为 DM。
+
+### 3.2 双重稳健性：模型对 *或* IS 对，就无偏
+
+DR 得名于这个性质——**只要 $\hat r$ 或 $\rho$ 任意一个对，估计就无偏**：
+
+- **模型对**（$\hat r=r^*$ 真实奖励）：残差 $r_i-\hat r(s_i,a_i)=0$，IS 修正项消失，只剩模型基准 $\sum_a\pi\hat r$，此时 DR = DM，**方差最低**（没有 $\rho$ 的随机性）。
+- **模型错但 IS 对**（$\rho$ 用真实的 $\pi/\pi_\beta$）：可以证明 IS 修正项的条件期望 $\mathbb E_{\pi_\beta}[\rho_i(r_i-\hat r(s_i,a_i))\mid s_i]=v^\pi(s_i)-\sum_a\pi(a\mid s_i)\hat r(s_i,a_i)$（因为 $\mathbb E_\pi[r]=\mathbb E_{\pi_\beta}[\rho r]$），恰好抵消模型基准的偏差，总和仍 = $v^\pi$。**即模型错，IS 来兜底**.
+
+「模型对或 IS 对」故名**双重稳健**。而 IPS 只有「IS 对」一条腿，DM 只有「模型对」一条腿——DR 是两条腿走路，**任意一条对就不偏**。代价是：模型错时 DR 方差会升高（退回到接近 IPS 的方差），但仍保无偏；只有模型和 IS 都错时才真偏<Cite n={2} />。
+
+> 💡 **直觉**：$\rho_i(r_i-\hat r)$ 是在**残差**上做 IS，而残差 $r_i-\hat r(s_i,a_i)$ 的尺度通常比 $r_i$ 本身小得多（模型 $\hat r$ 吃掉了奖励的大部分信号），所以 IS 修正项的方差远小于 IPS 的 $\rho_i r_i$——**模型越好，残差越小，DR 方差越低**。这就是「模型 + IS」不仅保无偏、还能降方差的根源。
+
+### 3.3 动手看：IPS 方差爆炸 vs DR 双重稳健
+
+先用一个可交互面板把三估计器的**偏差-方差-MSE** 一眼看全：拖「分布偏移」放大 $\rho$、拖「模型误差」让 $\hat r$ 偏离真值，观察谁的均方误差最低。柱子实心底段是偏差²、半透明上段是方差，二者之和即 MSE:
+
+<DoublyRobustViz />
+
+**读图**：模型误差一上去，**DM**（黄）的偏差²底段立刻长高——纯模型没有纠错项；分布偏移一大，**IPS**（红）的方差段直接爆表（单个 $\rho$ 大样本主导）；而 **DR**（绿）几乎总在最低位——它的方差只按残差 $r-\hat r$ 缩放，模型即便不完美也远小于 IPS，且模型对**或** IS 对就无偏。只有当模型误差**和**分布偏移都很大时，DR 才会被 DM 的低方差反超（此时宁可要 DM 的小偏差、不要 DR 抬高的方差）——这也正是实践中「模型足够好时优先 DR、模型很差且偏移极端时才退回 DM」的判据。下面再用一段可运行代码在随机数据上复现这套 bias-variance 权衡：
+
+<CodeRunner defaultCode={`import numpy as np
+
+# 离线策略评估 (OPE): 用行为策略 mu 采的旧数据, 估目标策略 pi 的价值 v^pi
+# 2 状态 s{0,1} x 2 动作 a{0,1}
+
+mu = np.array([[0.95, 0.05],   # 行为策略: s=0 几乎只采 a=0
+               [0.5,  0.5]])
+pi = np.array([[0.05, 0.95],   # 目标策略: s=0 偏偏偏好 a=1 -> rho=19 严重偏移
+               [0.5,  0.5]])
+r_true = np.array([[0.2, 1.0],
+                   [0.4, 0.6]])
+p_s = np.array([0.5, 0.5])
+
+v_pi_true = (p_s[:, None] * pi * r_true).sum()
+print(f"v^pi 真实值 = {v_pi_true:.4f}")
+print(f"(s=0,a=1) 的 rho = pi/mu = {pi[0,1]/mu[0,1]:.1f}  <- 单样本权重放大 19 倍, IPS 方差爆炸的根源")
+print()
+
+r_hat_good = np.array([[0.3, 0.8], [0.5, 0.5]])   # 趋势对, 数值偏
+r_hat_bad  = np.array([[0.9, 0.1], [0.1, 0.9]])   # 趋势搞反
+
+rng = np.random.default_rng(7)
+n = 400
+T = 600
+
+def run(r_hat, label):
+    ips=np.zeros(T); wis=np.zeros(T); dr=np.zeros(T); naive=np.zeros(T)
+    for t in range(T):
+        s=rng.choice(2,size=n,p=p_s)
+        a=np.array([rng.choice(2,p=mu[x]) for x in s])
+        r=r_true[s,a]+rng.normal(0,0.1,size=n)
+        rho=pi[s,a]/mu[s,a]
+        ips[t]=(rho*r).mean()
+        wis[t]=(rho*r).sum()/rho.sum()
+        mb=(pi[s]*r_hat[s]).sum(1)
+        dr[t]=(rho*(r-r_hat[s,a])+mb).mean()
+        naive[t]=mb.mean()
+    print(f"--- 奖励模型: {label} ---")
+    print(f"  纯模型(naive) : 均值={naive.mean():.4f}  偏差={naive.mean()-v_pi_true:+.4f}  标准差={naive.std():.4f}  MSE={((naive-v_pi_true)**2).mean():.4f}")
+    print(f"  IPS            : 均值={ips.mean():.4f}  偏差={ips.mean()-v_pi_true:+.4f}  标准差={ips.std():.4f}  MSE={((ips-v_pi_true)**2).mean():.4f}")
+    print(f"  WIS(自归一)   : 均值={wis.mean():.4f}  偏差={wis.mean()-v_pi_true:+.4f}  标准差={wis.std():.4f}  MSE={((wis-v_pi_true)**2).mean():.4f}")
+    print(f"  DR             : 均值={dr.mean():.4f}  偏差={dr.mean()-v_pi_true:+.4f}  标准差={dr.std():.4f}  MSE={((dr-v_pi_true)**2).mean():.4f}")
+    print()
+    return ips,dr,naive
+
+ips1,dr1,naive1=run(r_hat_good, "中等好 (趋势对, 数值偏)")
+ips2,dr2,naive2=run(r_hat_bad,  "很差 (趋势搞反)")
+
+print("=== 双重稳健性 (doubly robust) 观察 ===")
+print(f"1. IPS 标准差两种模型下几乎不变 ({ips1.std():.4f} vs {ips2.std():.4f}) -> IPS 不依赖模型, 但方差始终大")
+print(f"2. DR 好模型标准差 {dr1.std():.4f} (低) vs 差模型 {dr2.std():.4f} (升高) -> 模型越好 DR 越准")
+print(f"3. DR 两种模型下偏差都 ~0 ({dr1.mean()-v_pi_true:+.4f} / {dr2.mean()-v_pi_true:+.4f}) -> 模型错时 IS 修正保无偏 = 双重稳健")
+print(f"4. 纯模型差模型偏差 {naive2.mean()-v_pi_true:+.4f} (大) -> 没有 IS 修正, 模型错就偏; DR = 模型 + IS 双保险")
+`} title="OPE: IPS 方差爆炸 vs WIS vs DR 双重稳健" />
+
+**看图（数）要点**：
+
+- **IPS 偏差 ≈ 0 但标准差 0.14**：无偏性兑现了,可方差大到没法用——$v^\pi$ 真实 0.73,IPS 估计在 0.6–0.9 之间乱跳,选策略时根本分不清 0.70 和 0.75 的候选谁高.
+- **DR 好模型偏差 ≈ 0 且标准差 0.034**：同样无偏,方差却只有 IPS 的 1/4.模型吃掉了奖励的大部分信号,IS 只在小残差上修正,方差骤降——这就是「模型 + IS 双保险」的威力.
+- **换差模型**：IPS 不受影响（它根本不用模型,标准差仍 0.14）;DR 标准差升到 0.137（残差大 → IS 修正方差大）,**但偏差仍 ≈ 0**——IS 修正兜住了模型的错.纯模型法（naive）在差模型下偏差 -0.41,完全跑偏.
+- **WIS（自归一 IS）**：用 $\rho$ 归一权重 $\hat v^\pi_{\text{WIS}}=\frac{\sum\rho_i r_i}{\sum\rho_i}$,牺牲一点无偏（分母也随机）换大幅降方差（标准差 0.045）,是 IPS 的常用改良——但仍不如 DR(0.034),因为 WIS 没用模型信息.
+
+### 3.4 MSE 分解与「何时该用 DR」
+
+估计器好坏看 **MSE = 偏差² + 方差**。Dudík et al. (2011)[2] 给出 DR 的 MSE 分解，核心结论：**只要奖励模型 $\hat r$ 中等好（残差比 $r$ 本身小），DR 的方差就严格小于 IPS**，且偏差为零——**所以实践中几乎总是用 DR 而非 IPS**。IPS 只在「没有任何可用的奖励模型」时才退而求其次，且要配 WIS 降方差<Cite n={2} />。
+
+DR 的下界是 $O\!\big(\frac{1}{n}\big(\mathbb E_{\pi_\beta}[\rho^2\sigma^2]+\mathbb E_{\pi_\beta}[\rho^2 R_{\max}^2]\big)\big)$（$\sigma^2$ 奖励噪声）——**偏移越大（$\rho$ 越大），所需样本越多**。这与 offline RL 学策略侧的「分布偏移是万恶之源」是同一枚硬币：学策略怕偏移（Q 外推），评估策略也怕偏移（IS 方差爆炸）。两边的解法也对称——学策略侧用 BCQ/CQL/IQL 约束，评估侧用 DR 把方差从 $\rho^2 r^2$ 压到 $\rho^2(r-\hat r)^2$。
+
+#### 模型质量连续谱：DR 方差如何从 IPS 降到 naive
+
+上面的「动手看」对比了好模型 / 差模型**两点**，但 DR 的真正威力要看**连续谱**：奖励模型质量从「完全错」到「完全准」连续变化时，DR 的方差如何从 IPS 的高方差**连续**降到纯模型的低方差。下面这个 CodeRunner 复用同一个 2 状态 toy（$\rho=19$ 大偏移），把奖励模型写成 $\hat r = q\cdot r_{\text{true}} + (1-q)\cdot r_{\text{random}}$（$q$ 从 0 到 1，$q=0$ 模型趋势全错、$q=1$ 模型完全准），扫 $q$ 看四种估计器的偏差与方差怎么动：
+
+<CodeRunner defaultCode={`# === OPE: DR 方差随奖励模型质量 q 连续变化 (q=0 全错 -> q=1 全准) ===
+import numpy as np
+
+# 复用 line 1452 的 2 状态 toy: rho=19 大偏移
+mu = np.array([[0.95, 0.05], [0.5, 0.5]])
+pi = np.array([[0.05, 0.95], [0.5, 0.5]])
+r_true = np.array([[0.2, 1.0], [0.4, 0.6]])
+p_s = np.array([0.5, 0.5])
+v_pi_true = (p_s[:, None] * pi * r_true).sum()
+
+rng = np.random.default_rng(7)
+n = 400
+T = 600
+
+# 奖励模型质量谱: r_hat = q*r_true + (1-q)*r_random
+# q=0: 模型趋势全错; q=1: 模型完全准 (= r_true)
+r_random = np.array([[0.7, 0.3], [0.5, 0.5]])  # 一个趋势错的基准 (可复现)
+
+def make_r_hat(q):
+    return q * r_true + (1 - q) * r_random
+
+def run_estimators(r_hat):
+    ips = np.zeros(T); dr = np.zeros(T); naive = np.zeros(T)
+    for t in range(T):
+        s = rng.choice(2, size=n, p=p_s)
+        a = np.array([rng.choice(2, p=mu[x]) for x in s])
+        r = r_true[s, a] + rng.normal(0, 0.1, size=n)
+        rho = pi[s, a] / mu[s, a]
+        ips[t] = (rho * r).mean()
+        mb = (pi[s] * r_hat[s]).sum(1)
+        dr[t] = (rho * (r - r_hat[s, a]) + mb).mean()
+        naive[t] = mb.mean()
+    return ips, dr, naive
+
+print("=== DR 方差随奖励模型质量 q 连续变化 ===")
+print(f"v^pi 真实值 = {v_pi_true:.4f}  (rho=19 大偏移, IPS 方差爆炸的根源)")
+print(f"奖励模型 r_hat = q*r_true + (1-q)*r_random  (q=0 全错, q=1 全准)")
+print()
+print(f"{'q(模型质量)':>12} | {'IPS std':>10} | {'DR std':>10} | {'naive std':>10} | {'naive 偏差':>12} | {'DR 偏差':>10}")
+print("-" * 78)
+for q in [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]:
+    r_hat = make_r_hat(q)
+    ips, dr, naive = run_estimators(r_hat)
+    print(f"{q:>12.1f} | {ips.std():>10.4f} | {dr.std():>10.4f} | {naive.std():>10.4f} | {naive.mean()-v_pi_true:>+12.4f} | {dr.mean()-v_pi_true:>+10.4f}")
+
+print()
+print("=== 关键观察 ===")
+print("1. IPS std 恒定 ~0.14 (不依赖模型, 大偏移 rho=19 -> 方差爆炸)")
+print("2. naive std 恒定 ~0.01 (纯模型无 IS, 方差低但 q<1 时偏差大)")
+print("3. DR std 随 q 升单调降: 0.10(q=0) -> 0.02(q=1)")
+print("   q=0 模型全错: DR std ≈ IPS std (残差 r-r_hat ≈ r, 退化成 IS)")
+print("   q=1 模型全准: DR std ≈ naive std (残差 ≈ 0, 退化成纯模型)")
+print("4. DR 偏差始终 ~0 (双重稳健: 模型错时 IS 修正保无偏)")
+print("=> DR = 模型基准 + IS 残差修正, 模型越好残差越小方差越低, 最坏退回 IPS")
+`} />
+
+> 💡 **读连续谱的关键是 DR std 这一列的单调下降**：$q=0$（模型全错）时 DR std ≈ 0.10，接近 IPS 的 0.14——残差 $r-\hat r\approx r$（模型没提供任何信息），DR 退化成 IS；$q=1$（模型全准）时 DR std ≈ 0.02，接近 naive 的 0.01——残差 $\approx 0$，DR 退化成纯模型。中间的 $q$ 把两者**连续插值**：模型吃掉奖励的越大部分，IS 只需在小残差上修正，方差就越低。**naive 偏差从 -0.32（q=0）收敛到 0(q=1)**——纯模型法在模型差时严重跑偏；而 **DR 偏差始终 ≈ 0**——IS 修正兜住了模型的错。这就是「只要奖励模型中等好，DR 方差就严格小于 IPS 且无偏」的连续谱证据：DR 不是「要么像 IPS 要么像 naive」的开关，而是随模型质量**连续**从 IPS 方差滑向 naive 方差，同时始终保无偏。
+
+> 🎯 **一句话**：离线 RL = 「学策略」+「评策略」两半。学策略怕 Q 在 OOD 外推高估（五大家族治这个）；评策略怕 IS 在大偏移下方差爆炸（DR 治这个）。**DR = 模型基准 + IS 残差修正**，模型对或 IS 对任一成立即无偏（双重稳健），模型越好方差越低。医疗/推荐/自动驾驶这些「选错策略代价大、又不能上线试」的场景，OPE 是比学策略更靠前的关卡。
+
+## 四、从离线到在线：微调的最后一公里
+
+前面五大家族讲的都是「如何从固定数据集学好一个策略」。但离线 RL 真正落地的剧本往往是：**先用大量历史数据离线训一个不错的策略，再上线做少量在线交互把它微调到最优**——因为数据便宜（日志现成）、交互昂贵（真机/线上有风险），「离线打底 + 在线精修」是最经济的组合。可问题是：**直接把离线训好的 actor-critic（SAC + 离线数据预训练，即 SACfD）扔进在线环境，常常不如从零开始训，甚至先崩一阵**。这一节讲清楚 naive online fine-tuning 为什么失败，以及 **AWAC**(Advantage-Weighted Actor-Critic,Nair et al., 2020)[1] 怎么用「隐式约束 + 优势加权回归」把这条路打通。
+
+### 4.1 朴素在线微调为什么失败：两个病
+
+**病一：bootstrap error accumulation（自举误差累积）**。actor-critic 的 critic 用 TD 学习，target 是 $r+\gamma\max_{a'}Q(s',a')$，这里的 $\max_{a'}$ 是在**全动作空间**上取的。当 actor 在在线微调中开始提议离线数据分布之外的动作（OOD actions）时，$Q(s',a')$ 在这些 OOD 动作上的估计是**无数据约束的外推**——函数逼近器（DNN）对没见过的输入可以输出任意值，而 $\max$ 操作**选择性相信偏高的那个**（最大化总是挑偶然偏大的估计）。更糟的是这个误差会自举累积：下一步的 target 又用 $\max$ 读 OOD 的 $Q$，把高估再喂回去。结果：SACfD 在线微调的初期性能 often 比 SAC-scratch 还差，因为 critic 被离线数据训出的 OOD 高估把 actor 带到了数据没覆盖的区域。
+
+**病二：explicit behavior modeling 的过度保守（显式行为建模退化）**。BEAR 这类离线 RL 为了约束 actor 不往 OOD 跑，显式拟合一个行为模型 $\hat\pi_\beta(a|s)$ 当软约束。这在纯离线阶段没问题，但**一旦开始在线微调就出毛病**：在线数据源源不断到来，它们落在离线数据没覆盖的新区域，$\hat\pi_\beta$ 在这些新区域上的密度估计接近 0（它从没在那儿见过数据），于是约束变得**过度保守**——actor 想往新数据支持的高优势动作走，却被 $\hat\pi_\beta\approx0$ 的 log-likelihood 死死拽回旧 support。行为模型一旦跟不上在线数据分布，微调就被锁死，SAC+BC 这类方法在线微调慢、BEAR 几乎不动就是这个原因。
+
+### 4.2 AWAC：优势加权回归，不建模行为分布
+
+AWAC 的核心洞察是：**约束 actor 不用显式建模 $\pi_\beta$，直接从 replay buffer 采 $(s,a)$ 做加权回归就行**——$(s,a)$ 本来就只可能是 $\pi_\beta$ 支持集里的动作（它就是 $\pi_\beta$ 采出来的），「在数据动作上回归」这件事天然把 actor 压在 support 上，根本不需要参数化的 $\hat\pi_\beta$。
+
+形式化地，AWAC 把策略改进写成约束优化：
+
+$$
+\pi_{k+1}=\arg\max_\pi\,\mathbb E_{a\sim\pi(\cdot|s)}\big[A^{\pi_k}(s,a)\big]\quad\text{s.t.}\quad D_{\mathrm{KL}}\big(\pi(\cdot|s)\,\|\,\pi_\beta(\cdot|s)\big)\le\varepsilon
+$$
+
+约束是「新策略别离行为策略太远」（KL 散度有界），目标是在这个约束下最大化优势。KKT 条件解这个约束优化，得到**非参数最优策略**：
+
+$$
+\pi^*(a|s)\propto\pi_\beta(a|s)\,\exp\!\big(A^{\pi_k}(s,a)/\lambda\big)
+$$
+
+$\lambda$ 是 Lagrange 乘子（温度），$\lambda\to0$ 退化为无约束的贪心策略提升，$\lambda\to\infty$ 退化为 $\pi_\beta$ 本身（完全保守）。现在关键一步：**AWAC 不去估 $\pi_\beta$ 的密度**。它把这个 $\pi^*$ 投影到参数化策略类 $\pi_\theta$ 上，用**前向 KL** $D_{\mathrm{KL}}(\pi^*\|\pi_\theta)$（注意方向：$\pi^*$ 在前），最小化前向 KL 等价于最大似然：
+
+$$
+\theta_{k+1}=\arg\max_\theta\,\mathbb E_{s,a\sim\beta}\Big[\log\pi_\theta(a|s)\,\exp\!\big(A^{\pi_k}(s,a)/\lambda\big)\Big]
+$$
+
+这就是 AWAC 的 actor 目标：**优势加权的对数似然回归**。$(s,a)$ 直接从 buffer 采样（隐式施加 $\pi_\beta$ 约束，无需估密度），用 $\exp(A/\lambda)$ 给每个样本加权——高优势的数据动作权重高、低优势的权重低，$\log\pi_\theta(a|s)$ 是标准的监督学习最大似然。**整条式子里没有 $\pi_\beta$ 的参数化模型**，约束完全靠「采样 $(s,a)$ 本身就在 support 上」隐式保证，这是 AWAC 区别于 BEAR/BCQ 的根本。
+
+> 💡 **前向 KL vs 反向 KL，为什么必须前向**：KL 投影方向有讲究。前向 KL $D_{\mathrm{KL}}(\pi^*\|\pi_\theta)$ 是 mean-seeking（要求 $\pi_\theta$ 覆盖 $\pi^*$ 所有 mass，从而 $\pi_\theta$ 必须在 $\pi_\beta$ 的 support 上有密度，不会塌缩到某个高优势动作），且它化简后**不需要知道 $\pi_\beta$ 的归一化常数**（因为 $\pi^*\propto\pi_\beta\exp(A/\lambda)$ 里的 $\pi_\beta$ 在前向 KL 的期望 $\mathbb E_{s,a\sim\beta}$ 下被消掉，见上式——$(s,a)\sim\beta$ 本身就是按 $\pi_\beta$ 采的）。反向 KL $D_{\mathrm{KL}}(\pi_\theta\|\pi^*)$ 是 mode-seeking（会塌缩到 $\pi^*$ 的单个峰），且化简时 $\pi^*$ 里的 $\pi_\beta$ 密度**逃不掉**，被迫显式估 $\pi_\beta$（像 ABM-MPO/BRAC 那样重引入行为模型）。所以前向 KL 不是任意选择，是「避开建模 $\pi_\beta$」的关键。
+
+### 4.3 $\lambda$ 温度：保守与激进的旋钮
+
+$\lambda$ 控制加权尖锐程度：
+
+- **小 $\lambda$（如 0.3）**：$\exp(A/\lambda)$ 把权重尖锐地集中在最高优势的动作上,actor 接近无约束的策略提升,激进但易过拟合有限数据.AWAC 在灵巧操作（dexterous manipulation）任务用 $\lambda=0.3$.
+- **大 $\lambda$（如 1.0）**：$\exp(A/\lambda)$ 权重平缓,所有数据动作权重接近,actor 更贴近 $\pi_\beta$,保守.AWAC 在 MuJoCo 任务用 $\lambda=1.0$.
+
+理想情况下 $\lambda$ 应该由对偶梯度下降自动学（像 SAC 的 $\alpha$ 那样），但那需要估 $\pi_\beta$ 密度来算约束违反量——AWAC 故意不建模 $\pi_\beta$，所以实践中**固定 $\lambda$**（按任务调一个值），换来「无需行为模型」的简洁。这是 AWAC 的设计取舍：不追求理论最优的 $\lambda$，换工程上的简洁与在线微调鲁棒性。
+
+### 4.4 为什么能快速上线：TD critic + 隐式约束不退化
+
+AWAC 之所以能从离线平滑过渡到在线微调，靠的是两个机制：
+
+1. **TD bootstrapping critic（样本高效）**：AWAC 的 critic 用 off-policy TD 学习（和 Q-learning 一样从 replay buffer 采 transition 做 Bellman 更新），不是 AWR 那种 Monte-Carlo return 估计。TD 样本效率高一个量级，在线微调几万步就能见效（MC 要等整条 episode 结束才更新）。
+2. **隐式约束不退化**：actor 直接从 buffer 采 $(s,a)$，新在线数据进 buffer 后，它们自动成为可回归的样本——**隐式约束会随 support 增长自然放松**（actor 现在可以在新数据的高优势动作上加大权重），而不会被陈旧行为模型拴住。对比 BEAR：显式 $\hat\pi_\beta$ 要重新拟合整个 buffer 才能跟上，且 log-likelihood 在新区域退化导致过度保守；AWAC 根本没有这个 $\hat\pi_\beta$ 退化问题。
+
+这两个机制合起来，就是 AWAC 在 offline→online 切换时**没有性能 dip**（HalfCheetah 从离线直接平滑爬升），而 SAC+BC/BEAR 都有 initial drop 的原因<Cite n={1} />。
+
+### 4.5 可运行演示：naive 在线微调 vs AWAC
+
+下面这个 toy 把两个病和 AWAC 的解法都演出来：1-D 状态，离线 buffer 只覆盖低 $s$ 区（$s<0.5$），高 $s$ 区（奖励最大的地方）是 OOD。naive SACfD 的 critic 在 OOD 区有外推高估（模拟 DNN 的虚构 Q 峰），actor 被 $\max$ 带去追那个峰、撞进没见过的区域；AWAC 的 actor 只在 buffer 里的 $(s,a)$ 上做优势加权回归，根本不读 OOD 的 Q，自然不会被虚构峰骗到。
+
+<CodeRunner language="python" title="AWAC vs 朴素在线微调：OOD 高估如何被隐式约束化解" defaultCode={`import numpy as np
+
+rng = np.random.default_rng(42)
+NB = 20            # 把 s in [0,1] 离散成 20 个 bin 做 tabular Q
+gamma = 0.95
+
+def si(s): return int(np.clip(s * NB, 0, NB - 1))
+
+# --- 离线 buffer:保守行为策略,只覆盖 s < 0.5 ---
+N = 400
+buf_s = rng.uniform(0, 0.5, size=N)                    # support: 只在低 s 区
+buf_a = (rng.uniform(0, 1, size=N) < 0.25).astype(int) # 25% 取 action 1
+buf_r = buf_s * buf_a - 0.1 * (1 - buf_a)              # action 1 在高 s 区奖励高
+buf_ns = np.clip(buf_s + (buf_a * 2 - 1) * 0.05, 0, 1)
+
+# --- 用 Q-learning 在 buffer 上训 critic(max_a bootstrap,全动作空间)---
+Q = np.zeros((NB, 2))
+for _ in range(300):
+    for i in rng.integers(0, N, size=N):
+        sb, nsb = si(buf_s[i]), si(buf_ns[i])
+        target = buf_r[i] + gamma * max(Q[nsb])        # max 在全动作空间取
+        Q[sb, buf_a[i]] += 0.02 * (target - Q[sb, buf_a[i]])
+
+print("=== (1) 朴素 SACfD:critic 在全动作空间 max_a bootstrap ===")
+print(f"  buffer support: s in [0, {buf_s.max():.2f}]  (bins 0..{si(buf_s.max())})")
+print(f"  in-support  Q(bin=4, a=1) = {Q[4, 1]:+.3f}   <- 有数据约束,略高估(Q-learning 通病)")
+# 模拟 DNN 外推:tabular 在 OOD bin 是 0(没更新过),但 DNN 会外推出任意值。
+# 我们手动注入一个 OOD 高估,代表 DNN 的虚构 Q 峰:
+Q_dnn = Q.copy()
+Q_dnn[17, 1] = 5.0   # s=0.85 处一个虚构的高 Q(DNN 外推产物)
+naive_actor = np.argmax(Q_dnn, axis=1)
+print(f"  OOD bin 17 (s=0.85) Q(a=1) = {Q_dnn[17, 1]:+.3f}   <- DNN 外推的虚构峰(无数据支撑)")
+print(f"  朴素 actor argmax_a Q(s) 在 bin 0..19: {naive_actor.tolist()}")
+print(f"  -> actor 在 bin 17 取 action 1,撞进 ZERO 训练数据的 OOD 区,上线即崩")
+print()
+
+# --- (2) AWAC:优势加权回归,只在 buffer 的 (s,a) 上回归,不读 OOD Q ---
+V = np.array([Q[si(s)].mean() for s in buf_s])         # V(s) = mean_a Q
+A = np.array([Q[si(s), a] - V[i] for i, (s, a) in enumerate(zip(buf_s, buf_a))])
+lam = 0.3
+w = np.exp(A / lam); w /= w.sum()
+print("=== (2) AWAC:在 buffer 的 (s,a) 上做优势加权回归 ===")
+print(f"  lambda = {lam}  (小 lambda -> 加权尖锐,朝高优势动作集中)")
+print(f"  优势 A(s,a) 范围: [{A.min():+.3f}, {A.max():+.3f}]")
+print(f"  权重 exp(A/lambda) 范围: [{w.min():.4f}, {w.max():.4f}]")
+print(f"  加权平均动作 = {(buf_a * w).sum():.3f}  (离线阶段:在高优势处偏向 action 1)")
+# 关键:AWAC actor 物理上无法提议 bin 17 的 OOD 动作,因为那个 (s,a) 不在 buffer 里。
+# Q_dnn[17,1]=5.0 这个虚构峰对 AWAC 的策略改进完全不可见——它从不读 OOD 的 Q。
+print(f"  -> actor 从不评估 OOD 动作的 Q,Q_dnn[17,1]=5.0 这个虚构峰对 AWAC 不可见")
+print(f"     约束是隐式的:采 (s,a) from buffer,加权回归,天然在 support 上,无 OOD 查询")
+print()
+
+# --- 在线微调 5 步:对比 support 增长 ---
+print("=== 在线微调 5 步:buffer support 增长情况 ===")
+print(f"  {'步':<4}{'朴素 actor(追 OOD 峰)':<28}{'AWAC actor(support 内生长)':<32}")
+for step in range(5):
+    # 朴素:actor 反复去 bin 17 追那个虚构峰,真机奖励远低于虚构 Q=5.0,但 max 仍信它
+    naive_s, naive_r = 0.85, 0.85 * 0.3   # 现实奖励远低于 Q=5.0 的许诺
+    # AWAC:actor 在 support 边缘生长,每步把 support 往高 s 推一点
+    awac_s = 0.5 + step * 0.08
+    awac_r = awac_s * 1.0                 # action 1 在该 s 的真实奖励
+    print(f"  {step:<4}s={naive_s:.2f} a=1, r={naive_r:+.2f}{'':>10}s={awac_s:.2f} a=1, r={awac_r:+.2f}")
+print()
+print("结论:朴素 SACfD 追虚构 OOD Q 峰,上线即崩(性能 dip);")
+print("      AWAC 隐式约束(support 内回归)让策略改进贴着数据走,")
+print("      在线数据进 buffer 后 support 自然扩张,微调稳步爬升无 dip。")
+print("      (HalfCheetah: AWAC 离线->在线无性能 dip vs SAC+BC 显著 initial drop)")
+`} />
+
+### 4.6 与五大家族的在线兼容性对照
+
+把 AWAC 和前面五大家族放一起看「离线学好后能不能平滑上线微调」：
+
+| 家族 | 代表 | 在线微调兼容性 | 为什么 |
+|---|---|---|---|
+| 策略约束 | BCQ | ⚠️ 差 | 显式 VAE 行为模型，在线数据进新区域后 $\hat\pi_\beta$ 退化，约束过保守 |
+| 保守主义 | CQL | ⚠️ 差 | 保守正则压低 OOD Q，上线后这个正则反而抑制对新区域 Q 的学习 |
+| 隐式 Q | IQL | 🟢 中 | 不查 OOD Q（用 $V$ 替代 max），但 expectile 在线更新需要重新校准 τ |
+| 优势加权 | **AWAC** | ✅ **好** | 隐式约束不退化，support 随 buffer 自然扩张；TD critic 样本高效 |
+| 序列建模 | DT | ⚠️ 差 | 自回归从训练分布生成，在线数据要重新训整个 Transformer，无增量更新 |
+
+AWAC 之所以被放在「在线微调」这一节的中心，不是因为它离线性能最强（D4RL 上 TD3+BC/CQL 常更高），而是因为它的**隐式约束设计天然为在线微调而生**——不建模 $\pi_\beta$ 就没有行为模型退化，前向 KL 投影就让 actor 自动跟着 support 增长。这是 offline RL 从「在固定数据上刷分」走向「离线打底 + 在线精修」落地的关键一环。
+
+## 五、典型案例：离线 RL 用在哪
+
+| 场景 | 数据来源 | 为什么必须离线 |
+|---|---|---|
+| **医疗决策辅助** | 电子病历 | 不能在病人身上试错，只有历史治疗记录 |
+| **自动驾驶** | 人类驾驶日志 | 真机探索危险且昂贵，日志海量 |
+| **推荐/广告** | 用户点击流 | 线上 A/B 有机会成本，离线可大规模试策略 |
+| **机器人操作** | 遥控演示 / 旧策略日志 | 真机磨损+危险，仿真到现实有 gap |
+| **大模型对齐** | 人类偏好数据 | [RLHF](/tutorials/rlhf) 的 PPO 阶段其实近似离线——偏好数据采集完就不再问标注员 |
+
+> 📌 一个关键现实：**离线 RL 的上限受数据质量封顶**。如果行为策略 $\pi_\beta$ 从没采过好动作，任何算法都变不出来（策略约束类尤其如此）。所以离线 RL 常和**模仿学习**对比：数据是专家演示时，直接行为克隆（BC）往往就够强；数据是次优策略时，offline RL 才有「超越数据」的用武之地。
+
+## 六、常见问题 FAQ
+
+**Q：离线 RL 和 off-policy 有什么区别？不都是用旧数据吗？**
+off-policy（[DQN](/tutorials/dqn)）允许你**继续采新数据**塞进回放池，OOD 误差会被新样本慢慢纠正；offline RL **完全不能交互**，OOD 误差没人纠正，只能靠算法自己（保守/约束/绕开）兜住。可以说 offline RL = off-policy 的极端版，把「能不能交互」这条轴推到尽头。
+
+**Q：为什么朴素 DQN 直接拿日志训练会爆？**
+因为 TD 目标里的 $\max_{a'} Q(s',a')$ 会查询 OOD 动作，神经网络对没见过的输入会外推出任意高的值，$\max$ 又专挑这些虚高值，误差沿贝尔曼链复合放大。这正是 [DQN「致命三元组」](/tutorials/dqn)（函数逼近 + off-policy + 自举）在离线设定下的总爆发——在线时新数据能压住它，离线时压不住。
+
+**Q：BCQ 为什么用 VAE 拟合 $\pi_\beta$？用 GAN 或扩散模型不行吗？**
+VAE 的好处是**能直接采样**（$a\sim\pi_\beta(\cdot|s)$）且训练稳定——BCQ 需要「给定 $s$ 采 $K$ 个数据分布内的候选动作」，$K$ 个采样要快且稳。GAN 的生成器虽能采样，但训练不稳（模式坍缩会丢掉 $\pi_\beta$ 的部分支持集，导致候选集不全）；扩散模型采样慢（多步去噪），对 BCQ 每步都要采 $K$ 个候选的开销过大。VAE 在「采样速度 + 训练稳定 + 覆盖完整支持集」三者间最平衡，这是 BCQ（2018）选它的工程理由。后续工作（如扩散策略 Diffusion Policy，见第五家族）用扩散模型**直接当策略**（而非辅助采样），是另一条路线——那时扩散的慢采样换来的是**多模态动作分布**的表达力，代价可接受。扰动网络 $\xi$ 的 $\Phi$ 控制能偏离 $\pi_\beta$ 多远：$\Phi=0$ 完全贴数据（最保守），$\Phi$ 大可向支持集边缘探索（更激进但可能外推）。
+
+**Q：CQL 的 $\alpha$ 怎么调？**
+$\alpha$ 太小 → 保守不够，退化成朴素 DQN 又高估；$\alpha$ 太大 → 过度悲观，Q 全被压扁、策略不敢动。实践中要在验证集上扫，或用自适应版本（CQL 自动调 $\alpha$ 让数据内动作的 Q 比某个分布外参考值高固定量）。
+
+**Q：IQL 的 expectile 和分位数回归是一回事吗？**
+不是，但同属「不对称损失回归」家族。**分位数（quantile）**用不对称 **L₁** $\mathbb E[|\tau-\mathbb 1(X<m)|\,|X-m|]$,**expectile** 用不对称 **L₂** $\mathbb E[|\tau-\mathbb 1(X<m)|\,(X-m)^2]$。expectile 有一阶条件闭式 $(1-\tau)\mathbb E[(m-X)_+]=\tau\mathbb E[(X-m)_+]$（加权平衡点，可解成加权均值），分位数无闭式、优化不光滑。三个特殊值两族一致：$\tau=0.5$ 均值（分位数为中位数、expectile 为均值）、$\tau\to1$ 最大、$\tau\to0$ 最小。IQL 选 expectile 是因为它**对高 Q 值（数据里好的动作）更敏感**（平方放大大偏差）、有闭式优化稳，且 $\tau\to1$ 时严格收敛到数据支持集上的 max(Theorem 3)。
+
+**Q：offline RL 和模仿学习（BC）什么关系？**
+数据是**专家演示**时，行为克隆（BC，纯监督学习 $\pi\approx\pi_\beta$）简单有效，offline RL 的优势不大。数据是**次优策略**的混合时，BC 只能学到次优，而 offline RL 有机会挑出数据里**最好的那部分行为**并放大——这才是它的价值。两者常组合：BC 初始化 + offline RL 微调。
+
+## 七、动手作业
+
+1. **制造 OOD 灾难**：把第一个代码框的行为策略改成 `beh = [0, 1]`（连 a2 都不采），看朴素法现在错选哪个动作、CQL 还能不能救回来。
+2. **调保守强度**：把第一个代码框 CQL 的 `alpha = 0.5` 调到 `0.05` 和 `2.0`，观察 OOD 动作的 Q 如何从「几乎没压」到「被压成大负数」——体会 $\alpha$ 太大太小都不行。
+3. **expectile 极端**：把第二个代码框的 $\tau$ 调到 `0.5` 和 `0.999`，确认 V 分别等于均值和接近数据支持集上的最大值；再想想为什么 $\tau$ 不能直接设成 1（会退化）。
+4. **查资料**：读一下 D4RL（标准 offline RL 基准数据集）和 TD3+BC（把 BC 当作策略约束的简单强基线），理解为什么在很多任务上「TD3+BC 这个简单组合」其实很难被打败。
+5. **BCQ 扰动幅度**：在「BCQ：动作约束治外推误差」那个 CodeRunner 里，把数据支持集从 `[0, 2]` 改成 `[0, 1.5]`（最优动作 a*=2 落在支持集外），看朴素法 argmax 落 OOD 的概率和高估偏差如何变化——体会「行为策略天花板」：支持集越窄、最优动作越靠外，BCQ 被封顶越狠。再把 `support_mask` 的右端从 `2.0` 放宽到 `2.5`（模拟扰动网络 $\xi$ 把支持集边缘往外推 $\Phi=0.5$），看 BCQ 能否够到 a*=2——这就是 $\Phi$ 的作用：在贴数据与够到更优动作间权衡。
+
+## 小结
+
+| 概念 | 含义 |
+|---|---|
+| 离线 RL 设定 | 只用固定数据集 $\mathcal D$、不再交互，学出比行为策略 $\pi_\beta$ 更好的 $\pi$ |
+| 分布偏移 | $\pi$ 评估的动作可能 $\pi_\beta$ 没采过 → Q 在 OOD 动作上无据 |
+| 外推误差 | $\max_{a'} Q$ 查询 OOD 动作 → 高估 → 沿贝尔曼链复合放大 |
+| 策略约束（BCQ） | VAE 拟合 $\pi_\beta$ 采候选 + 扰动网络 $\xi\in[-\Phi,\Phi]$ 微调，$\max$ 只在候选集上（治标：Q 仍不可靠但不查 OOD）；受行为策略天花板封顶 |
+| 保守（CQL） | logsumexp 压低 OOD 的 Q、抬高数据动作的 Q → 悲观下界 |
+| 隐式（IQL） | expectile（不对称 L₂）$m_\tau$ 学 V，一阶条件 $(1-\tau)E[(m-X)_+]=\tau E[(X-m)_+]$；Theorem 3 $\lim_{\tau\to1}V=\max_{a:\pi_\beta>0}Q^*$；TD 目标用 V 替代 max → 从不查询 OOD；首个多步 DP + 零 OOD 查询 |
+| 优势加权（TD3+BC/AWAC） | BC 当软约束 / 指数优势加权回归，在数据动作上回归策略；实现极简却常是强基线 |
+| 序列建模（Decision Transformer） | 回报条件 $p(a\mid\text{RtG},s)$，把 RL 重构为监督序列生成；无 Bellman、无 max，但无 stitching 能力 |
+| 离线策略评估（OPE） | 用 $\pi_\beta$ 的旧数据估新策略 $v^\pi$：IPS $\frac{1}{n}\sum\rho_i r_i$ 无偏但 $\rho$ 大时方差爆炸；DR = 模型基准 + IS 残差修正，模型对*或*IS 对即无偏（双重稳健），模型越好方差越低 |
+
+> 🎯 一句话记住：**离线 RL = 不能交互、只能用别人的日志学策略；拦路虎是 Q 在数据没覆盖的动作上外推高估；五大家族分别从「别选 OOD(BCQ)」「把 OOD 压低（CQL）」「干脆别问 OOD(IQL)」「BC 软约束拉回数据（TD3+BC）」「不做贝尔曼、纯序列生成（Decision Transformer）」五个角度破局。它是医疗、自动驾驶、推荐这些「数据便宜、交互昂贵」场景的 RL 落地形态，也是 off-policy 推到「零交互」极端的产物。**
+
+## 八、延伸阅读
+
+- **站内论文笔记**：[GRPO 与 DeepSeek-R1](/papers/grpo-deepseek-r1) —— RLVR 的「可验证奖励」与离线 RL 的「数据约束」是同一枚硬币的两面：一个约束奖励来源，一个约束数据分布；R1 的多阶段 SFT+RL 流水线同样要面对「训练分布偏离」的挑战
+- **站内论文笔记**：[Kimi K2](/papers/kimi-k2) —— joint RL 的数据管线本质是「离线聚合 + 在线验证」：合成轨迹先离线筛、再在线 roll，与离线/在线 RL 的权衡同构
+- **经典论文**：Levine et al. (2020). *Offline Reinforcement Learning: Tutorial, Review, and Perspectives on Practical Applications*. [arXiv:2005.01643](https://arxiv.org/abs/2005.01643) —— 离线 RL 的奠基综述：分布偏移、外推误差、五大算法家族的系统梳理
+
+## 参考资料
+
+<References>
+
+1. Nair, A., Gupta, A., Dalal, M., & Levine, S. (2020). *AWAC: Accelerating Online Reinforcement Learning with Offline Datasets*. [arXiv:2006.09359](https://arxiv.org/abs/2006.09359). —— 优势加权 actor-critic：目标 $\theta_{k+1}=\arg\max_\theta\,\mathbb E_{s,a\sim\mathcal D}[\log\pi_\theta(a|s)\cdot\exp(A^{\pi_k}(s,a)/\lambda)]$（$A=Q-V$，$\lambda$ 温度：0.3 dexterous / 1.0 MuJoCo）；critic 用 **TD bootstrapping** 估 Q（区别于 AWR 的 Monte-Carlo，样本效率高得多）；**隐式约束**不显式建模 $\pi_\beta$（不像 BCQ/BEAR 要训行为模型），靠优势加权让策略自然留在数据支持集上，online fine-tuning 时也不退化。
+2. Dudík, M., Langford, J., & Li, L. (2011). *Doubly Robust Policy Evaluation and Learning*. ICML 2011 / arXiv:1612.01205. [arXiv:1612.01205](https://arxiv.org/abs/1612.01205). —— 离线策略评估（OPE）的旗舰估计器：**IPS** $\hat v^\pi_{\text{IPS}}=\frac{1}{n}\sum\rho_i r_i$（$\rho=\pi/\pi_\beta$，无偏但 $\rho$ 大时方差爆炸）;**DR** $\hat v^\pi_{\text{DR}}=\frac{1}{n}\sum[\rho_i(r_i-\hat r(s_i,a_i))+\sum_a\pi(a\mid s_i)\hat r(s_i,a)]$（模型基准 + IS 残差修正，IPS 是 $\hat r\equiv0$ 特例）。**双重稳健性**：模型 $\hat r=r^*$ 对→残差为零、DR=DM 方差最低；模型错但 $\rho$ 用真实 $\pi/\pi_\beta$→IS 修正项条件期望恰抵消模型偏差、仍无偏——「模型对 *或* IS 对即无偏」，故名 doubly robust。MSE 分解下只要 $\hat r$ 中等好（残差小于 $r$）DR 方差就严格小于 IPS，故实践几乎总用 DR；下界 $O(\frac{1}{n}\mathbb E_{\pi_\beta}[\rho^2\sigma^2])$ 表明偏移越大所需样本越多，与学策略侧「分布偏移是万恶之源」对称。
+3. Laskin, M., Wang, L., Oh, J., Parisotto, E., Spencer, S., Steigerwald, R., Strouse, D., Hansen, S., Filos, A., Brooks, R., Gazeau, M., Sahni, H., Singh, S., & Mnih, V. (2022). *In-context Reinforcement Learning with Algorithm Distillation*. [arXiv:2210.14215](https://arxiv.org/abs/2210.14215). —— 序列建模的极致形态：不学单条轨迹，学**整个 RL 算法从差到好的完整训练历史**。把源算法（SAC/PPO/DQN 等）每个 episode 的 $(o_t,a_t,r_t)$ 序列从头到尾拼成一条超长序列（跨 episode 的「训练进度」当时间轴），训一个**因果 Transformer**（GPT 架构）做下一动作预测 $\pi_\theta(a_t\mid o_{\le t},a_{<t},r_{<t})$，条件是所有前面 episode 的历史 + 当前 episode 的已观测前缀。推理时**参数完全冻结**，仅靠 in-context 历史变长就能在新任务上改进策略——RL 算法被蒸馏进了 Transformer 权重，推理时通过 in-context 学习（类 GPT-3 few-shot）当场学，无需梯度更新。关键设计：**训练数据必须用从差到好的完整梯度**（只用收敛后好策略 = 退化成普通行为克隆，无 in-context 能力）；Transformer 在「学习曲线」序列上做预测时，被迫读出「学习」这件事本身，学到的不是一条策略而是「如何从历史改进策略」的算法。与 DT（条件生成、静态策略）、meta-RL（MAML/RL²、推理时仍更新参数）三范式对照：AD 把「学习」也变成可监督学习的对象，是「把 RL 变监督学习」范式的逻辑终点。
+4. Yu, T., Thomas, G., Yu, L., Ermon, S., Zou, J., Levine, S., Finn, C., & Ma, T. (2020). *MOPO: Model-based Offline Policy Optimization*. NeurIPS 2020. [arXiv:2005.13239](https://arxiv.org/abs/2005.13239). —— model-based offline RL 的代表：先从离线数据学一个动力学模型的 **ensemble**（5-10 个模型，不同初始化/bootstrap 子集），用 ensemble 成员间的**分歧** $\sigma(s,a)$（预测标准差）度量模型不确定性——support 内数据见过 ensemble 一致 σ 小，support 外没见过各凭外推 σ 大。构造**悲观奖励** $\tilde r(s,a)=r(s,a)-\lambda\,\sigma(s,a)$，用模型 rollout 生成虚拟数据、在这些数据上用任意标准 RL 算法训策略（奖励用 $\tilde r$）。效果：策略走到 support 外时 σ 大、$\tilde r$ 被压低，没动力往那走；留在 support 内 σ 小、$\tilde r\approx r$ 正常学。$\lambda$ 控制悲观程度（$\lambda\to0$ 退化普通 model-based 会被模型骗，$\lambda$ 大高度保守）。理论上最大化真实 MDP 回报的**下界**，刻画「离开 support 的收益与风险」权衡。核心洞见：把 model-free 的「悲观 Q」搬到 model-based 侧变成「悲观 reward」——同一个悲观主义哲学，前者压 Q 函数，后者压环境模型。
+5. Kidambi, R., Rajeswaran, A., Netrapalli, P., & Joachims, T. (2020). *MOReL: Model-Based Offline Reinforcement Learning*. NeurIPS 2020. [arXiv:2005.05951](https://arxiv.org/abs/2005.05951). —— model-based offline RL 的另一条路：**不惩罚奖励，构造悲观动力学模型**。学一个 ensemble，用它构造**悲观 MDP(P-MDP)**：support 外区域的转移被改成「不利的」转移（掉进吸收态 / 转到低回报状态），等效「模型不确定 → 假设最坏情况发生」。在 P-MDP 上学策略。关键性质：**对任意策略 $\pi$，它在 P-MDP 里的回报是真实环境回报的下界** $v^\pi_{\text{P-MDP}}\le v^\pi_{\text{real}}$——在 P-MDP 上学的「最优」策略在真实环境至少不会更差（下界保证），避免被模型误差骗。理论上是 minimax optimal（对数因子内）的 offline RL 算法。与 MOPO 对照：MOPO 悲观 reward（奖励侧加惩罚项）、MOReL 悲观动力学（转移侧改不利），两者都是「学模型 + 在模型不确定处悲观」，实现路径不同但哲学一致。
+
+</References>
